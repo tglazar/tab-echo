@@ -26,6 +26,7 @@ FEATURES
 • Light, dark, and system themes — matches your browser appearance automatically.
 
 HOW TO USE
+
 1. Click the TabEcho icon in the Chrome toolbar to view detected duplicate groups.
 2. Highlight duplicates on the tab strip, choose which tab to keep, or close duplicates with a single click.
 3. Click Undo in the confirmation banner if you want to restore recently closed tabs.
@@ -58,30 +59,31 @@ English
 
 ## Graphics & Assets
 
-| Asset | Dimensions | Status | Filename |
-|-------|-----------|--------|----------|
-| Store Icon [REQUIRED] | 128×128 PNG | ✅ Ready | `public/icons/icon-128.png` |
-| Screenshot 1 [REQUIRED] | 1280×800 or 640×400 | ⬜ Not created | |
-| Screenshot 2 [RECOMMENDED] | 1280×800 or 640×400 | ⬜ Not created | |
-| Screenshot 3 [RECOMMENDED] | 1280×800 or 640×400 | ⬜ Not created | |
-| Small Promo Tile [RECOMMENDED] | 440×280 | ⬜ Not created | |
-| Marquee Promo Tile | 1400×560 | ⬜ Not created | |
+| Asset                          | Dimensions          | Status         | Filename                    |
+| ------------------------------ | ------------------- | -------------- | --------------------------- |
+| Store Icon [REQUIRED]          | 128×128 PNG         | ✅ Ready       | `public/icons/icon-128.png` |
+| Screenshot 1 [REQUIRED]        | 1280×800 or 640×400 | ⬜ Not created |                             |
+| Screenshot 2 [RECOMMENDED]     | 1280×800 or 640×400 | ⬜ Not created |                             |
+| Screenshot 3 [RECOMMENDED]     | 1280×800 or 640×400 | ⬜ Not created |                             |
+| Small Promo Tile [RECOMMENDED] | 440×280             | ⬜ Not created |                             |
+| Marquee Promo Tile             | 1400×560            | ⬜ Not created |                             |
 
 ### Screenshot Notes
+
 - **Screenshot 1 (Popup — Duplicate List):** Show Chrome with several duplicate tabs open and the TabEcho popup listing grouped duplicates with the "Close duplicates" button and keeper badge.
 - **Screenshot 2 (Side Panel Mode):** Show TabEcho docked in Chrome's Side Panel alongside open tabs, highlighting duplicates and demonstrating light or dark theme.
 - **Screenshot 3 (Options Page):** Show URL matching modes, tab protection toggles (pinned/audible/whitelist), auto-dedup, and domain grouping settings.
 
 ## Permissions Justification
 
-| Permission | Type | Justification |
-|------------|------|---------------|
-| `tabs` | permissions | Required to read open tab URLs, titles, pinned/audible states, and window/group membership so TabEcho can detect duplicate tabs across windows or groups, highlight duplicates on the tab strip, focus existing tabs, close duplicates, and reopen them on undo. |
-| `storage` | permissions | Required to save user settings (URL matching mode, scope, keep strategy, protected domains, theme, auto-dedup, and domain grouping options) across browser restarts and store temporary session undo snapshots. |
-| `contextMenus` | permissions | Required to add right-click menu entries allowing users to close duplicates, highlight duplicates of the current tab, or open TabEcho in the Side Panel. |
-| `tabGroups` | permissions | Required to scope duplicate detection to individual tab groups, group open tabs by domain while reusing existing groups, and restore closed tabs back into their original tab groups during undo. |
-| `alarms` | permissions | Required to schedule periodic expiration/cleanup of temporary undo batches and badge state in the background without keeping persistent timers running. |
-| `sidePanel` | permissions | Required to allow users to open TabEcho in Chrome's native Side Panel or configure the Side Panel as the default view when clicking the toolbar icon. |
+| Permission     | Type        | Justification                                                                                                                                                                                                                                                    |
+| -------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tabs`         | permissions | Required to read open tab URLs, titles, pinned/audible states, and window/group membership so TabEcho can detect duplicate tabs across windows or groups, highlight duplicates on the tab strip, focus existing tabs, close duplicates, and reopen them on undo. |
+| `storage`      | permissions | Required to save user settings (URL matching mode, scope, keep strategy, protected domains, theme, auto-dedup, and domain grouping options) across browser restarts and store temporary session undo snapshots.                                                  |
+| `contextMenus` | permissions | Required to add right-click menu entries allowing users to close duplicates, highlight duplicates of the current tab, or open TabEcho in the Side Panel.                                                                                                         |
+| `tabGroups`    | permissions | Required to scope duplicate detection to individual tab groups, group open tabs by domain while reusing existing groups, and restore closed tabs back into their original tab groups during undo.                                                                |
+| `alarms`       | permissions | Required to schedule periodic expiration/cleanup of temporary undo batches and badge state in the background without keeping persistent timers running.                                                                                                          |
+| `sidePanel`    | permissions | Required to allow users to open TabEcho in Chrome's native Side Panel or configure the Side Panel as the default view when clicking the toolbar icon.                                                                                                            |
 
 ## Privacy & Data Use
 
@@ -92,6 +94,7 @@ English
 TabEcho does not collect, transmit, or sell any personal data, browsing history, or telemetry to the developer or any third-party servers. All tab inspection happens strictly locally in the user's browser. User preferences (theme, matching mode, domain whitelist, and feature toggles) are stored via Chrome's built-in `chrome.storage.sync` (synced only through the user's own Chrome profile if Chrome Sync is enabled) and temporary undo history is stored only in `chrome.storage.session` (cleared when the browser closes).
 
 ### Data Use Certification
+
 - [x] Data is NOT sold to third parties
 - [x] Data is NOT used for purposes unrelated to the extension's core functionality
 - [x] Data is NOT used for creditworthiness or lending purposes
@@ -122,15 +125,17 @@ https://github.com/tglazar/tab-echo
 
 ## Version History
 
-| Version | Date | Changes | Status |
-|---------|------|---------|--------|
-| 0.1.0 | 2026-12-21 | Initial release: duplicate detection, URL normalization, tab protection, atomic undo, Side Panel mode, optional auto-dedup and domain grouping. | Draft |
+| Version | Date       | Changes                                                                                                                                         | Status |
+| ------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
+| 0.1.0   | 2026-12-21 | Initial release: duplicate detection, URL normalization, tab protection, atomic undo, Side Panel mode, optional auto-dedup and domain grouping. | Draft  |
 
 ## Review Notes
 
 ### Known Issues / Limitations
+
 - TabEcho's in-extension UI is currently in Polish; consider adding `_locales` (English + Polish) before or shortly after initial international launch if targeting English-speaking users.
 - At least one 1280×800 or 640×400 screenshot must be added before submitting to the Chrome Web Store.
 
 ### Rejection History
+
 _None._

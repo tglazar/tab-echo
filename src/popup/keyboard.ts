@@ -6,11 +6,7 @@ import {
   type CommandItem,
 } from './commands';
 import { findTabById, type ActiveView, type UiState } from './state';
-import {
-  getRenderedRows,
-  updateKeyboardFocusVisual,
-  type PopupShell,
-} from './views';
+import { getRenderedRows, updateKeyboardFocusVisual, type PopupShell } from './views';
 
 export interface KeyboardBindingOptions {
   shell: PopupShell;

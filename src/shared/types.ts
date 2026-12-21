@@ -154,9 +154,7 @@ export type ExtensionMessage =
   | { type: 'UPDATE_SETTINGS'; patch: TabEchoSettingsPatch }
   | { type: 'RESET_SETTINGS' };
 
-export type ExtensionResponse<T = unknown> =
-  | { ok: true; data: T }
-  | { ok: false; error: string };
+export type ExtensionResponse<T = unknown> = { ok: true; data: T } | { ok: false; error: string };
 
 export const THEME_MODE_LABELS: Record<ThemeMode, string> = {
   system: 'Systemowy',

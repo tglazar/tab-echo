@@ -62,7 +62,7 @@ function foldChar(ch: string): string {
 function foldWithMap(text: string): FoldedText {
   let folded = '';
   const indexMap: number[] = [];
-  for (let i = 0; i < text.length; ) {
+  for (let i = 0; i < text.length;) {
     const codePoint = text.codePointAt(i);
     if (codePoint === undefined) break;
     const ch = String.fromCodePoint(codePoint);
@@ -78,7 +78,7 @@ function foldWithMap(text: string): FoldedText {
 
 export function foldText(text: string): string {
   let out = '';
-  for (let i = 0; i < text.length; ) {
+  for (let i = 0; i < text.length;) {
     const codePoint = text.codePointAt(i);
     if (codePoint === undefined) break;
     const ch = String.fromCodePoint(codePoint);
@@ -95,11 +95,7 @@ export function getTabDisplayTitle(tab: TabSnapshot): string {
 function getPreviousCodePointChar(text: string, origIndex: number): string {
   if (origIndex <= 0) return '';
   const prevUnit = text.charCodeAt(origIndex - 1);
-  if (
-    prevUnit >= 0xdc00 &&
-    prevUnit <= 0xdfff &&
-    origIndex >= 2
-  ) {
+  if (prevUnit >= 0xdc00 && prevUnit <= 0xdfff && origIndex >= 2) {
     const highUnit = text.charCodeAt(origIndex - 2);
     if (highUnit >= 0xd800 && highUnit <= 0xdbff) {
       return text.slice(origIndex - 2, origIndex);
@@ -128,7 +124,7 @@ function matchSubsequence(token: string, target: FoldedText): FuzzyMatch | null 
 
   // Compute rightmost valid index for every token character so greedy boundary jumps
   // can never skip past the last feasible completion of the remaining subsequence.
-  const maxPos = new Array<number>(tokenLen);
+  const maxPos: number[] = Array.from({ length: tokenLen }, () => -1);
   let rightIdx = textLen - 1;
   for (let t = tokenLen - 1; t >= 0; t -= 1) {
     const found = folded.lastIndexOf(token[t]!, rightIdx);

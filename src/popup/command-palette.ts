@@ -95,9 +95,7 @@ function createCommandRow(
         createIcon(command.icon, 14),
       ]),
       el('span', { className: 'command-row__content' }, [titleEl, descEl]),
-      metaChildren.length > 0
-        ? el('span', { className: 'command-row__meta' }, metaChildren)
-        : null,
+      metaChildren.length > 0 ? el('span', { className: 'command-row__meta' }, metaChildren) : null,
     ]
   );
 
@@ -190,12 +188,7 @@ export function renderCommandPalette(params: RenderCommandPaletteParams): void {
         attrs: { role: 'listbox', 'aria-label': 'Komendy TabEcho' },
       },
       filtered.map((item) =>
-        createCommandRow(
-          item.command,
-          item.labelIndices,
-          item.descIndices,
-          onExecuteCommand
-        )
+        createCommandRow(item.command, item.labelIndices, item.descIndices, onExecuteCommand)
       )
     )
   );

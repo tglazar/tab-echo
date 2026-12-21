@@ -1,5 +1,5 @@
-/// <reference types="vite/client" />
-import { describe, expect, it } from 'vitest';
+/// <reference types="vite-plus/client" />
+import { describe, expect, it } from 'vite-plus/test';
 import manifestRaw from '../public/manifest.json?raw';
 
 const backgroundModules = import.meta.glob<string>('../src/background/**/*.ts', {

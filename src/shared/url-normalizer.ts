@@ -129,7 +129,11 @@ export function isDomainWhitelisted(rawUrl: string, whitelist: string[]): boolea
   if (!hostname) return false;
 
   for (const rawEntry of whitelist) {
-    const entry = rawEntry.trim().toLowerCase().replace(/^www\./, '').replace(/\.$/, '');
+    const entry = rawEntry
+      .trim()
+      .toLowerCase()
+      .replace(/^www\./, '')
+      .replace(/\.$/, '');
     if (!entry) continue;
     if (hostname === entry || hostname.endsWith(`.${entry}`)) {
       return true;

@@ -44,7 +44,7 @@ export async function registerContextMenus(settings?: TabEchoSettings): Promise<
 
   for (const item of items) {
     chrome.contextMenus.create(item, () => {
-      void chrome.runtime.lastError;
+      if (chrome.runtime.lastError) return;
     });
   }
 }

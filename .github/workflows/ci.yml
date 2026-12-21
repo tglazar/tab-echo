@@ -7,12 +7,16 @@ on:
     branches: [main]
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 permissions:
   contents: read
 
 jobs:
   ci:
-    name: Typecheck, Test & Build
+    name: Check, Test & Build
     runs-on: ubuntu-latest
 
     steps:
@@ -33,7 +37,10 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Typecheck
+      - name: Check (Lint, Format & Types)
+        run: pnpm check
+
+      - name: Typecheck (tsc)
         run: pnpm typecheck
 
       - name: Run unit tests

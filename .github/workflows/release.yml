@@ -44,7 +44,10 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Typecheck
+      - name: Check (Lint, Format & Types)
+        run: pnpm check
+
+      - name: Typecheck (tsc)
         run: pnpm typecheck
 
       - name: Run unit tests

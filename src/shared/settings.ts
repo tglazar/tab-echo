@@ -133,8 +133,7 @@ export function mergeSettings(
         ? (rawTheme as ThemeMode)
         : base.theme,
     openSurface:
-      typeof rawOpenSurface === 'string' &&
-      VALID_OPEN_SURFACES.has(rawOpenSurface as OpenSurface)
+      typeof rawOpenSurface === 'string' && VALID_OPEN_SURFACES.has(rawOpenSurface as OpenSurface)
         ? (rawOpenSurface as OpenSurface)
         : base.openSurface,
     matchMode:
@@ -156,8 +155,7 @@ export function mergeSettings(
       typeof record.protectAudible === 'boolean' ? record.protectAudible : base.protectAudible,
     whitelistDomains: whitelist,
     autoDedup: {
-      enabled:
-        typeof rawAuto.enabled === 'boolean' ? rawAuto.enabled : base.autoDedup.enabled,
+      enabled: typeof rawAuto.enabled === 'boolean' ? rawAuto.enabled : base.autoDedup.enabled,
       focusExisting:
         typeof rawAuto.focusExisting === 'boolean'
           ? rawAuto.focusExisting

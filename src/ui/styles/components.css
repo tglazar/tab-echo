@@ -12,7 +12,10 @@
   cursor: pointer;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
-  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease,
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease,
     opacity 120ms ease;
 }
 
@@ -22,8 +25,12 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .btn {
-    transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease,
-      opacity 120ms ease, transform 90ms ease;
+    transition:
+      background-color 120ms ease,
+      border-color 120ms ease,
+      color 120ms ease,
+      opacity 120ms ease,
+      transform 90ms ease;
   }
   .btn:active:not(:disabled) {
     transform: scale(0.98);
@@ -271,7 +278,9 @@
   height: 18px;
   border-radius: 50%;
   background: #ffffff;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
+  box-shadow:
+    0 1px 3px rgba(0, 0, 0, 0.25),
+    0 0 0 0.5px rgba(0, 0, 0, 0.04);
   transition: transform 160ms ease;
 }
 
@@ -334,7 +343,10 @@
   font-size: 12.5px;
   font-weight: 500;
   cursor: pointer;
-  transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease,
+    box-shadow 140ms ease;
 }
 
 .segmented-control__item + .segmented-control__item::before {
@@ -545,7 +557,10 @@
 
 .tab-row__action-subtle {
   opacity: 0.45;
-  transition: opacity 120ms ease, background-color 120ms ease, color 120ms ease;
+  transition:
+    opacity 120ms ease,
+    background-color 120ms ease,
+    color 120ms ease;
 }
 
 .tab-row:hover .tab-row__action-subtle,
@@ -645,7 +660,10 @@
 @media (prefers-reduced-motion: no-preference) {
   .dup-card,
   .tab-row {
-    transition: opacity 140ms ease, transform 140ms ease, background-color 100ms ease;
+    transition:
+      opacity 140ms ease,
+      transform 140ms ease,
+      background-color 100ms ease;
   }
 
   .is-closing {
@@ -690,7 +708,11 @@
   position: fixed;
   inset: auto 12px 12px 12px;
   margin: 0 auto;
-  transition: opacity 160ms ease, transform 160ms ease, display 160ms, overlay 160ms;
+  transition:
+    opacity 160ms ease,
+    transform 160ms ease,
+    display 160ms,
+    overlay 160ms;
   transition-behavior: allow-discrete;
 }
 
@@ -741,7 +763,9 @@
   font-size: 11.5px;
   font-weight: 600;
   cursor: pointer;
-  transition: background-color 120ms ease, color 120ms ease;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
 }
 
 .toast__action:hover {
@@ -761,7 +785,9 @@
   background: transparent;
   color: var(--text-subtle);
   cursor: pointer;
-  transition: background-color 120ms ease, color 120ms ease;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
 }
 
 .toast__close:hover {

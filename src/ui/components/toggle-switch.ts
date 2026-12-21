@@ -34,9 +34,7 @@ export function createToggleRow(options: ToggleRowOptions): ToggleRowController 
 
   const textChildren = [el('span', { className: 'toggle-row__label', text: options.label })];
   if (options.description) {
-    textChildren.push(
-      el('span', { className: 'toggle-row__desc', text: options.description })
-    );
+    textChildren.push(el('span', { className: 'toggle-row__desc', text: options.description }));
   }
 
   const label = el(

@@ -42,10 +42,7 @@ export function createButton(options: ButtonOptions): HTMLButtonElement {
 
   if (options.icon) {
     const iconWrap = el('span', { className: 'btn__icon' }, [
-      createIcon(
-        options.icon,
-        options.iconSize ?? (size === 'xs' ? 12 : size === 'sm' ? 13 : 15)
-      ),
+      createIcon(options.icon, options.iconSize ?? (size === 'xs' ? 12 : size === 'sm' ? 13 : 15)),
     ]);
     button.append(iconWrap);
   }

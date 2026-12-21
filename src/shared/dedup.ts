@@ -18,8 +18,8 @@ function chooseKeeper(
 ): TabSnapshot {
   const activeCandidate =
     currentWindowId !== undefined
-      ? sortedTabs.find((tab) => tab.active && tab.windowId === currentWindowId) ??
-        sortedTabs.find((tab) => tab.active)
+      ? (sortedTabs.find((tab) => tab.active && tab.windowId === currentWindowId) ??
+        sortedTabs.find((tab) => tab.active))
       : sortedTabs.find((tab) => tab.active);
 
   const pickByPosition = (preferNewest: boolean): TabSnapshot => {
@@ -44,11 +44,7 @@ function chooseKeeper(
   }
 }
 
-function buildGroupKey(
-  tab: TabSnapshot,
-  normalizedUrl: string,
-  settings: TabEchoSettings
-): string {
+function buildGroupKey(tab: TabSnapshot, normalizedUrl: string, settings: TabEchoSettings): string {
   switch (settings.scope) {
     case 'window':
       return `w:${tab.windowId}|${normalizedUrl}`;

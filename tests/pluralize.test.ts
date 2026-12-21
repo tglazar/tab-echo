@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vite-plus/test';
 import { countLabelPl, pluralizePl } from '../src/shared/pluralize';
 
 const DUP_FORMS = ['duplikat', 'duplikaty', 'duplikatów'] as const;

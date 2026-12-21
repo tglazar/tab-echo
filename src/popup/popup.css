@@ -101,7 +101,10 @@ html.is-sidepanel body,
   color: var(--text);
   font-family: inherit;
   font-size: 13px;
-  transition: box-shadow 120ms ease, background-color 120ms ease, border-color 120ms ease;
+  transition:
+    box-shadow 120ms ease,
+    background-color 120ms ease,
+    border-color 120ms ease;
 }
 
 .popup-search__input::-webkit-search-cancel-button {
@@ -119,7 +122,9 @@ html.is-sidepanel body,
   outline-offset: -1px;
   border-color: var(--brand);
   background: var(--surface);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand) 24%, transparent), var(--shadow-card);
+  box-shadow:
+    0 0 0 2px color-mix(in srgb, var(--brand) 24%, transparent),
+    var(--shadow-card);
 }
 
 .popup-search__kbd {
@@ -426,7 +431,10 @@ html.is-sidepanel body,
   font-weight: 500;
   line-height: 1.3;
   cursor: pointer;
-  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease,
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease,
     box-shadow 120ms ease;
 }
 
@@ -524,7 +532,6 @@ html.is-sidepanel body,
   .popup-controls {
     padding: 10px 12px 8px;
   }
-
 
   .popup-content {
     padding: 8px 12px 14px;
