@@ -1,9 +1,16 @@
 {
   "manifest_version": 3,
   "name": "TabEcho",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Detect, highlight, and close duplicate tabs with smart URL matching, one-click undo, Side Panel mode, and domain grouping.",
-  "permissions": ["tabs", "storage", "contextMenus", "tabGroups", "alarms", "sidePanel"],
+  "permissions": [
+    "tabs",
+    "storage",
+    "contextMenus",
+    "tabGroups",
+    "alarms",
+    "sidePanel"
+  ],
   "icons": {
     "16": "icons/icon-16.png",
     "32": "icons/icon-32.png",

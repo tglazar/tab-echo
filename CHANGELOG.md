@@ -1,0 +1,9 @@
+# Changelog
+
+## [0.2.0](https://github.com/tglazar/tab-echo/compare/v0.1.0...v0.2.0) (2026-12-21)
+
+
+### Features
+
+* add fuzzy tab search and command palette ([fff538a](https://github.com/tglazar/tab-echo/commit/fff538ac76eebab699b3ac64eca7ff02cb6b5711))
+* add fuzzy tab search and command palette ([bf7aa26](https://github.com/tglazar/tab-echo/commit/bf7aa26c786e08641dd574a9d87c7129af1df6b0))
