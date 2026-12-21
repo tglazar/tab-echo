@@ -52,7 +52,16 @@ export default defineConfig({
     tabWidth: 2,
     printWidth: 100,
     trailingComma: 'es5',
-    ignorePatterns: ['dist/**', 'design/**', 'public/icons/**', 'pnpm-lock.yaml', '*.zip'],
+    ignorePatterns: [
+      'dist/**',
+      'design/**',
+      'public/icons/**',
+      'pnpm-lock.yaml',
+      '*.zip',
+      'CHANGELOG.md',
+      '.release-please-manifest.json',
+      'public/manifest.json',
+    ],
   },
   lint: {
     ignorePatterns: ['dist/**', 'design/**', 'public/icons/**'],
