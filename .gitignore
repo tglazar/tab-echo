@@ -6,3 +6,9 @@ coverage/
 *.log
 *.zip
 .env*
+/.idea/.gitignore
+/.idea/misc.xml
+/.idea/modules.xml
+/.idea/php.xml
+/.idea/tab-echo.iml
+/.idea/vcs.xml
