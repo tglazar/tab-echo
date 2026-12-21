@@ -1,8 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { closeDuplicates, groupTabsByDomain, maybeAutoDedup } from '../src/background/actions';
+import {
+  buildPopupState,
+  closeDuplicates,
+  groupTabsByDomain,
+  maybeAutoDedup,
+} from '../src/background/actions';
 import { refreshBadge, scheduleBadgeRefresh } from '../src/background/badge';
 import { syncActionSurface } from '../src/background/side-panel';
-import { SESSION_UNDO_KEY, restoreClosedTabs } from '../src/background/undo';
+import {
+  SESSION_UNDO_KEY,
+  getLatestUndoBatchMeta,
+  restoreClosedTabs,
+} from '../src/background/undo';
 import { DEFAULT_SETTINGS, STORAGE_KEY } from '../src/shared/settings';
 import type { TabEchoSettings, UndoBatch } from '../src/shared/types';
 
@@ -303,5 +312,35 @@ describe('background actions and concurrency', () => {
     expect(mockChrome.sidePanel.setPanelBehavior).toHaveBeenCalledWith({
       openPanelOnActionClick: false,
     });
+  });
+
+  it('exposes latestUndoBatch metadata across close and restore and tolerates malformed storage', async () => {
+    const { state } = setupMockChrome();
+
+    expect(await getLatestUndoBatchMeta()).toBeUndefined();
+    expect((await buildPopupState(1)).latestUndoBatch).toBeUndefined();
+
+    // Malformed session value should never throw
+    state.session[SESSION_UNDO_KEY] = 'corrupted';
+    expect(await getLatestUndoBatchMeta()).toBeUndefined();
+
+    // Populate two duplicate tabs, close, verify metadata, then restore and verify cleared
+    state.session[SESSION_UNDO_KEY] = [];
+    state.tabs.push(
+      makeChromeTab({ id: 1, windowId: 1, index: 0, url: 'https://dup.example/', active: true }),
+      makeChromeTab({ id: 2, windowId: 1, index: 1, url: 'https://dup.example/' })
+    );
+
+    const closeRes = await closeDuplicates();
+    expect(closeRes.closedCount).toBe(1);
+    expect(closeRes.undoBatchId).toBeDefined();
+
+    const meta = await getLatestUndoBatchMeta();
+    expect(meta).toEqual({ id: closeRes.undoBatchId, tabCount: 1 });
+    expect((await buildPopupState(1)).latestUndoBatch).toEqual(meta);
+
+    await restoreClosedTabs(closeRes.undoBatchId!);
+    expect(await getLatestUndoBatchMeta()).toBeUndefined();
+    expect((await buildPopupState(1)).latestUndoBatch).toBeUndefined();
   });
 });

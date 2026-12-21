@@ -1,7 +1,8 @@
+import { getTabDisplayTitle } from '../../shared/fuzzy';
 import type { TabSnapshot } from '../../shared/types';
 import { extractHostname, formatDisplayUrl } from '../../shared/url-normalizer';
 import { createButton } from './button';
-import { el } from './dom';
+import { createHighlightedText, el } from './dom';
 
 export interface TabRowOptions {
   tab: TabSnapshot;
@@ -12,6 +13,8 @@ export interface TabRowOptions {
   windowLabel?: string;
   hideUrl?: boolean;
   hideFavicon?: boolean;
+  titleMatchIndices?: number[];
+  urlMatchIndices?: number[];
   onSwitch: (tab: TabSnapshot) => void;
   onClose: (tab: TabSnapshot) => void;
   onMakeKeeper?: (tab: TabSnapshot) => void;
@@ -57,7 +60,7 @@ function createIndexMarker(tab: TabSnapshot, isKeeper?: boolean): HTMLElement {
 
 export function createTabRow(options: TabRowOptions): HTMLElement {
   const { tab } = options;
-  const titleText = tab.title.trim() || extractHostname(tab.url) || 'Bez tytułu';
+  const titleText = getTabDisplayTitle(tab);
   const displayUrl = formatDisplayUrl(tab.url, 60);
 
   const pills: HTMLElement[] = [];
@@ -102,13 +105,24 @@ export function createTabRow(options: TabRowOptions): HTMLElement {
     );
   }
 
+  const titleEl = el('span', { className: 'tab-row__title' });
+  if (options.titleMatchIndices && options.titleMatchIndices.length > 0) {
+    titleEl.append(createHighlightedText(titleText, options.titleMatchIndices));
+  } else {
+    titleEl.textContent = titleText;
+  }
+
   const contentChildren: HTMLElement[] = [
-    el('span', { className: 'tab-row__title-line' }, [
-      el('span', { className: 'tab-row__title', text: titleText }),
-    ]),
+    el('span', { className: 'tab-row__title-line' }, [titleEl]),
   ];
   if (!options.hideUrl) {
-    contentChildren.push(el('span', { className: 'tab-row__url', text: displayUrl }));
+    const urlEl = el('span', { className: 'tab-row__url' });
+    if (options.urlMatchIndices && options.urlMatchIndices.length > 0) {
+      urlEl.append(createHighlightedText(displayUrl, options.urlMatchIndices));
+    } else {
+      urlEl.textContent = displayUrl;
+    }
+    contentChildren.push(urlEl);
   }
 
   const mainBtn = el(

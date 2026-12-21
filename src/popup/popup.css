@@ -164,6 +164,18 @@ html.is-sidepanel body,
   display: none;
 }
 
+.popup-search:has(.popup-search__kbd[hidden]) .popup-search__input {
+  padding-right: 32px;
+}
+
+.popup-search--command .popup-search__icon {
+  color: var(--brand-ink);
+}
+
+.popup-search--command .popup-search__input {
+  border-color: var(--brand);
+}
+
 /* View tab count badge (base segmented control styles live in components.css) */
 .view-tab__count {
   padding: 0 6px;
@@ -222,9 +234,17 @@ html.is-sidepanel body,
   letter-spacing: 0.04em;
   color: var(--text-subtle);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.summary-line > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .summary-line__hint {
+  flex-shrink: 0;
   font-family: var(--font-mono);
   font-size: 10px;
   text-transform: none;
@@ -523,5 +543,10 @@ html.is-sidepanel body,
   .footer-select {
     min-inline-size: 0;
     width: 100%;
+  }
+
+  .summary-line__hint,
+  .command-row__kbd {
+    display: none;
   }
 }

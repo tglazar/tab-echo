@@ -1,25 +1,39 @@
 import type { TabSnapshot } from '../shared/types';
-import { findTabById, getEffectiveGroups, type ActiveView, type UiState } from './state';
+import {
+  getDefaultCommandIndex,
+  getNextCommandIndex,
+  isCommandQuery,
+  type CommandItem,
+} from './commands';
+import { findTabById, type ActiveView, type UiState } from './state';
 import {
   getRenderedRows,
-  renderContent,
-  syncSearchDecorations,
   updateKeyboardFocusVisual,
-  type PopupRenderCallbacks,
   type PopupShell,
 } from './views';
 
 export interface KeyboardBindingOptions {
   shell: PopupShell;
   ui: UiState;
-  callbacks: PopupRenderCallbacks;
   onSwitchView: (next: ActiveView, focusTabButton?: boolean) => void;
   onSwitchTab: (tab: TabSnapshot) => void;
   onCloseTab: (tab: TabSnapshot) => void;
+  onExecuteCommand: (command: CommandItem) => void;
+  onOpenCommandPalette: () => void;
+  onClearSearch: (focusInput?: boolean) => void;
 }
 
 export function bindKeyboardShortcuts(options: KeyboardBindingOptions): void {
-  const { shell, ui, callbacks, onSwitchView, onSwitchTab, onCloseTab } = options;
+  const {
+    shell,
+    ui,
+    onSwitchView,
+    onSwitchTab,
+    onCloseTab,
+    onExecuteCommand,
+    onOpenCommandPalette,
+    onClearSearch,
+  } = options;
 
   shell.tabsBar.addEventListener('keydown', (event) => {
     if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
@@ -39,6 +53,19 @@ export function bindKeyboardShortcuts(options: KeyboardBindingOptions): void {
       event.preventDefault();
       // IME-safe guard (including keyCode 229 fallback)
       if (event.isComposing || event.keyCode === 229) return;
+
+      if (isCommandQuery(ui.query)) {
+        const idx =
+          ui.focusedRowIndex >= 0
+            ? ui.focusedRowIndex
+            : getDefaultCommandIndex(ui.renderedCommands);
+        const command = idx >= 0 ? ui.renderedCommands[idx] : undefined;
+        if (command) {
+          onExecuteCommand(command);
+        }
+        return;
+      }
+
       const rows = getRenderedRows(shell);
       const targetRow = rows[ui.focusedRowIndex >= 0 ? ui.focusedRowIndex : 0];
       const tabId = Number(targetRow?.dataset.tabId);
@@ -50,6 +77,7 @@ export function bindKeyboardShortcuts(options: KeyboardBindingOptions): void {
   });
 
   shell.contentPanel.addEventListener('focusin', (event) => {
+    if (isCommandQuery(ui.query)) return;
     const target = event.target instanceof HTMLElement ? event.target : null;
     const row = target?.closest<HTMLElement>('.tab-row[data-tab-id]');
     if (!row) return;
@@ -65,7 +93,13 @@ export function bindKeyboardShortcuts(options: KeyboardBindingOptions): void {
     const isTyping =
       activeEl instanceof HTMLInputElement || activeEl instanceof HTMLTextAreaElement;
 
-    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+    if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === 'p') {
+      event.preventDefault();
+      onOpenCommandPalette();
+      return;
+    }
+
+    if ((event.metaKey || event.ctrlKey) && !event.shiftKey && event.key.toLowerCase() === 'k') {
       event.preventDefault();
       shell.searchInput.focus();
       shell.searchInput.select();
@@ -74,18 +108,28 @@ export function bindKeyboardShortcuts(options: KeyboardBindingOptions): void {
 
     if (event.key === 'Escape' && ui.query.length > 0) {
       event.preventDefault();
-      shell.searchInput.value = '';
-      ui.query = '';
-      ui.focusedRowIndex = -1;
-      syncSearchDecorations(shell, ui.query);
-      if (ui.data) {
-        renderContent(shell, ui, ui.data, getEffectiveGroups(ui.data, ui.keeperOverrides), callbacks);
-      }
+      onClearSearch(true);
       return;
     }
 
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       if (activeEl instanceof HTMLElement && activeEl.getAttribute('role') === 'tab') return;
+
+      if (isCommandQuery(ui.query)) {
+        if (ui.renderedCommands.length === 0) return;
+        event.preventDefault();
+        ui.focusedRowIndex = getNextCommandIndex(
+          ui.renderedCommands,
+          ui.focusedRowIndex,
+          event.key === 'ArrowDown' ? 'down' : 'up'
+        );
+        updateKeyboardFocusVisual(shell, ui, true);
+        if (document.activeElement !== shell.searchInput) {
+          shell.searchInput.focus();
+        }
+        return;
+      }
+
       const rows = getRenderedRows(shell);
       if (rows.length === 0) return;
       event.preventDefault();
@@ -110,10 +154,12 @@ export function bindKeyboardShortcuts(options: KeyboardBindingOptions): void {
     if (
       (event.key === 'Delete' || event.key === 'Backspace') &&
       !isTyping &&
+      !isCommandQuery(ui.query) &&
       ui.focusedRowIndex >= 0
     ) {
       const targetRow = getRenderedRows(shell)[ui.focusedRowIndex];
-      const tabId = Number(targetRow?.dataset.tabId);
+      if (!targetRow?.dataset.tabId) return;
+      const tabId = Number(targetRow.dataset.tabId);
       const targetTab = Number.isFinite(tabId) ? findTabById(ui, tabId) : undefined;
       if (targetTab) {
         event.preventDefault();

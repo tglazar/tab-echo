@@ -1,0 +1,204 @@
+import type { DuplicateGroup, PopupStatePayload } from '../shared/types';
+import { createHighlightedText, createIcon, el } from '../ui/components/dom';
+import {
+  buildCommands,
+  extractCommandQuery,
+  filterCommands,
+  getDefaultCommandIndex,
+  type CommandActions,
+  type CommandItem,
+} from './commands';
+import type { UiState } from './state';
+
+export const COMMAND_LISTBOX_ID = 'command-listbox';
+
+export function getCommandOptionId(commandId: string): string {
+  return `command-opt-${commandId}`;
+}
+
+export function setComboboxAria(input: HTMLInputElement, active: boolean): void {
+  if (active) {
+    input.setAttribute('role', 'combobox');
+    input.setAttribute('aria-expanded', 'true');
+    input.setAttribute('aria-controls', COMMAND_LISTBOX_ID);
+    input.setAttribute('aria-autocomplete', 'list');
+    return;
+  }
+  input.removeAttribute('role');
+  input.removeAttribute('aria-expanded');
+  input.removeAttribute('aria-controls');
+  input.removeAttribute('aria-autocomplete');
+  input.removeAttribute('aria-activedescendant');
+}
+
+function createCommandRow(
+  command: CommandItem,
+  labelIndices: number[],
+  descIndices: number[],
+  onExecute: (command: CommandItem) => void
+): HTMLElement {
+  const rowClasses = ['command-row'];
+  if (command.tone === 'danger') rowClasses.push('command-row--danger');
+  if (command.disabled) rowClasses.push('command-row--disabled');
+
+  const titleEl = el('span', { className: 'command-row__title' });
+  if (labelIndices.length > 0) {
+    titleEl.append(createHighlightedText(command.label, labelIndices));
+  } else {
+    titleEl.textContent = command.label;
+  }
+
+  const descEl = el('span', { className: 'command-row__desc' });
+  if (descIndices.length > 0) {
+    descEl.append(createHighlightedText(command.description, descIndices));
+  } else {
+    descEl.textContent = command.description;
+  }
+
+  const metaChildren: HTMLElement[] = [];
+  if (command.badge) {
+    metaChildren.push(
+      el('span', {
+        className:
+          command.badge === 'Aktywny' || command.badge === 'Wł.'
+            ? 'pill pill--brand'
+            : command.tone === 'danger' && !command.disabled
+              ? 'pill pill--danger'
+              : 'pill pill--neutral',
+        text: command.badge,
+      })
+    );
+  }
+  if (command.shortcutHint) {
+    metaChildren.push(
+      el('kbd', {
+        className: 'command-row__kbd',
+        text: command.shortcutHint,
+        attrs: { 'aria-hidden': 'true' },
+      })
+    );
+  }
+
+  const mainBtn = el(
+    'button',
+    {
+      className: 'command-row__main',
+      title: command.disabled && command.disabledReason ? command.disabledReason : command.label,
+      attrs: {
+        type: 'button',
+        tabindex: '-1',
+        'aria-disabled': command.disabled ? 'true' : undefined,
+      },
+    },
+    [
+      el('span', { className: 'command-row__icon', attrs: { 'aria-hidden': 'true' } }, [
+        createIcon(command.icon, 14),
+      ]),
+      el('span', { className: 'command-row__content' }, [titleEl, descEl]),
+      metaChildren.length > 0
+        ? el('span', { className: 'command-row__meta' }, metaChildren)
+        : null,
+    ]
+  );
+
+  mainBtn.addEventListener('click', () => onExecute(command));
+
+  return el(
+    'li',
+    {
+      id: getCommandOptionId(command.id),
+      className: rowClasses.join(' '),
+      attrs: {
+        role: 'option',
+        'aria-selected': 'false',
+        'aria-disabled': command.disabled ? 'true' : undefined,
+        'data-command-id': command.id,
+      },
+    },
+    [mainBtn]
+  );
+}
+
+export interface RenderCommandPaletteParams {
+  contentPanel: HTMLElement;
+  searchInput: HTMLInputElement;
+  isSidePanel: boolean;
+  ui: UiState;
+  data: PopupStatePayload;
+  effectiveGroups: DuplicateGroup[];
+  actions: CommandActions;
+  onExecuteCommand: (command: CommandItem) => void;
+  renderEmptyState: (title: string, desc: string, tone?: 'success' | 'neutral') => HTMLElement;
+  syncActiveVisual: () => void;
+}
+
+export function renderCommandPalette(params: RenderCommandPaletteParams): void {
+  const {
+    contentPanel,
+    searchInput,
+    isSidePanel,
+    ui,
+    data,
+    effectiveGroups,
+    actions,
+    onExecuteCommand,
+    renderEmptyState,
+    syncActiveVisual,
+  } = params;
+
+  const commands = buildCommands({
+    data,
+    effectiveGroups,
+    isSidePanel,
+    view: ui.view,
+    busy: ui.busy,
+    ...actions,
+  });
+
+  const filtered = filterCommands(commands, ui.query);
+  ui.renderedCommands = filtered.map((item) => item.command);
+  setComboboxAria(searchInput, true);
+
+  if (filtered.length === 0) {
+    const cmdQuery = extractCommandQuery(ui.query);
+    searchInput.removeAttribute('aria-activedescendant');
+    contentPanel.replaceChildren(
+      renderEmptyState(
+        'Brak pasujących komend',
+        `Żadna komenda nie pasuje do frazy „${cmdQuery}”.`,
+        'neutral'
+      )
+    );
+    ui.focusedRowIndex = -1;
+    return;
+  }
+
+  if (ui.focusedRowIndex < 0 || ui.focusedRowIndex >= ui.renderedCommands.length) {
+    ui.focusedRowIndex = getDefaultCommandIndex(ui.renderedCommands);
+  }
+
+  contentPanel.replaceChildren(
+    el('div', { className: 'summary-line' }, [
+      el('span', { text: `Komendy (${filtered.length})` }),
+      el('span', { className: 'summary-line__hint', text: '↑↓ Enter · Esc' }),
+    ]),
+    el(
+      'ul',
+      {
+        id: COMMAND_LISTBOX_ID,
+        className: 'tabs-list-card command-list',
+        attrs: { role: 'listbox', 'aria-label': 'Komendy TabEcho' },
+      },
+      filtered.map((item) =>
+        createCommandRow(
+          item.command,
+          item.labelIndices,
+          item.descIndices,
+          onExecuteCommand
+        )
+      )
+    )
+  );
+
+  syncActiveVisual();
+}

@@ -1,0 +1,373 @@
+import { countTotalClosable } from '../shared/dedup';
+import { planDomainGroups } from '../shared/domain-grouping';
+import { fuzzyMatchFields, prepareFuzzyQuery } from '../shared/fuzzy';
+import { countLabelPl } from '../shared/pluralize';
+import {
+  SCOPE_LABELS,
+  THEME_MODE_LABELS,
+  WINDOW_ID_NONE,
+  type DedupScope,
+  type DuplicateGroup,
+  type PopupStatePayload,
+  type ThemeMode,
+} from '../shared/types';
+import type { IconName } from '../ui/components/dom';
+import type { ActiveView } from './state';
+
+export interface CommandItem {
+  id: string;
+  label: string;
+  description: string;
+  keywords: string[];
+  icon: IconName;
+  shortcutHint?: string;
+  badge?: string;
+  tone?: 'default' | 'danger';
+  disabled?: boolean;
+  disabledReason?: string;
+  run: () => void;
+}
+
+export interface FilteredCommandItem {
+  command: CommandItem;
+  score: number;
+  labelIndices: number[];
+  descIndices: number[];
+}
+
+export interface CommandActions {
+  onCloseAll: () => void;
+  onHighlightActiveDuplicates: () => void;
+  onRestoreUndo: (batchId: string) => void;
+  onGroupByDomain: (windowId?: number) => void;
+  onUngroupAll: (windowId?: number) => void;
+  onToggleAutoDedup: (enabled: boolean) => void;
+  onSetScope: (scope: DedupScope) => void;
+  onSwitchView: (view: ActiveView) => void;
+  onSidePanelAction: () => void;
+  onSetTheme: (theme: ThemeMode) => void;
+  onOpenOptions: () => void;
+}
+
+export interface CommandContext extends CommandActions {
+  data: PopupStatePayload;
+  effectiveGroups: DuplicateGroup[];
+  isSidePanel: boolean;
+  view: ActiveView;
+  busy: boolean;
+}
+
+export function isCommandQuery(raw: string): boolean {
+  return raw.trimStart().startsWith('>');
+}
+
+export function extractCommandQuery(raw: string): string {
+  const trimmed = raw.trimStart();
+  if (trimmed.startsWith('>')) {
+    return trimmed.slice(1).trim();
+  }
+  return trimmed.trim();
+}
+
+export function buildCommands(ctx: CommandContext): CommandItem[] {
+  const { data, effectiveGroups, isSidePanel, view, busy } = ctx;
+  const closableTotal = countTotalClosable(effectiveGroups);
+  const activeGroup =
+    data.activeTabId !== null
+      ? effectiveGroups.find((group) => group.tabs.some((tab) => tab.id === data.activeTabId))
+      : undefined;
+
+  const hasCurrentWindow = data.currentWindowId !== WINDOW_ID_NONE;
+  const windowTabs = hasCurrentWindow
+    ? data.allTabs.filter((tab) => tab.windowId === data.currentWindowId)
+    : [];
+  const plannedDomainGroups = hasCurrentWindow
+    ? planDomainGroups(windowTabs, data.settings.domainGrouping)
+    : [];
+  const domainCount = plannedDomainGroups.length;
+  const groupedTabCount = windowTabs.filter((tab) => tab.groupId > -1).length;
+  const targetWindowId = hasCurrentWindow ? data.currentWindowId : undefined;
+
+  const latestUndo = data.latestUndoBatch;
+  const autoEnabled = data.settings.autoDedup.enabled;
+  const isPinnedSidePanel = isSidePanel && data.settings.openSurface === 'sidepanel';
+
+  return [
+    {
+      id: 'close-duplicates',
+      label: 'Zamknij wszystkie duplikaty',
+      description:
+        closableTotal > 0
+          ? `Zamknij ${countLabelPl(closableTotal, ['nadmiarową kartę', 'nadmiarowe karty', 'nadmiarowych kart'])} z możliwością cofnięcia`
+          : 'Brak duplikatów do zamknięcia w wybranym zakresie',
+      keywords: [
+        'close',
+        'dedup',
+        'cleanup',
+        'clean',
+        'trash',
+        'remove',
+        'duplikaty',
+        'zamknij',
+        'wyczysc',
+        'usun',
+      ],
+      icon: 'trash',
+      shortcutHint: 'Alt+Shift+D',
+      badge: closableTotal > 0 ? String(closableTotal) : undefined,
+      tone: 'danger',
+      disabled: closableTotal === 0 || busy,
+      disabledReason: busy ? 'Trwa wykonywanie innej akcji' : 'Brak duplikatów do zamknięcia',
+      run: () => ctx.onCloseAll(),
+    },
+    {
+      id: 'highlight-current-duplicates',
+      label: 'Podświetl duplikaty bieżącej karty',
+      description: activeGroup
+        ? `Podświetl ${countLabelPl(activeGroup.tabs.length, ['kopię', 'kopie', 'kopii'])} na pasku zakładek`
+        : 'Bieżąca karta nie ma duplikatów w wybranym zakresie',
+      keywords: ['highlight', 'find', 'show', 'podswietl', 'zaznacz', 'pokaz', 'biezaca', 'duplikaty'],
+      icon: 'highlight',
+      shortcutHint: 'Alt+Shift+H',
+      disabled: !activeGroup,
+      disabledReason: 'Bieżąca karta nie ma duplikatów',
+      run: () => ctx.onHighlightActiveDuplicates(),
+    },
+    {
+      id: 'undo-last-close',
+      label: 'Cofnij ostatnie zamknięcie',
+      description: latestUndo
+        ? `Przywróć ${countLabelPl(latestUndo.tabCount, ['ostatnio zamkniętą kartę', 'ostatnio zamknięte karty', 'ostatnio zamkniętych kart'])}`
+        : 'Brak ostatnio zamkniętych kart do przywrócenia',
+      keywords: ['undo', 'restore', 'reopen', 'cofnij', 'przywroc', 'ostatnie', 'zamkniete'],
+      icon: 'undo',
+      badge: latestUndo ? countLabelPl(latestUndo.tabCount, ['karta', 'karty', 'kart']) : undefined,
+      disabled: !latestUndo || busy,
+      disabledReason: busy
+        ? 'Trwa wykonywanie innej akcji'
+        : 'Brak ostatnio zamkniętych kart do przywrócenia',
+      run: () => {
+        if (latestUndo) ctx.onRestoreUndo(latestUndo.id);
+      },
+    },
+    {
+      id: 'group-by-domain',
+      label: 'Grupuj karty według domeny',
+      description:
+        domainCount > 0
+          ? `Utwórz lub zaktualizuj ${countLabelPl(domainCount, ['grupę', 'grupy', 'grup'])} w bieżącym oknie`
+          : `Brak domen z min. ${data.settings.domainGrouping.minTabsPerDomain} kartami w tym oknie`,
+      keywords: [
+        'group',
+        'domain',
+        'organize',
+        'sort',
+        'grupuj',
+        'domena',
+        'domeny',
+        'grupy',
+        'porzadkuj',
+      ],
+      icon: 'folder',
+      badge: domainCount > 0 ? String(domainCount) : undefined,
+      disabled: domainCount === 0 || busy,
+      disabledReason: busy
+        ? 'Trwa wykonywanie innej akcji'
+        : `Brak domen z min. ${data.settings.domainGrouping.minTabsPerDomain} kartami w tym oknie`,
+      run: () => ctx.onGroupByDomain(targetWindowId),
+    },
+    {
+      id: 'ungroup-all',
+      label: 'Rozgrupuj wszystkie karty',
+      description:
+        groupedTabCount > 0
+          ? `Usuń z grup ${countLabelPl(groupedTabCount, ['kartę', 'karty', 'kart'])} w bieżącym oknie`
+          : 'Brak kart w grupach w bieżącym oknie',
+      keywords: ['ungroup', 'flatten', 'rozgrupuj', 'odgrupuj', 'usun grupy'],
+      icon: 'ungroup',
+      disabled: groupedTabCount === 0 || busy,
+      disabledReason: busy ? 'Trwa wykonywanie innej akcji' : 'Brak kart w grupach w tym oknie',
+      run: () => ctx.onUngroupAll(targetWindowId),
+    },
+    {
+      id: 'toggle-auto-dedup',
+      label: autoEnabled ? 'Wyłącz auto-zamykanie duplikatów' : 'Włącz auto-zamykanie duplikatów',
+      description: autoEnabled
+        ? 'Przestań automatycznie zamykać nowo otwarte duplikaty'
+        : 'Automatycznie zamykaj nowo otwarte duplikaty',
+      keywords: ['auto', 'dedup', 'toggle', 'automatycznie', 'auto-zamykanie', 'wlacz', 'wylacz'],
+      icon: 'sparkles',
+      badge: autoEnabled ? 'Wł.' : 'Wył.',
+      run: () => ctx.onToggleAutoDedup(!autoEnabled),
+    },
+    {
+      id: 'side-panel-action',
+      label: isSidePanel
+        ? isPinnedSidePanel
+          ? 'Przywróć popup jako domyślny'
+          : 'Ustaw panel boczny jako domyślny'
+        : 'Otwórz w panelu bocznym',
+      description: isSidePanel
+        ? 'Zmień domyślny widok po kliknięciu ikony rozszerzenia'
+        : 'Przenieś TabEcho do natywnego panelu bocznego Chrome',
+      keywords: ['sidepanel', 'side panel', 'sidebar', 'panel', 'boczny', 'popup', 'przypnij'],
+      icon: 'side-panel',
+      run: () => ctx.onSidePanelAction(),
+    },
+    {
+      id: 'view-duplicates',
+      label: 'Widok: Duplikaty',
+      description: `Pokaż grupy duplikatów (${effectiveGroups.length})`,
+      keywords: ['view', 'duplicates', 'widok', 'duplikaty', 'pokaz'],
+      icon: 'copy',
+      badge: view === 'duplicates' ? 'Aktywny' : undefined,
+      run: () => ctx.onSwitchView('duplicates'),
+    },
+    {
+      id: 'view-all',
+      label: 'Widok: Wszystkie karty',
+      description: `Pokaż listę wszystkich otwartych kart (${data.allTabs.length})`,
+      keywords: ['view', 'all', 'tabs', 'widok', 'wszystkie', 'karty', 'lista'],
+      icon: 'list',
+      badge: view === 'all' ? 'Aktywny' : undefined,
+      run: () => ctx.onSwitchView('all'),
+    },
+    {
+      id: 'scope-window',
+      label: `Zakres: ${SCOPE_LABELS.window}`,
+      description: 'Wykrywaj duplikaty tylko w aktywnym oknie',
+      keywords: ['scope', 'window', 'zakres', 'biezace', 'okno'],
+      icon: 'popup-window',
+      badge: data.settings.scope === 'window' ? 'Aktywny' : undefined,
+      run: () => ctx.onSetScope('window'),
+    },
+    {
+      id: 'scope-tab-group',
+      label: `Zakres: ${SCOPE_LABELS['tab-group']}`,
+      description: 'Porównuj karty wyłącznie wewnątrz grup kart',
+      keywords: ['scope', 'tab group', 'groups', 'zakres', 'grupy', 'grupach'],
+      icon: 'layers',
+      badge: data.settings.scope === 'tab-group' ? 'Aktywny' : undefined,
+      run: () => ctx.onSetScope('tab-group'),
+    },
+    {
+      id: 'scope-all-windows',
+      label: `Zakres: ${SCOPE_LABELS['all-windows']}`,
+      description: 'Wykrywaj duplikaty pomiędzy wszystkimi oknami Chrome',
+      keywords: ['scope', 'all windows', 'zakres', 'wszystkie', 'okna'],
+      icon: 'globe',
+      badge: data.settings.scope === 'all-windows' ? 'Aktywny' : undefined,
+      run: () => ctx.onSetScope('all-windows'),
+    },
+    {
+      id: 'theme-system',
+      label: `Motyw: ${THEME_MODE_LABELS.system}`,
+      description: 'Dopasuj wygląd do ustawień systemu operacyjnego',
+      keywords: ['theme', 'system', 'auto', 'motyw', 'systemowy', 'wyglad'],
+      icon: 'monitor',
+      badge: data.settings.theme === 'system' ? 'Aktywny' : undefined,
+      run: () => ctx.onSetTheme('system'),
+    },
+    {
+      id: 'theme-light',
+      label: `Motyw: ${THEME_MODE_LABELS.light}`,
+      description: 'Wymuś jasną kolorystykę interfejsu',
+      keywords: ['theme', 'light', 'jasny', 'motyw', 'wyglad'],
+      icon: 'sun',
+      badge: data.settings.theme === 'light' ? 'Aktywny' : undefined,
+      run: () => ctx.onSetTheme('light'),
+    },
+    {
+      id: 'theme-dark',
+      label: `Motyw: ${THEME_MODE_LABELS.dark}`,
+      description: 'Wymuś ciemną kolorystykę interfejsu',
+      keywords: ['theme', 'dark', 'ciemny', 'motyw', 'wyglad', 'night'],
+      icon: 'moon',
+      badge: data.settings.theme === 'dark' ? 'Aktywny' : undefined,
+      run: () => ctx.onSetTheme('dark'),
+    },
+    {
+      id: 'open-options',
+      label: 'Otwórz ustawienia',
+      description: 'Konfiguracja reguł dopasowania, wyjątków i whitelisty',
+      keywords: [
+        'settings',
+        'options',
+        'preferences',
+        'ustawienia',
+        'opcje',
+        'konfiguracja',
+        'whitelist',
+      ],
+      icon: 'settings',
+      run: () => ctx.onOpenOptions(),
+    },
+  ];
+}
+
+export function filterCommands(
+  commands: CommandItem[],
+  rawQuery: string
+): FilteredCommandItem[] {
+  const query = extractCommandQuery(rawQuery);
+  const prepared = prepareFuzzyQuery(query);
+
+  if (prepared.tokens.length === 0) {
+    const enabled = commands.filter((c) => !c.disabled);
+    const disabled = commands.filter((c) => c.disabled);
+    return [...enabled, ...disabled].map((command) => ({
+      command,
+      score: 0,
+      labelIndices: [],
+      descIndices: [],
+    }));
+  }
+
+  const results: FilteredCommandItem[] = [];
+  for (const command of commands) {
+    const match = fuzzyMatchFields(prepared, [
+      { text: command.label, weight: 1.4 },
+      { text: command.keywords.join(' '), weight: 1.1 },
+      { text: command.description, weight: 0.9 },
+    ]);
+    if (!match) continue;
+
+    results.push({
+      command,
+      score: match.score,
+      labelIndices: match.fieldIndices[0] ?? [],
+      descIndices: match.fieldIndices[2] ?? [],
+    });
+  }
+
+  // Always keep actionable commands above disabled ones, then rank by score.
+  results.sort((a, b) => {
+    const aDisabled = Boolean(a.command.disabled);
+    const bDisabled = Boolean(b.command.disabled);
+    if (aDisabled !== bDisabled) {
+      return aDisabled ? 1 : -1;
+    }
+    return b.score - a.score;
+  });
+
+  return results;
+}
+
+export function getDefaultCommandIndex(items: CommandItem[]): number {
+  if (items.length === 0) return -1;
+  const firstEnabled = items.findIndex((item) => !item.disabled);
+  return firstEnabled >= 0 ? firstEnabled : 0;
+}
+
+export function getNextCommandIndex(
+  items: CommandItem[],
+  currentIndex: number,
+  direction: 'down' | 'up'
+): number {
+  if (items.length === 0) return -1;
+  const base = currentIndex >= 0 ? currentIndex : getDefaultCommandIndex(items);
+  if (direction === 'down') {
+    return Math.min(items.length - 1, base + 1);
+  }
+  return Math.max(0, base - 1);
+}

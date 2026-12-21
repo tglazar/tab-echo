@@ -1,8 +1,9 @@
+import { getTabDisplayTitle, type TabFuzzyMatch } from '../../shared/fuzzy';
 import { countLabelPl } from '../../shared/pluralize';
 import type { DuplicateGroup, TabSnapshot } from '../../shared/types';
 import { formatDisplayUrl } from '../../shared/url-normalizer';
 import { createButton } from './button';
-import { el } from './dom';
+import { createHighlightedText, el } from './dom';
 import { createFavicon, createTabRow } from './tab-row';
 
 export interface DuplicateCardOptions {
@@ -10,6 +11,11 @@ export interface DuplicateCardOptions {
   keeperReason: string;
   showWindowBadge: boolean;
   windowLabels: Map<number, string>;
+  cardTitle?: string;
+  cardDisplayUrl?: string;
+  cardTitleMatchIndices?: number[];
+  cardUrlMatchIndices?: number[];
+  tabMatches?: Map<number, TabFuzzyMatch>;
   onHighlight: (group: DuplicateGroup) => void;
   onCloseGroup: (group: DuplicateGroup) => void;
   onSwitchTab: (tab: TabSnapshot) => void;
@@ -26,13 +32,29 @@ export function createDuplicateCard(options: DuplicateCardOptions): HTMLElement 
   const allSameUrl = group.tabs.every((tab) => tab.url === group.tabs[0]?.url);
 
   const keeperTab = group.tabs.find((tab) => tab.id === group.keeperId) ?? group.tabs[0];
-  const cardTitle = keeperTab?.title.trim() || group.hostname || 'Strona';
+  const cardTitle =
+    options.cardTitle ?? (keeperTab ? getTabDisplayTitle(keeperTab) : group.hostname || 'Strona');
+  const cardDisplayUrl = options.cardDisplayUrl ?? formatDisplayUrl(group.displayUrl, 68);
+
+  const titleEl = el('h2', { className: 'dup-card__title', title: cardTitle });
+  if (options.cardTitleMatchIndices && options.cardTitleMatchIndices.length > 0) {
+    titleEl.append(createHighlightedText(cardTitle, options.cardTitleMatchIndices));
+  } else {
+    titleEl.textContent = cardTitle;
+  }
+
+  const urlEl = el('span', { className: 'dup-card__url', title: group.displayUrl });
+  if (options.cardUrlMatchIndices && options.cardUrlMatchIndices.length > 0) {
+    urlEl.append(createHighlightedText(cardDisplayUrl, options.cardUrlMatchIndices));
+  } else {
+    urlEl.textContent = cardDisplayUrl;
+  }
 
   const headerLead = el('div', { className: 'dup-card__lead' }, [
     keeperTab ? createFavicon(keeperTab) : null,
     el('div', { className: 'dup-card__meta' }, [
       el('div', { className: 'dup-card__host-row' }, [
-        el('h2', { className: 'dup-card__title', text: cardTitle, title: cardTitle }),
+        titleEl,
         el('span', {
           className: 'pill pill--danger',
           text: `${group.tabs.length}×`,
@@ -46,11 +68,7 @@ export function createDuplicateCard(options: DuplicateCardOptions): HTMLElement 
             })
           : null,
       ]),
-      el('span', {
-        className: 'dup-card__url',
-        text: formatDisplayUrl(group.displayUrl, 68),
-        title: group.displayUrl,
-      }),
+      urlEl,
     ]),
   ]);
 
@@ -96,6 +114,7 @@ export function createDuplicateCard(options: DuplicateCardOptions): HTMLElement 
     { className: 'dup-card__list', attrs: { role: 'list' } },
     group.tabs.map((tab) => {
       const isKeeper = tab.id === group.keeperId;
+      const tabMatch = options.tabMatches?.get(tab.id);
       return createTabRow({
         tab,
         isKeeper,
@@ -104,6 +123,8 @@ export function createDuplicateCard(options: DuplicateCardOptions): HTMLElement 
         windowLabel: showWindow ? options.windowLabels.get(tab.windowId) : undefined,
         hideUrl: allSameUrl,
         hideFavicon: true,
+        titleMatchIndices: tabMatch?.titleIndices,
+        urlMatchIndices: !allSameUrl ? tabMatch?.urlIndices : undefined,
         onSwitch: options.onSwitchTab,
         onClose: options.onCloseTab,
         onMakeKeeper: !isKeeper ? (target) => options.onMakeKeeper(group, target) : undefined,
