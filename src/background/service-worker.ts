@@ -16,11 +16,14 @@ import type {
 import {
   buildPopupState,
   closeDuplicates,
+  closeTabs,
+  groupSelectedTabs,
   groupTabsByDomain,
   handleCloseFeedback,
   highlightDuplicatesForTab,
   highlightTabs,
   maybeAutoDedup,
+  setTabsPinned,
   switchToTab,
   ungroupAllTabs,
 } from './actions';
@@ -99,6 +102,21 @@ async function handleMessage(message: ExtensionMessage): Promise<ExtensionRespon
       await chrome.tabs.remove(message.tabId);
       await refreshBadge(true);
       return { ok: true, data: { closedCount: 1, undoBatchId } satisfies CloseTabResult };
+    }
+    case 'CLOSE_TABS': {
+      const data = await closeTabs(message.tabIds);
+      await refreshBadge(true);
+      return { ok: true, data };
+    }
+    case 'GROUP_TABS': {
+      const data = await groupSelectedTabs(message.tabIds, message.title);
+      await refreshBadge(true);
+      return { ok: true, data };
+    }
+    case 'SET_TABS_PINNED': {
+      const data = await setTabsPinned(message.tabIds, message.pinned);
+      await refreshBadge(true);
+      return { ok: true, data };
     }
     case 'RESTORE_CLOSED_TABS': {
       const data = await restoreClosedTabs(message.batchId);

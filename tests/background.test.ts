@@ -2,8 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import {
   buildPopupState,
   closeDuplicates,
+  closeTabs,
+  groupSelectedTabs,
   groupTabsByDomain,
   maybeAutoDedup,
+  setTabsPinned,
 } from '../src/background/actions';
 import { refreshBadge, scheduleBadgeRefresh } from '../src/background/badge';
 import { syncActionSurface } from '../src/background/side-panel';
@@ -108,7 +111,10 @@ function setupMockChrome(initialSettings: TabEchoSettings = DEFAULT_SETTINGS) {
       }),
       update: vi.fn(async (tabId: number, props: chrome.tabs.UpdateProperties) => {
         const tab = state.tabs.find((t) => t.id === tabId);
-        if (tab && props.active !== undefined) tab.active = props.active;
+        if (tab) {
+          if (props.active !== undefined) tab.active = props.active;
+          if (props.pinned !== undefined) tab.pinned = props.pinned;
+        }
         return tab;
       }),
       group: vi.fn(
@@ -354,5 +360,164 @@ describe('background actions and concurrency', () => {
     await restoreClosedTabs(closeRes.undoBatchId!);
     expect(await getLatestUndoBatchMeta()).toBeUndefined();
     expect((await buildPopupState(1)).latestUndoBatch).toBeUndefined();
+  });
+
+  it('closes selected tabs atomically with a single UndoBatch and restores them', async () => {
+    const { state, mockChrome } = setupMockChrome();
+    state.tabs.push(
+      makeChromeTab({ id: 1, windowId: 1, index: 0, url: 'https://a.example/' }),
+      makeChromeTab({ id: 2, windowId: 1, index: 1, url: 'https://b.example/' }),
+      makeChromeTab({ id: 3, windowId: 1, index: 2, url: 'https://c.example/' })
+    );
+
+    const res = await closeTabs([1, 3, 3, 999]);
+    expect(res.closedCount).toBe(2);
+    expect(res.undoBatchId).toBeDefined();
+    expect(mockChrome.tabs.remove).toHaveBeenCalledTimes(1);
+    expect(state.tabs.map((t) => t.id)).toEqual([2]);
+
+    const restored = await restoreClosedTabs(res.undoBatchId!);
+    expect(restored.restoredCount).toBe(2);
+    expect(state.tabs).toHaveLength(3);
+  });
+
+  it('groups selected tabs per window, skips pinned tabs, infers single-domain title, and leaves groups expanded', async () => {
+    const { state, mockChrome } = setupMockChrome();
+    state.windows.push({ id: 2, focused: false, alwaysOnTop: false, incognito: false });
+    state.tabs.push(
+      makeChromeTab({ id: 1, windowId: 1, index: 0, url: 'https://github.com/a', pinned: false }),
+      makeChromeTab({ id: 2, windowId: 1, index: 1, url: 'https://github.com/b', pinned: false }),
+      makeChromeTab({ id: 3, windowId: 1, index: 2, url: 'https://github.com/c', pinned: true }),
+      makeChromeTab({ id: 4, windowId: 2, index: 0, url: 'https://news.ycombinator.com/' }),
+      makeChromeTab({ id: 5, windowId: 2, index: 1, url: 'https://example.org/' })
+    );
+
+    const res = await groupSelectedTabs([1, 2, 3, 4, 5]);
+    expect(res).toEqual({ groupCount: 2, tabCount: 4, skippedPinnedCount: 1 });
+    expect(mockChrome.tabs.group).toHaveBeenCalledWith({
+      tabIds: [1, 2],
+      createProperties: { windowId: 1 },
+    });
+    expect(mockChrome.tabs.group).toHaveBeenCalledWith({
+      tabIds: [4, 5],
+      createProperties: { windowId: 2 },
+    });
+    expect(mockChrome.tabGroups.update).toHaveBeenCalledWith(100, {
+      title: 'github.com',
+      color: expect.any(String),
+      collapsed: false,
+    });
+    expect(mockChrome.tabGroups.update).toHaveBeenCalledWith(101, {
+      color: expect.any(String),
+      collapsed: false,
+    });
+  });
+
+  it('pins and unpins only tabs whose pinned state needs updating', async () => {
+    const { state, mockChrome } = setupMockChrome();
+    state.tabs.push(
+      makeChromeTab({ id: 1, windowId: 1, index: 0, url: 'https://a.example/', pinned: true }),
+      makeChromeTab({ id: 2, windowId: 1, index: 1, url: 'https://b.example/', pinned: false }),
+      makeChromeTab({ id: 3, windowId: 1, index: 2, url: 'https://c.example/', pinned: false })
+    );
+
+    const pinnedRes = await setTabsPinned([1, 2, 3], true);
+    expect(pinnedRes).toEqual({ updatedCount: 2, pinned: true });
+    expect(mockChrome.tabs.update).toHaveBeenCalledTimes(2);
+    expect(state.tabs.every((t) => t.pinned)).toBe(true);
+
+    mockChrome.tabs.update.mockClear();
+    const unpinnedRes = await setTabsPinned([2, 3], false);
+    expect(unpinnedRes).toEqual({ updatedCount: 2, pinned: false });
+    expect(state.tabs.find((t) => t.id === 1)?.pinned).toBe(true);
+    expect(state.tabs.find((t) => t.id === 2)?.pinned).toBe(false);
+    expect(state.tabs.find((t) => t.id === 3)?.pinned).toBe(false);
+  });
+
+  it('skips failing windows during groupSelectedTabs and avoids non-HTTP auto titles', async () => {
+    const { state, mockChrome } = setupMockChrome();
+    state.windows.push({ id: 2, focused: false, alwaysOnTop: false, incognito: false });
+    state.tabs.push(
+      makeChromeTab({ id: 1, windowId: 1, index: 0, url: 'about:blank' }),
+      makeChromeTab({ id: 2, windowId: 1, index: 1, url: 'about:blank' }),
+      makeChromeTab({ id: 3, windowId: 2, index: 0, url: 'https://popup.example/' })
+    );
+
+    const origGroup = mockChrome.tabs.group.getMockImplementation()!;
+    mockChrome.tabs.group.mockImplementation(async (options) => {
+      if (options.createProperties?.windowId === 2) {
+        throw new Error('Tabs cannot be grouped in popup windows');
+      }
+      return origGroup(options);
+    });
+
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const res = await groupSelectedTabs([1, 2, 3]);
+    warnSpy.mockRestore();
+
+    expect(res).toEqual({ groupCount: 1, tabCount: 2, skippedPinnedCount: 0 });
+    expect(mockChrome.tabGroups.update).toHaveBeenCalledWith(100, {
+      color: expect.any(String),
+      collapsed: false,
+    });
+  });
+
+  it('orders setTabsPinned ascending when pinning and descending when unpinning and ignores closed tab errors', async () => {
+    const { state, mockChrome } = setupMockChrome();
+    state.tabs.push(
+      makeChromeTab({ id: 1, windowId: 1, index: 0, url: 'https://a.example/', pinned: false }),
+      makeChromeTab({ id: 2, windowId: 1, index: 1, url: 'https://b.example/', pinned: false }),
+      makeChromeTab({ id: 3, windowId: 1, index: 2, url: 'https://c.example/', pinned: false })
+    );
+
+    const pinOrder: number[] = [];
+    const origUpdate = mockChrome.tabs.update.getMockImplementation()!;
+    mockChrome.tabs.update.mockImplementation(async (tabId, props) => {
+      pinOrder.push(tabId);
+      if (tabId === 2 && props.pinned) throw new Error('No tab with id: 2');
+      return origUpdate(tabId, props);
+    });
+
+    const pinnedRes = await setTabsPinned([3, 1, 2], true);
+    expect(pinOrder).toEqual([1, 2, 3]);
+    expect(pinnedRes).toEqual({ updatedCount: 2, pinned: true });
+
+    const unpinOrder: number[] = [];
+    mockChrome.tabs.update.mockImplementation(async (tabId, props) => {
+      unpinOrder.push(tabId);
+      return origUpdate(tabId, props);
+    });
+
+    const unpinnedRes = await setTabsPinned([1, 3], false);
+    expect(unpinOrder).toEqual([3, 1]);
+    expect(unpinnedRes).toEqual({ updatedCount: 2, pinned: false });
+  });
+
+  it('prevents auto-dedup from closing duplicate tabs while restoreClosedTabs is running', async () => {
+    const settings: TabEchoSettings = {
+      ...DEFAULT_SETTINGS,
+      autoDedup: { enabled: true, focusExisting: false },
+    };
+    const { state, mockChrome } = setupMockChrome(settings);
+    state.tabs.push(
+      makeChromeTab({ id: 1, windowId: 1, index: 0, url: 'https://dup.example/' }),
+      makeChromeTab({ id: 2, windowId: 1, index: 1, url: 'https://dup.example/' })
+    );
+
+    const closeRes = await closeTabs([1, 2]);
+    expect(closeRes.closedCount).toBe(2);
+    expect(state.tabs).toHaveLength(0);
+
+    // Simulate Chrome firing tabs.onCreated -> maybeAutoDedup mid-restore
+    const origCreate = mockChrome.tabs.create.getMockImplementation()!;
+    mockChrome.tabs.create.mockImplementation(async (props) => {
+      const created = await origCreate(props);
+      await maybeAutoDedup(created);
+      return created;
+    });
+
+    const restored = await restoreClosedTabs(closeRes.undoBatchId!);
+    expect(restored.restoredCount).toBe(2);
+    expect(state.tabs).toHaveLength(2);
   });
 });

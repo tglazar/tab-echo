@@ -1,4 +1,5 @@
 import { countLabelPl } from '../shared/pluralize';
+import { pruneSelection } from '../shared/selection';
 import {
   OPEN_SURFACE_LABELS,
   SCOPE_LABELS,
@@ -22,6 +23,7 @@ import {
 import { createToastController } from '../ui/components/toast';
 import { sendExtensionMessage } from '../ui/messaging';
 import { applyTheme, subscribeExternalThemeChanges } from '../ui/theme';
+import { createBulkActionHandlers } from './bulk-actions';
 import { isCommandQuery, type CommandItem } from './commands';
 import { bindKeyboardShortcuts } from './keyboard';
 import {
@@ -32,11 +34,13 @@ import {
 } from './state';
 import {
   createPopupShell,
+  renderBulkBar,
   renderContent,
   renderHeaderActions,
   renderPopup,
   syncSearchDecorations,
   type PopupRenderCallbacks,
+  type PopupShell,
 } from './views';
 
 const root = document.getElementById('app');
@@ -60,6 +64,15 @@ if (chrome.windows?.getCurrent) {
 const toast = createToastController(document.body);
 const ui = createInitialUiState();
 
+let shellRef: PopupShell | null = null;
+const bulkActions = createBulkActionHandlers({
+  ui,
+  getShell: () => shellRef!,
+  toast,
+  runAction,
+  onRestoreBatch: handleRestoreBatch,
+});
+
 const callbacks: PopupRenderCallbacks = {
   onCloseAll: () => void handleCloseAll(),
   onHighlightActiveDuplicates: () => void handleHighlightActiveDuplicates(),
@@ -80,6 +93,7 @@ const callbacks: PopupRenderCallbacks = {
   onSetTheme: (theme) => void handleSetTheme(theme),
   onSwitchView: (view) => switchView(view),
   onToggleAutoDedup: (checked) => void handleToggleAutoDedup(checked),
+  ...bulkActions,
   onExecuteCommand: (command) => handleExecuteCommand(command),
 };
 
@@ -87,8 +101,10 @@ const shell = createPopupShell(
   root,
   isSidePanel,
   callbacks.onToggleAutoDedup,
-  callbacks.onOpenOptions
+  callbacks.onOpenOptions,
+  bulkActions
 );
+shellRef = shell;
 
 function render(): void {
   renderPopup(shell, ui, callbacks);
@@ -114,7 +130,10 @@ async function animateRemoval(selector: string): Promise<void> {
   });
 }
 
+let refreshSeq = 0;
+
 async function refreshState(): Promise<void> {
+  const seq = ++refreshSeq;
   try {
     if (hostWindowId === undefined && chrome.windows?.getCurrent) {
       try {
@@ -128,14 +147,18 @@ async function refreshState(): Promise<void> {
       type: 'GET_POPUP_STATE',
       windowId: hostWindowId,
     });
+    if (seq !== refreshSeq) return;
     if (hostWindowId === undefined && nextData.currentWindowId !== WINDOW_ID_NONE) {
       hostWindowId = nextData.currentWindowId;
     }
     ui.data = nextData;
     applyTheme(nextData.settings.theme);
     pruneKeeperOverrides(nextData, ui.keeperOverrides);
+    const validTabIds = new Set(nextData.allTabs.map((tab) => tab.id));
+    ui.selectionAnchorId = pruneSelection(ui.selectedTabIds, validTabIds, ui.selectionAnchorId);
     render();
   } catch (err) {
+    if (seq !== refreshSeq) return;
     const message = err instanceof Error ? err.message : 'Nie udało się pobrać listy kart.';
     toast.show(message, 'error');
   }
@@ -145,13 +168,9 @@ async function runAction<T>(fn: () => Promise<T>, onSuccess: (res: T) => void): 
   if (ui.busy) return;
   ui.busy = true;
   if (ui.data) {
-    renderHeaderActions(
-      shell,
-      ui,
-      ui.data,
-      getEffectiveGroups(ui.data, ui.keeperOverrides),
-      callbacks
-    );
+    const effectiveGroups = getEffectiveGroups(ui.data, ui.keeperOverrides);
+    renderHeaderActions(shell, ui, ui.data, effectiveGroups, callbacks);
+    renderBulkBar(shell, ui, ui.data, effectiveGroups);
   }
   try {
     const res = await fn();
@@ -222,6 +241,7 @@ async function handleCloseAll(): Promise<void> {
 }
 
 async function handleCloseGroup(group: DuplicateGroup): Promise<void> {
+  if (ui.busy) return;
   const keeperTabId = ui.keeperOverrides.get(group.key);
   await animateRemoval(`[data-group-key="${CSS.escape(group.key)}"]`);
 
@@ -351,6 +371,7 @@ async function handleSidePanelAction(): Promise<void> {
 }
 
 async function handleCloseTab(tab: TabSnapshot): Promise<void> {
+  if (ui.busy) return;
   await animateRemoval(`[data-tab-id="${tab.id}"]`);
 
   await runAction(
@@ -568,6 +589,10 @@ bindKeyboardShortcuts({
   onSwitchView: switchView,
   onSwitchTab: (tab) => void handleSwitchTab(tab),
   onCloseTab: (tab) => void handleCloseTab(tab),
+  onToggleSelect: bulkActions.onToggleSelect,
+  onToggleSelectAllVisible: bulkActions.onToggleSelectAllVisible,
+  onClearSelection: bulkActions.onClearSelection,
+  onCloseSelected: bulkActions.onCloseSelected,
   onExecuteCommand: (command) => handleExecuteCommand(command),
   onOpenCommandPalette: openCommandPalette,
   onClearSearch: (focusInput) => clearSearch(focusInput ?? true, true),

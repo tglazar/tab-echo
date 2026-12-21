@@ -8,12 +8,27 @@ import {
 import { findTabById, type ActiveView, type UiState } from './state';
 import { getRenderedRows, updateKeyboardFocusVisual, type PopupShell } from './views';
 
+const TEXT_INPUT_TYPES = new Set(['text', 'search', 'url', 'email', 'password', 'tel', 'number']);
+
+export function isTextEntryElement(el: Element | null): boolean {
+  if (!el) return false;
+  if (el instanceof HTMLTextAreaElement) return true;
+  if (el instanceof HTMLInputElement) {
+    return TEXT_INPUT_TYPES.has((el.type || 'text').toLowerCase());
+  }
+  return el instanceof HTMLElement && el.isContentEditable;
+}
+
 export interface KeyboardBindingOptions {
   shell: PopupShell;
   ui: UiState;
   onSwitchView: (next: ActiveView, focusTabButton?: boolean) => void;
   onSwitchTab: (tab: TabSnapshot) => void;
   onCloseTab: (tab: TabSnapshot) => void;
+  onToggleSelect: (tab: TabSnapshot, rangeSelect: boolean) => void;
+  onToggleSelectAllVisible: () => void;
+  onClearSelection: () => void;
+  onCloseSelected: () => void;
   onExecuteCommand: (command: CommandItem) => void;
   onOpenCommandPalette: () => void;
   onClearSearch: (focusInput?: boolean) => void;
@@ -26,6 +41,10 @@ export function bindKeyboardShortcuts(options: KeyboardBindingOptions): void {
     onSwitchView,
     onSwitchTab,
     onCloseTab,
+    onToggleSelect,
+    onToggleSelectAllVisible,
+    onClearSelection,
+    onCloseSelected,
     onExecuteCommand,
     onOpenCommandPalette,
     onClearSearch,
@@ -86,8 +105,7 @@ export function bindKeyboardShortcuts(options: KeyboardBindingOptions): void {
 
   document.addEventListener('keydown', (event) => {
     const activeEl = document.activeElement;
-    const isTyping =
-      activeEl instanceof HTMLInputElement || activeEl instanceof HTMLTextAreaElement;
+    const isTyping = isTextEntryElement(activeEl);
 
     if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === 'p') {
       event.preventDefault();
@@ -102,10 +120,47 @@ export function bindKeyboardShortcuts(options: KeyboardBindingOptions): void {
       return;
     }
 
-    if (event.key === 'Escape' && ui.query.length > 0) {
+    if (event.key === 'Escape') {
+      if (ui.query.length > 0) {
+        event.preventDefault();
+        onClearSearch(true);
+        return;
+      }
+      if (ui.selectedTabIds.size > 0) {
+        event.preventDefault();
+        onClearSelection();
+        return;
+      }
+    }
+
+    if (
+      (event.metaKey || event.ctrlKey) &&
+      !event.shiftKey &&
+      event.key.toLowerCase() === 'a' &&
+      !isTyping &&
+      !isCommandQuery(ui.query)
+    ) {
       event.preventDefault();
-      onClearSearch(true);
+      onToggleSelectAllVisible();
       return;
+    }
+
+    if (
+      event.key === ' ' &&
+      !isTyping &&
+      !isCommandQuery(ui.query) &&
+      activeEl instanceof HTMLElement &&
+      activeEl.classList.contains('tab-row__main') &&
+      ui.focusedRowIndex >= 0
+    ) {
+      const targetRow = getRenderedRows(shell)[ui.focusedRowIndex];
+      const tabId = Number(targetRow?.dataset.tabId);
+      const targetTab = Number.isFinite(tabId) ? findTabById(ui, tabId) : undefined;
+      if (targetTab) {
+        event.preventDefault();
+        onToggleSelect(targetTab, event.shiftKey);
+        return;
+      }
     }
 
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -150,16 +205,22 @@ export function bindKeyboardShortcuts(options: KeyboardBindingOptions): void {
     if (
       (event.key === 'Delete' || event.key === 'Backspace') &&
       !isTyping &&
-      !isCommandQuery(ui.query) &&
-      ui.focusedRowIndex >= 0
+      !isCommandQuery(ui.query)
     ) {
-      const targetRow = getRenderedRows(shell)[ui.focusedRowIndex];
-      if (!targetRow?.dataset.tabId) return;
-      const tabId = Number(targetRow.dataset.tabId);
-      const targetTab = Number.isFinite(tabId) ? findTabById(ui, tabId) : undefined;
-      if (targetTab) {
+      if (ui.selectedTabIds.size > 0) {
         event.preventDefault();
-        onCloseTab(targetTab);
+        onCloseSelected();
+        return;
+      }
+      if (ui.focusedRowIndex >= 0) {
+        const targetRow = getRenderedRows(shell)[ui.focusedRowIndex];
+        if (!targetRow?.dataset.tabId) return;
+        const tabId = Number(targetRow.dataset.tabId);
+        const targetTab = Number.isFinite(tabId) ? findTabById(ui, tabId) : undefined;
+        if (targetTab) {
+          event.preventDefault();
+          onCloseTab(targetTab);
+        }
       }
     }
   });

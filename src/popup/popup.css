@@ -509,13 +509,13 @@ html.is-sidepanel body,
   }
 }
 
-/* Keep toast above the popup footer so footer focus is never obscured (WCAG 2.4.11) */
+/* Keep toast above the popup footer and bulk action bar (dynamically measured via ResizeObserver) so focus is never obscured (WCAG 2.4.11) */
 .toast-container {
-  bottom: 56px;
+  bottom: var(--toast-bottom-offset, 56px);
 }
 
 .toast[popover] {
-  inset: auto 16px 56px 16px;
+  inset: auto 16px var(--toast-bottom-offset, 56px) 16px;
 }
 
 /* Narrow Side Panel responsiveness (Chrome side panels default to ~360px and resize down to ~300px) */
@@ -554,6 +554,28 @@ html.is-sidepanel body,
 
   .summary-line__hint,
   .command-row__kbd {
+    display: none;
+  }
+
+  .bulk-bar {
+    padding: 8px 12px;
+    gap: 7px;
+  }
+
+  .bulk-bar__toolbar {
+    gap: 4px;
+  }
+
+  .bulk-bar__group {
+    gap: 4px;
+  }
+
+  .bulk-bar__btn {
+    padding: 0 6px;
+    gap: 3px;
+  }
+
+  .bulk-bar__btn-label--collapsible {
     display: none;
   }
 }

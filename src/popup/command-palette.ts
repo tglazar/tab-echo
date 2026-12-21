@@ -8,7 +8,7 @@ import {
   type CommandActions,
   type CommandItem,
 } from './commands';
-import type { UiState } from './state';
+import { getVisibleTabIds, type UiState } from './state';
 
 export const COMMAND_LISTBOX_ID = 'command-listbox';
 
@@ -147,6 +147,8 @@ export function renderCommandPalette(params: RenderCommandPaletteParams): void {
   const commands = buildCommands({
     data,
     effectiveGroups,
+    selectedTabIds: ui.selectedTabIds,
+    visibleTabIds: getVisibleTabIds(ui, effectiveGroups),
     isSidePanel,
     view: ui.view,
     busy: ui.busy,

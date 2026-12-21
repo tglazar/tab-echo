@@ -1,6 +1,6 @@
 # Chrome Web Store Listing — TabEcho
 
-> Last Updated: 2026-12-21
+> Last Updated: 2026-12-22
 
 ## Store Listing
 
@@ -21,6 +21,8 @@ FEATURES
 • One-click Undo — restore closed duplicate tabs right back to their original windows and tab groups.
 • Popup and Side Panel modes — open TabEcho as a compact toolbar popup or dock it in Chrome's Side Panel for continuous tab management.
 • Optional auto-dedup — automatically close newly opened duplicate tabs and switch focus to the existing tab.
+• Fuzzy tab search & command palette — quickly find open tabs across titles, hostnames, and URLs, or run quick actions from the built-in command palette.
+• Multi-select & bulk actions — select multiple tabs to close them together (with Undo), group them into a tab group, pin/unpin them, or copy them as a URL list or Markdown.
 • Optional domain grouping — organize open tabs into Chrome tab groups by domain while reusing existing groups.
 • Tab-bar highlighting & keyboard shortcuts — highlight duplicates directly on your tab strip or trigger actions with Alt+Shift+D and Alt+Shift+H.
 • Light, dark, and system themes — matches your browser appearance automatically.
@@ -46,7 +48,7 @@ PERMISSIONS
 SUPPORT
 Found a bug or have a feature request? Open an issue at https://github.com/tglazar/tab-echo/issues or email t.glazar@gmail.com.
 
-Version 0.1.0 — Initial release with duplicate detection, smart URL matching, tab protection, one-click undo, Side Panel mode, and optional domain grouping.
+Version 0.2.0 — Duplicate detection, smart URL matching, fuzzy search, command palette, tab protection, one-click undo, Side Panel mode, optional auto-dedup, and domain grouping.
 
 **Category** [REQUIRED]
 Productivity
@@ -125,9 +127,11 @@ https://github.com/tglazar/tab-echo
 
 ## Version History
 
-| Version | Date       | Changes                                                                                                                                         | Status |
-| ------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
-| 0.1.0   | 2026-12-21 | Initial release: duplicate detection, URL normalization, tab protection, atomic undo, Side Panel mode, optional auto-dedup and domain grouping. | Draft  |
+| Version | Date       | Changes                                                                                                                                         | Status   |
+| ------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| Next    | 2026-12-22 | Multi-select and bulk operations: close with Undo, create tab groups, pin/unpin, copy as URL list or Markdown, and command palette actions.     | Draft    |
+| 0.2.0   | 2026-12-21 | Added fuzzy tab search (with diacritic folding) and built-in command palette.                                                                   | Released |
+| 0.1.0   | 2026-12-21 | Initial release: duplicate detection, URL normalization, tab protection, atomic undo, Side Panel mode, optional auto-dedup and domain grouping. | Released |
 
 ## Review Notes
 

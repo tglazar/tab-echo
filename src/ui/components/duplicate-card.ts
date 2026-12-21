@@ -16,11 +16,13 @@ export interface DuplicateCardOptions {
   cardTitleMatchIndices?: number[];
   cardUrlMatchIndices?: number[];
   tabMatches?: Map<number, TabFuzzyMatch>;
+  selectedTabIds?: ReadonlySet<number>;
   onHighlight: (group: DuplicateGroup) => void;
   onCloseGroup: (group: DuplicateGroup) => void;
   onSwitchTab: (tab: TabSnapshot) => void;
   onCloseTab: (tab: TabSnapshot) => void;
   onMakeKeeper: (group: DuplicateGroup, tab: TabSnapshot) => void;
+  onToggleSelect?: (tab: TabSnapshot, rangeSelect: boolean) => void;
 }
 
 export function createDuplicateCard(options: DuplicateCardOptions): HTMLElement {
@@ -123,11 +125,13 @@ export function createDuplicateCard(options: DuplicateCardOptions): HTMLElement 
         windowLabel: showWindow ? options.windowLabels.get(tab.windowId) : undefined,
         hideUrl: allSameUrl,
         hideFavicon: true,
+        selected: options.selectedTabIds?.has(tab.id),
         titleMatchIndices: tabMatch?.titleIndices,
         urlMatchIndices: !allSameUrl ? tabMatch?.urlIndices : undefined,
         onSwitch: options.onSwitchTab,
         onClose: options.onCloseTab,
         onMakeKeeper: !isKeeper ? (target) => options.onMakeKeeper(group, target) : undefined,
+        onToggleSelect: options.onToggleSelect,
       });
     })
   );
