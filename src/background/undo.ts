@@ -12,6 +12,12 @@ import { getFocusedWindowId } from './snapshots';
 export { SESSION_UNDO_KEY };
 export const MAX_UNDO_BATCHES = 5;
 
+let restoringCount = 0;
+
+export function isRestoringClosedTabs(): boolean {
+  return restoringCount > 0;
+}
+
 export async function getLatestUndoBatchMeta(): Promise<UndoBatchSummary | undefined> {
   try {
     const data = await chrome.storage.session.get(SESSION_UNDO_KEY);
@@ -88,58 +94,63 @@ export async function restoreClosedTabs(batchId: string): Promise<RestoreClosedT
   });
 
   let restoredCount = 0;
-  for (const record of sortedTabs) {
-    const hasOriginalWindow = validWindowIds.has(record.windowId);
-    const targetWindowId = hasOriginalWindow ? record.windowId : fallbackWindowId;
+  restoringCount += 1;
+  try {
+    for (const record of sortedTabs) {
+      const hasOriginalWindow = validWindowIds.has(record.windowId);
+      const targetWindowId = hasOriginalWindow ? record.windowId : fallbackWindowId;
 
-    let createdTab: chrome.tabs.Tab | undefined;
-    try {
-      createdTab = await chrome.tabs.create(
-        hasOriginalWindow
-          ? {
-              url: record.url,
-              windowId: targetWindowId,
-              index: record.index,
-              pinned: record.pinned,
-              active: false,
-            }
-          : {
-              url: record.url,
-              windowId: targetWindowId,
-              pinned: record.pinned,
-              active: false,
-            }
-      );
-      restoredCount += 1;
-    } catch (err) {
+      let createdTab: chrome.tabs.Tab | undefined;
       try {
-        createdTab = await chrome.tabs.create({
-          url: record.url,
-          windowId: fallbackWindowId,
-          pinned: record.pinned,
-          active: false,
-        });
+        createdTab = await chrome.tabs.create(
+          hasOriginalWindow
+            ? {
+                url: record.url,
+                windowId: targetWindowId,
+                index: record.index,
+                pinned: record.pinned,
+                active: false,
+              }
+            : {
+                url: record.url,
+                windowId: targetWindowId,
+                pinned: record.pinned,
+                active: false,
+              }
+        );
         restoredCount += 1;
-      } catch {
-        console.warn('[TabEcho] restoreClosedTabs item error:', err);
+      } catch (err) {
+        try {
+          createdTab = await chrome.tabs.create({
+            url: record.url,
+            windowId: fallbackWindowId,
+            pinned: record.pinned,
+            active: false,
+          });
+          restoredCount += 1;
+        } catch {
+          console.warn('[TabEcho] restoreClosedTabs item error:', err);
+        }
       }
-    }
 
-    if (
-      hasOriginalWindow &&
-      !record.pinned &&
-      record.groupId > -1 &&
-      createdTab?.id !== undefined
-    ) {
-      try {
-        await chrome.tabs.group({
-          groupId: record.groupId,
-          tabIds: [createdTab.id],
-        });
-      } catch {
-        // Original group may no longer exist
+      if (
+        hasOriginalWindow &&
+        !record.pinned &&
+        record.groupId > -1 &&
+        createdTab?.id !== undefined
+      ) {
+        try {
+          await chrome.tabs.group({
+            groupId: record.groupId,
+            tabIds: [createdTab.id],
+          });
+        } catch {
+          // Original group may no longer exist
+        }
       }
     }
+  } finally {
+    restoringCount = Math.max(0, restoringCount - 1);
   }
 
   await refreshBadge(true);

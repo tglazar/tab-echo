@@ -13,11 +13,13 @@ export interface TabRowOptions {
   windowLabel?: string;
   hideUrl?: boolean;
   hideFavicon?: boolean;
+  selected?: boolean;
   titleMatchIndices?: number[];
   urlMatchIndices?: number[];
   onSwitch: (tab: TabSnapshot) => void;
   onClose: (tab: TabSnapshot) => void;
   onMakeKeeper?: (tab: TabSnapshot) => void;
+  onToggleSelect?: (tab: TabSnapshot, rangeSelect: boolean) => void;
 }
 
 export function createFavicon(tab: TabSnapshot): HTMLElement {
@@ -125,6 +127,13 @@ export function createTabRow(options: TabRowOptions): HTMLElement {
     contentChildren.push(urlEl);
   }
 
+  const selectedSr = options.onToggleSelect
+    ? el('span', {
+        className: 'visually-hidden tab-row__selected-sr',
+        text: options.selected ? ', zaznaczona' : '',
+      })
+    : null;
+
   const mainBtn = el(
     'button',
     {
@@ -135,9 +144,18 @@ export function createTabRow(options: TabRowOptions): HTMLElement {
     [
       options.hideFavicon ? createIndexMarker(tab, options.isKeeper) : createFavicon(tab),
       el('span', { className: 'tab-row__content' }, contentChildren),
+      selectedSr,
     ]
   );
-  mainBtn.addEventListener('click', () => options.onSwitch(tab));
+  mainBtn.addEventListener('click', (event) => {
+    if (options.onToggleSelect && (event.shiftKey || event.metaKey || event.ctrlKey)) {
+      event.preventDefault();
+      window.getSelection()?.removeAllRanges();
+      options.onToggleSelect(tab, event.shiftKey);
+      return;
+    }
+    options.onSwitch(tab);
+  });
 
   const actionButtons: HTMLButtonElement[] = [];
   if (options.onMakeKeeper && !options.isKeeper) {
@@ -147,7 +165,7 @@ export function createTabRow(options: TabRowOptions): HTMLElement {
         iconSize: 13,
         variant: 'icon',
         size: 'xs',
-        className: 'tab-row__action-subtle',
+        className: 'tab-row__action-subtle tab-row__action-keep',
         title: 'Zachowaj tę kopię zamiast pozostałych',
         ariaLabel: `Zachowaj kartę ${titleText}`,
         onClick: (event) => {
@@ -175,15 +193,46 @@ export function createTabRow(options: TabRowOptions): HTMLElement {
   );
 
   const actions = el('div', { className: 'tab-row__actions' }, actionButtons);
+  const rowClasses = ['tab-row'];
+  if (options.hideUrl) rowClasses.push('tab-row--compact');
+  if (options.selected) rowClasses.push('tab-row--selected');
+
+  const rowChildren: HTMLElement[] = [];
+  if (options.onToggleSelect) {
+    const checkbox = el('input', {
+      className: 'checkbox-input tab-row__checkbox',
+      attrs: {
+        type: 'checkbox',
+        'aria-label': `Zaznacz kartę: ${titleText}`,
+      },
+    });
+    checkbox.checked = Boolean(options.selected);
+    // Use click (not change) so event.shiftKey is available for range selection.
+    checkbox.addEventListener('click', (event) => {
+      event.stopPropagation();
+      options.onToggleSelect?.(tab, event.shiftKey);
+    });
+
+    const selectWrap = el(
+      'label',
+      {
+        className: 'tab-row__select',
+        title: 'Zaznacz kartę (Shift+klik — zakres, ⌘/Ctrl+klik na wierszu)',
+      },
+      [checkbox]
+    );
+    rowChildren.push(selectWrap);
+  }
+  rowChildren.push(mainBtn);
 
   const row = el(
     'li',
     {
       id: `tab-row-${tab.id}`,
-      className: options.hideUrl ? 'tab-row tab-row--compact' : 'tab-row',
+      className: rowClasses.join(' '),
       attrs: { 'data-tab-id': tab.id },
     },
-    [mainBtn]
+    rowChildren
   );
   if (pills.length > 0) {
     row.append(el('div', { className: 'tab-row__pills' }, pills));

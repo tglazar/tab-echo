@@ -2,13 +2,14 @@ import { applyKeeperOverride } from '../shared/dedup';
 import {
   fuzzyMatchGroupDetailed,
   fuzzyMatchTab,
+  hasFuzzyTokens,
   prepareFuzzyQuery,
   type GroupFuzzyMatch,
   type TabFuzzyMatch,
 } from '../shared/fuzzy';
 import type { DuplicateGroup, PopupStatePayload, TabSnapshot } from '../shared/types';
 import { formatDisplayUrl } from '../shared/url-normalizer';
-import type { CommandItem } from './commands';
+import { isCommandQuery, type CommandItem } from './commands';
 
 export type ActiveView = 'duplicates' | 'all';
 
@@ -18,6 +19,8 @@ export interface UiState {
   query: string;
   busy: boolean;
   keeperOverrides: Map<string, number>;
+  selectedTabIds: Set<number>;
+  selectionAnchorId: number | null;
   focusedRowIndex: number;
   renderedCommands: CommandItem[];
 }
@@ -29,6 +32,8 @@ export function createInitialUiState(): UiState {
     query: '',
     busy: false,
     keeperOverrides: new Map(),
+    selectedTabIds: new Set(),
+    selectionAnchorId: null,
     focusedRowIndex: -1,
     renderedCommands: [],
   };
@@ -58,10 +63,14 @@ export function pruneKeeperOverrides(
   }
 }
 
+export function getTabSearchQuery(rawQuery: string): string {
+  return isCommandQuery(rawQuery) ? '' : rawQuery;
+}
+
 export function getFilteredTabResults(ui: UiState): TabFuzzyMatch[] {
   const data = ui.data;
   if (!data) return [];
-  const prepared = prepareFuzzyQuery(ui.query);
+  const prepared = prepareFuzzyQuery(getTabSearchQuery(ui.query));
   if (prepared.tokens.length === 0) {
     return data.allTabs.map((tab) => ({
       tab,
@@ -118,4 +127,67 @@ export function buildDuplicateCountByTabId(groups: DuplicateGroup[]): Map<number
 
 export function findTabById(ui: UiState, tabId: number): TabSnapshot | undefined {
   return ui.data?.allTabs.find((tab) => tab.id === tabId);
+}
+
+export function groupMatchesByWindow(
+  matches: TabFuzzyMatch[],
+  currentWindowId: number
+): Array<{ windowId: number; matches: TabFuzzyMatch[] }> {
+  const byWindow = new Map<number, TabFuzzyMatch[]>();
+  for (const match of matches) {
+    const list = byWindow.get(match.tab.windowId);
+    if (list) list.push(match);
+    else byWindow.set(match.tab.windowId, [match]);
+  }
+
+  return Array.from(byWindow.keys())
+    .sort((a, b) => {
+      if (a === currentWindowId) return -1;
+      if (b === currentWindowId) return 1;
+      return a - b;
+    })
+    .map((windowId) => ({
+      windowId,
+      matches: byWindow.get(windowId) ?? [],
+    }));
+}
+
+export function getRemainingMatchingTabs(
+  ui: UiState,
+  groupResults: GroupFuzzyMatch[]
+): TabFuzzyMatch[] {
+  const groupTabIds = new Set(groupResults.flatMap((result) => result.group.tabs.map((t) => t.id)));
+  return getFilteredTabResults(ui).filter((match) => !groupTabIds.has(match.tab.id));
+}
+
+export function getVisibleTabIds(ui: UiState, effectiveGroups: DuplicateGroup[]): number[] {
+  const data = ui.data;
+  if (!data) return [];
+
+  const searchQuery = getTabSearchQuery(ui.query);
+
+  if (ui.view === 'duplicates') {
+    const ids: number[] = [];
+    const groupResults = getFilteredGroupResults(effectiveGroups, searchQuery);
+    for (const result of groupResults) {
+      for (const tab of result.group.tabs) {
+        ids.push(tab.id);
+      }
+    }
+    if (hasFuzzyTokens(searchQuery)) {
+      for (const match of getRemainingMatchingTabs(ui, groupResults)) {
+        ids.push(match.tab.id);
+      }
+    }
+    return ids;
+  }
+
+  const matches = getFilteredTabResults(ui);
+  const distinctWindowIds = new Set(matches.map((m) => m.tab.windowId));
+  if (data.settings.scope === 'all-windows' && distinctWindowIds.size > 1) {
+    return groupMatchesByWindow(matches, data.currentWindowId).flatMap((entry) =>
+      entry.matches.map((match) => match.tab.id)
+    );
+  }
+  return matches.map((match) => match.tab.id);
 }

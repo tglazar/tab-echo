@@ -112,6 +112,19 @@ export interface CloseTabResult {
   undoBatchId?: string;
 }
 
+export type CloseTabsResult = CloseTabResult;
+
+export interface GroupTabsResult {
+  groupCount: number;
+  tabCount: number;
+  skippedPinnedCount: number;
+}
+
+export interface SetTabsPinnedResult {
+  updatedCount: number;
+  pinned: boolean;
+}
+
 export interface CloseDuplicatesResult {
   closedCount: number;
   protectedCount: number;
@@ -147,6 +160,9 @@ export type ExtensionMessage =
       keeperOverrides?: Record<string, number>;
     }
   | { type: 'CLOSE_TAB'; tabId: number }
+  | { type: 'CLOSE_TABS'; tabIds: number[] }
+  | { type: 'GROUP_TABS'; tabIds: number[]; title?: string }
+  | { type: 'SET_TABS_PINNED'; tabIds: number[]; pinned: boolean }
   | { type: 'RESTORE_CLOSED_TABS'; batchId: string }
   | { type: 'SWITCH_TO_TAB'; tabId: number; windowId: number }
   | { type: 'GROUP_BY_DOMAIN'; windowId?: number }

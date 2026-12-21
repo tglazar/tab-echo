@@ -1,0 +1,186 @@
+import { getTabDisplayTitle } from './fuzzy';
+import type { TabSnapshot } from './types';
+
+export interface SelectionUpdateResult {
+  selectedIds: Set<number>;
+  anchorTabId: number | null;
+}
+
+export interface SelectionSummary {
+  selectedTabs: TabSnapshot[];
+  selectedCount: number;
+  visibleSelectedCount: number;
+  allVisibleSelected: boolean;
+  someVisibleSelected: boolean;
+  allSelectedPinned: boolean;
+  groupableCount: number;
+}
+
+export function toggleTabSelection(
+  selectedIds: ReadonlySet<number>,
+  visibleIds: readonly number[],
+  tabId: number,
+  anchorTabId: number | null,
+  rangeSelect: boolean
+): SelectionUpdateResult {
+  const next = new Set(selectedIds);
+
+  if (rangeSelect && anchorTabId !== null) {
+    const anchorIdx = visibleIds.indexOf(anchorTabId);
+    const targetIdx = visibleIds.indexOf(tabId);
+    if (anchorIdx >= 0 && targetIdx >= 0) {
+      const start = Math.min(anchorIdx, targetIdx);
+      const end = Math.max(anchorIdx, targetIdx);
+      const shouldSelect = selectedIds.has(anchorTabId);
+      for (const id of visibleIds.slice(start, end + 1)) {
+        if (shouldSelect) {
+          next.add(id);
+        } else {
+          next.delete(id);
+        }
+      }
+      return { selectedIds: next, anchorTabId };
+    }
+  }
+
+  if (next.has(tabId)) {
+    next.delete(tabId);
+  } else {
+    next.add(tabId);
+  }
+
+  return { selectedIds: next, anchorTabId: tabId };
+}
+
+export function toggleSelectAllVisible(
+  selectedIds: ReadonlySet<number>,
+  visibleIds: readonly number[]
+): Set<number> {
+  const next = new Set(selectedIds);
+  const uniqueVisible = Array.from(new Set(visibleIds));
+  if (uniqueVisible.length === 0) return next;
+
+  const allSelected = uniqueVisible.every((id) => next.has(id));
+  for (const id of uniqueVisible) {
+    if (allSelected) {
+      next.delete(id);
+    } else {
+      next.add(id);
+    }
+  }
+
+  return next;
+}
+
+export function pruneSelection(
+  selectedIds: Set<number>,
+  validTabIds: ReadonlySet<number>,
+  anchorTabId: number | null
+): number | null {
+  for (const id of selectedIds) {
+    if (!validTabIds.has(id)) {
+      selectedIds.delete(id);
+    }
+  }
+  return anchorTabId !== null && validTabIds.has(anchorTabId) ? anchorTabId : null;
+}
+
+export function getOrderedSelectedTabs(
+  selectedIds: ReadonlySet<number>,
+  visibleIds: readonly number[],
+  allTabs: readonly TabSnapshot[]
+): TabSnapshot[] {
+  if (selectedIds.size === 0) return [];
+
+  const byId = new Map(allTabs.map((tab) => [tab.id, tab]));
+  const seen = new Set<number>();
+  const ordered: TabSnapshot[] = [];
+
+  for (const id of visibleIds) {
+    if (!selectedIds.has(id) || seen.has(id)) continue;
+    const tab = byId.get(id);
+    if (tab) {
+      seen.add(id);
+      ordered.push(tab);
+    }
+  }
+
+  for (const tab of allTabs) {
+    if (!selectedIds.has(tab.id) || seen.has(tab.id)) continue;
+    seen.add(tab.id);
+    ordered.push(tab);
+  }
+
+  return ordered;
+}
+
+export function getSelectionSummary(
+  selectedIds: ReadonlySet<number>,
+  visibleIds: readonly number[],
+  allTabs: readonly TabSnapshot[]
+): SelectionSummary {
+  const uniqueVisible = Array.from(new Set(visibleIds));
+  const selectedTabs = getOrderedSelectedTabs(selectedIds, uniqueVisible, allTabs);
+  const visibleSelectedCount = uniqueVisible.filter((id) => selectedIds.has(id)).length;
+  const allVisibleSelected =
+    uniqueVisible.length > 0 && visibleSelectedCount === uniqueVisible.length;
+  const someVisibleSelected =
+    visibleSelectedCount > 0 && visibleSelectedCount < uniqueVisible.length;
+  const allSelectedPinned = selectedTabs.length > 0 && selectedTabs.every((tab) => tab.pinned);
+  const groupableCount = selectedTabs.filter((tab) => !tab.pinned).length;
+
+  return {
+    selectedTabs,
+    selectedCount: selectedTabs.length,
+    visibleSelectedCount,
+    allVisibleSelected,
+    someVisibleSelected,
+    allSelectedPinned,
+    groupableCount,
+  };
+}
+
+function escapeMarkdownText(text: string): string {
+  return text.replace(/\r?\n/g, ' ').replace(/([\\[\]])/g, '\\$1');
+}
+
+function escapeMarkdownUrl(url: string): string {
+  return url
+    .trim()
+    .replace(/\\/g, '%5C')
+    .replace(/\(/g, '%28')
+    .replace(/\)/g, '%29')
+    .replace(/\s/g, '%20');
+}
+
+export function formatSelectedTabs(
+  tabs: readonly TabSnapshot[],
+  format: 'urls' | 'markdown'
+): { text: string; count: number } {
+  const nonEmpty = tabs.filter((tab) => tab.url.trim().length > 0);
+  if (nonEmpty.length === 0) {
+    return { text: '', count: 0 };
+  }
+
+  const lines =
+    format === 'urls'
+      ? nonEmpty.map((tab) => tab.url.trim())
+      : nonEmpty.map((tab) => {
+          const safeTitle = escapeMarkdownText(getTabDisplayTitle(tab));
+          const safeUrl = escapeMarkdownUrl(tab.url);
+          return `- [${safeTitle}](${safeUrl})`;
+        });
+
+  return {
+    text: lines.join('\n'),
+    count: nonEmpty.length,
+  };
+}
+
+export function formatTabsAsUrls(tabs: readonly TabSnapshot[]): string {
+  return formatSelectedTabs(tabs, 'urls').text;
+}
+
+export function formatTabsAsMarkdown(tabs: readonly TabSnapshot[]): string {
+  return formatSelectedTabs(tabs, 'markdown').text;
+}

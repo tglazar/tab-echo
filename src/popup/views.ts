@@ -2,6 +2,7 @@ import { buildWindowLabelMap, countTotalClosable, getKeeperReasonLabel } from '.
 import { planDomainGroups } from '../shared/domain-grouping';
 import { hasFuzzyTokens } from '../shared/fuzzy';
 import { countLabelPl } from '../shared/pluralize';
+import { getSelectionSummary } from '../shared/selection';
 import {
   SCOPE_LABELS,
   WINDOW_ID_NONE,
@@ -10,6 +11,11 @@ import {
   type PopupStatePayload,
   type TabSnapshot,
 } from '../shared/types';
+import {
+  createBulkBar,
+  type BulkBarCallbacks,
+  type BulkBarController,
+} from '../ui/components/bulk-bar';
 import { createButton } from '../ui/components/button';
 import { createBrandAppIcon, createIcon, el } from '../ui/components/dom';
 import { createDuplicateCard } from '../ui/components/duplicate-card';
@@ -22,6 +28,9 @@ import {
   getEffectiveGroups,
   getFilteredGroupResults,
   getFilteredTabResults,
+  getRemainingMatchingTabs,
+  getVisibleTabIds,
+  groupMatchesByWindow,
   type UiState,
 } from './state';
 
@@ -39,9 +48,11 @@ export interface PopupShell {
   dupTabCount: HTMLElement;
   allTabCount: HTMLElement;
   contentPanel: HTMLElement;
+  bulkBar: BulkBarController;
   scopeSelect: HTMLSelectElement;
   scopeSelectWrap: HTMLElement;
   autoDedupToggle: ToggleRowController;
+  syncBottomChromeOffset: () => void;
 }
 
 export interface PopupRenderCallbacks extends CommandActions {
@@ -50,6 +61,7 @@ export interface PopupRenderCallbacks extends CommandActions {
   onSwitchTab: (tab: TabSnapshot) => void;
   onCloseTab: (tab: TabSnapshot) => void;
   onMakeKeeper: (group: DuplicateGroup, tab: TabSnapshot) => void;
+  onToggleSelect: (tab: TabSnapshot, rangeSelect: boolean) => void;
   onExecuteCommand: (command: CommandItem) => void;
 }
 
@@ -57,7 +69,8 @@ export function createPopupShell(
   root: HTMLElement,
   isSidePanel: boolean,
   onToggleAutoDedup: (checked: boolean) => void,
-  onOpenOptions: () => void
+  onOpenOptions: () => void,
+  bulkBarCallbacks: BulkBarCallbacks
 ): PopupShell {
   const headerRight = el('div', { className: 'popup-header__right' });
 
@@ -216,12 +229,28 @@ export function createPopupShell(
     onClick: onOpenOptions,
   });
 
+  const bulkBar = createBulkBar(bulkBarCallbacks);
+
   const footer = el('footer', { className: 'popup-footer' }, [
     scopeSelectWrap,
     el('div', { className: 'popup-footer__right' }, [autoDedupToggle.element, settingsBtn]),
   ]);
 
-  root.append(header, controlsStrip, contentPanel, footer);
+  root.append(header, controlsStrip, contentPanel, bulkBar.element, footer);
+
+  const syncBottomChromeOffset = () => {
+    const bulkHeight = bulkBar.element.hidden ? 0 : bulkBar.element.offsetHeight;
+    const footerHeight = footer.offsetHeight || 46;
+    const offset = Math.ceil(footerHeight + bulkHeight + 10);
+    document.documentElement.style.setProperty('--toast-bottom-offset', `${offset}px`);
+  };
+
+  if (typeof ResizeObserver !== 'undefined') {
+    const resizeObserver = new ResizeObserver(syncBottomChromeOffset);
+    resizeObserver.observe(footer);
+    resizeObserver.observe(bulkBar.element);
+  }
+  syncBottomChromeOffset();
 
   return {
     isSidePanel,
@@ -237,9 +266,11 @@ export function createPopupShell(
     dupTabCount,
     allTabCount,
     contentPanel,
+    bulkBar,
     scopeSelect,
     scopeSelectWrap,
     autoDedupToggle,
+    syncBottomChromeOffset,
   };
 }
 
@@ -435,6 +466,7 @@ function buildGroupingActions(
 }
 
 interface SavedRowFocus {
+  rowId?: string;
   tabId: string;
   selector: string;
 }
@@ -448,33 +480,132 @@ function captureRowFocus(contentPanel: HTMLElement): SavedRowFocus | null {
   const tabId = row?.dataset.tabId;
   if (!tabId) return null;
 
+  const rowId = row.id || undefined;
+  if (active.matches('.tab-row__checkbox')) {
+    return { rowId, tabId, selector: '.tab-row__checkbox' };
+  }
+  if (active.matches('.tab-row__action-keep')) {
+    return { rowId, tabId, selector: '.tab-row__action-keep' };
+  }
   if (active.matches('.tab-row__action-close')) {
-    return { tabId, selector: '.tab-row__action-close' };
+    return { rowId, tabId, selector: '.tab-row__action-close' };
   }
-  const actionAttr = active.getAttribute('data-action');
-  if (actionAttr) {
-    return { tabId, selector: `[data-action="${CSS.escape(actionAttr)}"]` };
-  }
-  return { tabId, selector: '.tab-row__main' };
+  return { rowId, tabId, selector: '.tab-row__main' };
 }
 
-function restoreRowFocus(contentPanel: HTMLElement, saved: SavedRowFocus | null): void {
-  if (!saved) return;
-  const row = contentPanel.querySelector<HTMLElement>(
-    `.tab-row[data-tab-id="${CSS.escape(saved.tabId)}"]`
-  );
-  if (!row) return;
+function restoreRowFocus(contentPanel: HTMLElement, saved: SavedRowFocus | null): boolean {
+  if (!saved) return false;
+  const row =
+    (saved.rowId ? contentPanel.querySelector<HTMLElement>(`#${CSS.escape(saved.rowId)}`) : null) ??
+    contentPanel.querySelector<HTMLElement>(`.tab-row[data-tab-id="${CSS.escape(saved.tabId)}"]`);
+  if (!row) return false;
   const target =
     row.querySelector<HTMLElement>(saved.selector) ??
     row.querySelector<HTMLElement>('.tab-row__main');
-  target?.focus({ preventScroll: true });
+  if (!target) return false;
+  target.focus({ preventScroll: true });
+  return true;
 }
 
 function replaceContentNodes(shell: PopupShell, ui: UiState, nodes: Node[]): void {
-  const savedFocus = captureRowFocus(shell.contentPanel);
+  const hadContentFocus =
+    document.activeElement instanceof HTMLElement &&
+    shell.contentPanel.contains(document.activeElement);
+  const savedFocus = hadContentFocus ? captureRowFocus(shell.contentPanel) : null;
+
   shell.contentPanel.replaceChildren(...nodes);
   updateKeyboardFocusVisual(shell, ui, false);
-  restoreRowFocus(shell.contentPanel, savedFocus);
+
+  if (hadContentFocus && !restoreRowFocus(shell.contentPanel, savedFocus)) {
+    const rows = getRenderedRows(shell);
+    if (rows.length > 0) {
+      const nextIdx = ui.focusedRowIndex >= 0 ? Math.min(ui.focusedRowIndex, rows.length - 1) : 0;
+      ui.focusedRowIndex = nextIdx;
+      const fallbackBtn = rows[nextIdx]?.querySelector<HTMLElement>('.tab-row__main');
+      fallbackBtn?.focus({ preventScroll: true });
+      updateKeyboardFocusVisual(shell, ui, false);
+    } else {
+      ui.focusedRowIndex = -1;
+      shell.searchInput.focus({ preventScroll: true });
+    }
+  }
+}
+
+export function renderBulkBar(
+  shell: PopupShell,
+  ui: UiState,
+  data: PopupStatePayload,
+  effectiveGroups: DuplicateGroup[],
+  precomputedVisibleIds?: readonly number[]
+): void {
+  const hadBulkFocus =
+    document.activeElement instanceof HTMLElement &&
+    shell.bulkBar.element.contains(document.activeElement);
+
+  if (isCommandQuery(ui.query)) {
+    shell.bulkBar.update({
+      visible: false,
+      summary: {
+        selectedTabs: [],
+        selectedCount: 0,
+        visibleSelectedCount: 0,
+        allVisibleSelected: false,
+        someVisibleSelected: false,
+        allSelectedPinned: false,
+        groupableCount: 0,
+      },
+      visibleTabCount: 0,
+      busy: ui.busy,
+    });
+    document.body.classList.remove('has-bulk-selection');
+    shell.syncBottomChromeOffset();
+    return;
+  }
+
+  const visibleIds = precomputedVisibleIds ?? getVisibleTabIds(ui, effectiveGroups);
+  const summary = getSelectionSummary(ui.selectedTabIds, visibleIds, data.allTabs);
+  const visible = summary.selectedCount > 0;
+  shell.bulkBar.update({
+    visible,
+    summary,
+    visibleTabCount: visibleIds.length,
+    busy: ui.busy,
+  });
+  document.body.classList.toggle('has-bulk-selection', visible);
+  shell.syncBottomChromeOffset();
+
+  if (!visible && hadBulkFocus) {
+    const rows = getRenderedRows(shell);
+    const targetRow = rows.length > 0 ? rows[Math.max(0, ui.focusedRowIndex)] : undefined;
+    const focusTarget =
+      targetRow?.querySelector<HTMLElement>('.tab-row__main') ?? shell.searchInput;
+    focusTarget.focus({ preventScroll: true });
+  }
+}
+
+export function syncSelectionInDom(
+  shell: PopupShell,
+  ui: UiState,
+  data: PopupStatePayload,
+  effectiveGroups: DuplicateGroup[],
+  precomputedVisibleIds?: readonly number[]
+): void {
+  const rows = shell.contentPanel.querySelectorAll<HTMLElement>('.tab-row[data-tab-id]');
+  for (const row of rows) {
+    const tabId = Number(row.dataset.tabId);
+    if (!Number.isFinite(tabId)) continue;
+    const selected = ui.selectedTabIds.has(tabId);
+    row.classList.toggle('tab-row--selected', selected);
+    const checkbox = row.querySelector<HTMLInputElement>('.tab-row__checkbox');
+    if (checkbox && checkbox.checked !== selected) {
+      checkbox.checked = selected;
+    }
+    const srEl = row.querySelector<HTMLElement>('.tab-row__selected-sr');
+    if (srEl) {
+      srEl.textContent = selected ? ', zaznaczona' : '';
+    }
+  }
+  renderBulkBar(shell, ui, data, effectiveGroups, precomputedVisibleIds);
 }
 
 export function renderContent(
@@ -485,6 +616,7 @@ export function renderContent(
   callbacks: PopupRenderCallbacks
 ): void {
   if (isCommandQuery(ui.query)) {
+    renderBulkBar(shell, ui, data, effectiveGroups);
     renderCommandPalette({
       contentPanel: shell.contentPanel,
       searchInput: shell.searchInput,
@@ -519,7 +651,7 @@ export function renderContent(
           el('span', {
             text: `${countLabelPl(groupResults.length, ['grupa', 'grupy', 'grup'])} · ${closableInView} do zamknięcia`,
           }),
-          el('span', { className: 'summary-line__hint', text: '↑↓ Enter · Del' }),
+          el('span', { className: 'summary-line__hint', text: '↑↓ · Space · Enter' }),
         ])
       );
 
@@ -537,11 +669,13 @@ export function renderContent(
             cardTitleMatchIndices: hasQuery ? result.cardTitleIndices : undefined,
             cardUrlMatchIndices: hasQuery ? result.cardUrlIndices : undefined,
             tabMatches: hasQuery ? result.tabMatches : undefined,
+            selectedTabIds: ui.selectedTabIds,
             onHighlight: (target) => callbacks.onHighlightGroup(target, data.currentWindowId),
             onCloseGroup: callbacks.onCloseGroup,
             onSwitchTab: callbacks.onSwitchTab,
             onCloseTab: callbacks.onCloseTab,
             onMakeKeeper: callbacks.onMakeKeeper,
+            onToggleSelect: callbacks.onToggleSelect,
           })
         );
       }
@@ -563,28 +697,43 @@ export function renderContent(
       );
     }
 
+    const visibleIds: number[] = [];
+    for (const result of groupResults) {
+      for (const tab of result.group.tabs) {
+        visibleIds.push(tab.id);
+      }
+    }
+
     if (hasQuery) {
-      const matchingTabs = getFilteredTabResults(ui);
-      if (matchingTabs.length > 0) {
+      const remainingTabs = getRemainingMatchingTabs(ui, groupResults);
+      for (const match of remainingTabs) {
+        visibleIds.push(match.tab.id);
+      }
+      if (remainingTabs.length > 0) {
         nodes.push(
           el('h2', {
             className: 'section-hint',
-            text: `Pasujące otwarte karty (${matchingTabs.length})`,
+            text:
+              groupResults.length > 0
+                ? `Pozostałe pasujące karty (${remainingTabs.length})`
+                : `Pasujące otwarte karty (${remainingTabs.length})`,
           })
         );
         nodes.push(
           el(
             'ul',
             { className: 'tabs-list-card', attrs: { role: 'list' } },
-            matchingTabs.map((match) =>
+            remainingTabs.map((match) =>
               createTabRow({
                 tab: match.tab,
                 duplicateCount: dupCountMap.get(match.tab.id),
                 windowLabel: showWindowBadge ? windowLabels.get(match.tab.windowId) : undefined,
+                selected: ui.selectedTabIds.has(match.tab.id),
                 titleMatchIndices: match.titleIndices,
                 urlMatchIndices: match.urlIndices,
                 onSwitch: callbacks.onSwitchTab,
                 onClose: callbacks.onCloseTab,
+                onToggleSelect: callbacks.onToggleSelect,
               })
             )
           )
@@ -615,6 +764,7 @@ export function renderContent(
     }
 
     replaceContentNodes(shell, ui, nodes);
+    renderBulkBar(shell, ui, data, effectiveGroups, visibleIds);
     return;
   }
 
@@ -628,27 +778,15 @@ export function renderContent(
       )
     );
     ui.focusedRowIndex = -1;
+    renderBulkBar(shell, ui, data, effectiveGroups);
     return;
   }
 
   const distinctWindowIds = Array.from(new Set(filteredMatches.map((m) => m.tab.windowId)));
   if (data.settings.scope === 'all-windows' && distinctWindowIds.length > 1) {
-    const groupedByWindow = new Map<number, typeof filteredMatches>();
-    for (const match of filteredMatches) {
-      const list = groupedByWindow.get(match.tab.windowId);
-      if (list) list.push(match);
-      else groupedByWindow.set(match.tab.windowId, [match]);
-    }
-
-    const orderedWindowIds = Array.from(groupedByWindow.keys()).sort((a, b) => {
-      if (a === data.currentWindowId) return -1;
-      if (b === data.currentWindowId) return 1;
-      return a - b;
-    });
-
+    const windowSections = groupMatchesByWindow(filteredMatches, data.currentWindowId);
     const sectionNodes: Node[] = [];
-    for (const winId of orderedWindowIds) {
-      const winMatches = groupedByWindow.get(winId) ?? [];
+    for (const { windowId: winId, matches: winMatches } of windowSections) {
       const baseLabel = windowLabels.get(winId) ?? 'Okno';
       const heading =
         baseLabel === 'Bieżące'
@@ -669,10 +807,12 @@ export function renderContent(
             createTabRow({
               tab: match.tab,
               duplicateCount: dupCountMap.get(match.tab.id),
+              selected: ui.selectedTabIds.has(match.tab.id),
               titleMatchIndices: hasQuery ? match.titleIndices : undefined,
               urlMatchIndices: hasQuery ? match.urlIndices : undefined,
               onSwitch: callbacks.onSwitchTab,
               onClose: callbacks.onCloseTab,
+              onToggleSelect: callbacks.onToggleSelect,
             })
           )
         )
@@ -680,6 +820,13 @@ export function renderContent(
     }
 
     replaceContentNodes(shell, ui, sectionNodes);
+    renderBulkBar(
+      shell,
+      ui,
+      data,
+      effectiveGroups,
+      windowSections.flatMap((entry) => entry.matches.map((match) => match.tab.id))
+    );
     return;
   }
 
@@ -702,15 +849,24 @@ export function renderContent(
           tab: match.tab,
           duplicateCount: dupCountMap.get(match.tab.id),
           windowLabel: showWindowBadge ? windowLabels.get(match.tab.windowId) : undefined,
+          selected: ui.selectedTabIds.has(match.tab.id),
           titleMatchIndices: hasQuery ? match.titleIndices : undefined,
           urlMatchIndices: hasQuery ? match.urlIndices : undefined,
           onSwitch: callbacks.onSwitchTab,
           onClose: callbacks.onCloseTab,
+          onToggleSelect: callbacks.onToggleSelect,
         })
       )
     )
   );
   replaceContentNodes(shell, ui, listNodes);
+  renderBulkBar(
+    shell,
+    ui,
+    data,
+    effectiveGroups,
+    filteredMatches.map((match) => match.tab.id)
+  );
 }
 
 export function renderPopup(shell: PopupShell, ui: UiState, callbacks: PopupRenderCallbacks): void {

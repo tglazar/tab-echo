@@ -5,19 +5,24 @@ import {
   Copy,
   ExternalLink,
   Eye,
+  FileText,
   Folder,
   Globe,
   Layers,
+  Link,
   List,
   Monitor,
   Moon,
   PanelRight,
+  Pin,
+  PinOff,
   RotateCcw,
   Search,
   Settings,
   Shield,
   ShieldCheck,
   Sparkles,
+  SquareCheck,
   Sun,
   Terminal,
   Trash2,
@@ -89,7 +94,12 @@ export type IconName =
   | 'copy'
   | 'list'
   | 'layers'
-  | 'globe';
+  | 'globe'
+  | 'pin'
+  | 'pin-off'
+  | 'link'
+  | 'file-text'
+  | 'check-square';
 
 const ICONS: Record<IconName, IconNode> = {
   search: Search,
@@ -116,6 +126,11 @@ const ICONS: Record<IconName, IconNode> = {
   list: List,
   layers: Layers,
   globe: Globe,
+  pin: Pin,
+  'pin-off': PinOff,
+  link: Link,
+  'file-text': FileText,
+  'check-square': SquareCheck,
 };
 
 export function createIcon(name: IconName, size = 14): SVGElement {

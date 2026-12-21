@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vite-plus/test';
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import {
   buildCommands,
   extractCommandQuery,
@@ -8,6 +8,8 @@ import {
   isCommandQuery,
   type CommandContext,
 } from '../src/popup/commands';
+import { isTextEntryElement } from '../src/popup/keyboard';
+import { createInitialUiState, getVisibleTabIds } from '../src/popup/state';
 import { DEFAULT_SETTINGS } from '../src/shared/settings';
 import type { DuplicateGroup, PopupStatePayload, TabSnapshot } from '../src/shared/types';
 
@@ -55,6 +57,8 @@ function makeContext(overrides?: Partial<CommandContext>): CommandContext {
   return {
     data,
     effectiveGroups: [group],
+    selectedTabIds: new Set(),
+    visibleTabIds: [1, 2, 3],
     isSidePanel: false,
     view: 'duplicates',
     busy: false,
@@ -69,6 +73,13 @@ function makeContext(overrides?: Partial<CommandContext>): CommandContext {
     onSidePanelAction: vi.fn(),
     onSetTheme: vi.fn(),
     onOpenOptions: vi.fn(),
+    onToggleSelectAllVisible: vi.fn(),
+    onClearSelection: vi.fn(),
+    onCloseSelected: vi.fn(),
+    onGroupSelected: vi.fn(),
+    onTogglePinSelected: vi.fn(),
+    onCopySelectedUrls: vi.fn(),
+    onCopySelectedMarkdown: vi.fn(),
     ...overrides,
   };
 }
@@ -131,6 +142,29 @@ describe('buildCommands', () => {
     expect(byId.get('ungroup-all')?.disabled).toBe(true);
     expect(byId.get('side-panel-action')?.label).toBe('Przywróć popup jako domyślny');
   });
+
+  it('enables and adapts bulk selection commands based on selected tabs', () => {
+    const ctxEmpty = makeContext({ selectedTabIds: new Set() });
+    const emptyMap = new Map(buildCommands(ctxEmpty).map((c) => [c.id, c]));
+    expect(emptyMap.get('select-all-visible')?.disabled).toBe(false);
+    expect(emptyMap.get('clear-selection')?.disabled).toBe(true);
+    expect(emptyMap.get('bulk-close-selected')?.disabled).toBe(true);
+    expect(emptyMap.get('bulk-group-selected')?.disabled).toBe(true);
+    expect(emptyMap.get('bulk-pin-selected')?.label).toBe('Przypnij zaznaczone karty');
+    expect(emptyMap.get('bulk-copy-urls')?.disabled).toBe(true);
+    expect(emptyMap.get('bulk-copy-markdown')?.disabled).toBe(true);
+
+    // Pinned-only selection disables grouping and switches pin label to unpin
+    const ctxPinned = makeContext({ selectedTabIds: new Set([1]) });
+    ctxPinned.data.allTabs[0]!.pinned = true;
+    const pinnedMap = new Map(buildCommands(ctxPinned).map((c) => [c.id, c]));
+    expect(pinnedMap.get('bulk-close-selected')?.disabled).toBe(false);
+    expect(pinnedMap.get('bulk-group-selected')?.disabled).toBe(true);
+    expect(pinnedMap.get('bulk-pin-selected')?.label).toBe('Odepnij zaznaczone karty');
+    expect(pinnedMap.get('bulk-pin-selected')?.icon).toBe('pin-off');
+    expect(pinnedMap.get('bulk-copy-urls')?.disabled).toBe(false);
+    expect(pinnedMap.get('bulk-copy-markdown')?.disabled).toBe(false);
+  });
 });
 
 describe('filterCommands', () => {
@@ -184,6 +218,12 @@ describe('filterCommands', () => {
     const engUndo = filterCommands(commands, '>undo');
     expect(engUndo[0]?.command.id).toBe('undo-last-close');
 
+    const bulkCopy = filterCommands(
+      buildCommands(makeContext({ selectedTabIds: new Set([1, 2]) })),
+      '>markdown'
+    );
+    expect(bulkCopy[0]?.command.id).toBe('bulk-copy-markdown');
+
     const crossField = filterCommands(commands, '>motyw ciemny');
     expect(crossField[0]?.command.id).toBe('theme-dark');
     const labelText = crossField[0]!.command.label;
@@ -230,5 +270,58 @@ describe('command navigation helpers', () => {
         },
       ])
     ).toBe(0);
+  });
+});
+
+describe('command palette selection integration & keyboard guards', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('keeps select-all-visible enabled when visibleTabIds comes from getVisibleTabIds during > query', () => {
+    const baseCtx = makeContext();
+    const ui = createInitialUiState();
+    ui.data = baseCtx.data;
+    ui.view = 'all';
+    ui.query = '>';
+
+    const visibleTabIds = getVisibleTabIds(ui, baseCtx.effectiveGroups);
+    expect(visibleTabIds).toEqual([1, 2, 3]);
+
+    const byId = new Map(buildCommands(makeContext({ visibleTabIds })).map((c) => [c.id, c]));
+    expect(byId.get('select-all-visible')?.disabled).toBe(false);
+  });
+
+  it('treats only text entry elements as typing targets in isTextEntryElement', () => {
+    class MockHTMLElement {
+      isContentEditable = false;
+    }
+    class MockHTMLTextAreaElement extends MockHTMLElement {}
+    class MockHTMLInputElement extends MockHTMLElement {
+      type: string;
+      constructor(type: string) {
+        super();
+        this.type = type;
+      }
+    }
+
+    vi.stubGlobal('HTMLElement', MockHTMLElement);
+    vi.stubGlobal('HTMLTextAreaElement', MockHTMLTextAreaElement);
+    vi.stubGlobal('HTMLInputElement', MockHTMLInputElement);
+
+    expect(isTextEntryElement(new MockHTMLInputElement('search') as unknown as Element)).toBe(true);
+    expect(isTextEntryElement(new MockHTMLInputElement('text') as unknown as Element)).toBe(true);
+    expect(isTextEntryElement(new MockHTMLTextAreaElement() as unknown as Element)).toBe(true);
+
+    const editable = new MockHTMLElement();
+    editable.isContentEditable = true;
+    expect(isTextEntryElement(editable as unknown as Element)).toBe(true);
+
+    expect(isTextEntryElement(new MockHTMLInputElement('checkbox') as unknown as Element)).toBe(
+      false
+    );
+    expect(isTextEntryElement(new MockHTMLInputElement('radio') as unknown as Element)).toBe(false);
+    expect(isTextEntryElement(new MockHTMLElement() as unknown as Element)).toBe(false);
+    expect(isTextEntryElement(null)).toBe(false);
   });
 });

@@ -5,16 +5,20 @@ import {
   findDuplicatesForTab,
   findExistingDuplicateForNewTab,
 } from '../shared/dedup';
-import { planDomainGroups } from '../shared/domain-grouping';
+import { pickGroupColor, planDomainGroups } from '../shared/domain-grouping';
 import { countLabelPl } from '../shared/pluralize';
 import { loadSettings } from '../shared/settings';
 import type {
   CloseDuplicatesResult,
+  CloseTabsResult,
   GroupByDomainResult,
+  GroupTabsResult,
   HighlightTabsResult,
   PopupStatePayload,
+  SetTabsPinnedResult,
   UngroupAllResult,
 } from '../shared/types';
+import { extractHostname, isGroupableHttpUrl } from '../shared/url-normalizer';
 import {
   BADGE_COLOR_MUTED,
   BADGE_COLOR_NORMAL,
@@ -22,7 +26,7 @@ import {
   flashBadgeFeedback,
 } from './badge';
 import { getFocusedWindowId, queryTabSnapshots, toTabSnapshot } from './snapshots';
-import { getLatestUndoBatchMeta, recordUndoBatch } from './undo';
+import { getLatestUndoBatchMeta, isRestoringClosedTabs, recordUndoBatch } from './undo';
 
 // Synchronous in-memory lock guards against same-tick onCreated + onUpdated races before the first await.
 const dedupInFlight = new Set<number>();
@@ -179,6 +183,135 @@ export async function closeDuplicates(options?: {
   };
 }
 
+export async function closeTabs(tabIds: number[]): Promise<CloseTabsResult> {
+  const uniqueIds = new Set(tabIds);
+  if (uniqueIds.size === 0) return { closedCount: 0 };
+
+  const allTabs = await queryTabSnapshots({});
+  const tabsToClose = allTabs.filter((tab) => uniqueIds.has(tab.id));
+  if (tabsToClose.length === 0) return { closedCount: 0 };
+
+  const undoBatchId = await recordUndoBatch(tabsToClose);
+  const ids = tabsToClose.map((tab) => tab.id);
+
+  try {
+    await chrome.tabs.remove(ids);
+    return { closedCount: ids.length, undoBatchId };
+  } catch {
+    // Fallback per tab if one of the tabs was closed concurrently.
+    let closedCount = 0;
+    for (const id of ids) {
+      try {
+        await chrome.tabs.remove(id);
+        closedCount += 1;
+      } catch {
+        // Tab already closed or inaccessible
+      }
+    }
+    return { closedCount, undoBatchId };
+  }
+}
+
+export async function groupSelectedTabs(
+  tabIds: number[],
+  title?: string
+): Promise<GroupTabsResult> {
+  const uniqueIds = new Set(tabIds);
+  if (uniqueIds.size === 0) {
+    return { groupCount: 0, tabCount: 0, skippedPinnedCount: 0 };
+  }
+
+  const allTabs = await queryTabSnapshots({});
+  const selectedTabs = allTabs
+    .filter((tab) => uniqueIds.has(tab.id))
+    .sort((a, b) => {
+      if (a.windowId !== b.windowId) return a.windowId - b.windowId;
+      return a.index - b.index;
+    });
+
+  // Chrome rejects pinned tabs in chrome.tabs.group().
+  const unpinned = selectedTabs.filter((tab) => !tab.pinned);
+  const skippedPinnedCount = selectedTabs.length - unpinned.length;
+  if (unpinned.length === 0) {
+    return { groupCount: 0, tabCount: 0, skippedPinnedCount };
+  }
+
+  const byWindow = new Map<number, typeof unpinned>();
+  for (const tab of unpinned) {
+    const list = byWindow.get(tab.windowId);
+    if (list) list.push(tab);
+    else byWindow.set(tab.windowId, [tab]);
+  }
+
+  const trimmedTitle = title?.trim() || undefined;
+  let groupCount = 0;
+  let tabCount = 0;
+
+  for (const [windowId, windowTabs] of byWindow.entries()) {
+    const ids = windowTabs.map((tab) => tab.id) as [number, ...number[]];
+    try {
+      const groupId = await chrome.tabs.group({
+        tabIds: ids,
+        createProperties: { windowId },
+      });
+
+      const allHttp = windowTabs.every((tab) => isGroupableHttpUrl(tab.url));
+      const httpHosts = allHttp
+        ? Array.from(
+            new Set(
+              windowTabs.map((tab) => extractHostname(tab.url)).filter((host) => host.length > 0)
+            )
+          )
+        : [];
+      const groupTitle = trimmedTitle ?? (httpHosts.length === 1 ? httpHosts[0] : undefined);
+      const color = pickGroupColor(groupTitle ?? httpHosts[0] ?? 'group');
+
+      if (chrome.tabGroups?.update) {
+        await chrome.tabGroups.update(
+          groupId,
+          groupTitle ? { title: groupTitle, color, collapsed: false } : { color, collapsed: false }
+        );
+      }
+
+      groupCount += 1;
+      tabCount += windowTabs.length;
+    } catch (err) {
+      // Windows of type 'popup' or 'app' reject chrome.tabs.group().
+      console.warn(`[TabEcho] groupSelectedTabs skipped window ${windowId}:`, err);
+    }
+  }
+
+  return { groupCount, tabCount, skippedPinnedCount };
+}
+
+export async function setTabsPinned(
+  tabIds: number[],
+  pinned: boolean
+): Promise<SetTabsPinnedResult> {
+  const uniqueIds = new Set(tabIds);
+  if (uniqueIds.size === 0) return { updatedCount: 0, pinned };
+
+  const allTabs = await queryTabSnapshots({});
+  const toUpdate = allTabs
+    .filter((tab) => uniqueIds.has(tab.id) && tab.pinned !== pinned)
+    .sort((a, b) => {
+      if (a.windowId !== b.windowId) return a.windowId - b.windowId;
+      return pinned ? a.index - b.index : b.index - a.index;
+    });
+
+  let updatedCount = 0;
+  for (const tab of toUpdate) {
+    try {
+      await chrome.tabs.update(tab.id, { pinned });
+      updatedCount += 1;
+    } catch {
+      // Tab may have been closed or become inaccessible
+    }
+  }
+
+  return { updatedCount, pinned };
+}
+
 export async function switchToTab(tabId: number, windowId: number): Promise<void> {
   await chrome.windows.update(windowId, { focused: true });
   await chrome.tabs.update(tabId, { active: true });
@@ -255,6 +388,7 @@ export async function ungroupAllTabs(windowId?: number): Promise<UngroupAllResul
 }
 
 export async function maybeAutoDedup(rawTab: chrome.tabs.Tab): Promise<void> {
+  if (isRestoringClosedTabs()) return;
   const url = rawTab.url || rawTab.pendingUrl;
   const tabId = rawTab.id;
   if (!url || tabId === undefined) return;

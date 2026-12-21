@@ -2,6 +2,7 @@ import { countTotalClosable } from '../shared/dedup';
 import { planDomainGroups } from '../shared/domain-grouping';
 import { fuzzyMatchFields, prepareFuzzyQuery } from '../shared/fuzzy';
 import { countLabelPl } from '../shared/pluralize';
+import { getSelectionSummary } from '../shared/selection';
 import {
   SCOPE_LABELS,
   THEME_MODE_LABELS,
@@ -47,11 +48,20 @@ export interface CommandActions {
   onSidePanelAction: () => void;
   onSetTheme: (theme: ThemeMode) => void;
   onOpenOptions: () => void;
+  onToggleSelectAllVisible: () => void;
+  onClearSelection: () => void;
+  onCloseSelected: () => void;
+  onGroupSelected: () => void;
+  onTogglePinSelected: () => void;
+  onCopySelectedUrls: () => void;
+  onCopySelectedMarkdown: () => void;
 }
 
 export interface CommandContext extends CommandActions {
   data: PopupStatePayload;
   effectiveGroups: DuplicateGroup[];
+  selectedTabIds: ReadonlySet<number>;
+  visibleTabIds: readonly number[];
   isSidePanel: boolean;
   view: ActiveView;
   busy: boolean;
@@ -91,6 +101,10 @@ export function buildCommands(ctx: CommandContext): CommandItem[] {
   const latestUndo = data.latestUndoBatch;
   const autoEnabled = data.settings.autoDedup.enabled;
   const isPinnedSidePanel = isSidePanel && data.settings.openSurface === 'sidepanel';
+  const selection = getSelectionSummary(ctx.selectedTabIds, ctx.visibleTabIds, data.allTabs);
+  const uniqueVisibleCount = new Set(ctx.visibleTabIds).size;
+  const hasSelection = selection.selectedCount > 0;
+  const noSelectionReason = 'Najpierw zaznacz co najmniej jedną kartę';
 
   return [
     {
@@ -294,6 +308,107 @@ export function buildCommands(ctx: CommandContext): CommandItem[] {
       icon: 'moon',
       badge: data.settings.theme === 'dark' ? 'Aktywny' : undefined,
       run: () => ctx.onSetTheme('dark'),
+    },
+    {
+      id: 'select-all-visible',
+      label: selection.allVisibleSelected
+        ? 'Odznacz wszystkie widoczne karty'
+        : 'Zaznacz wszystkie widoczne karty',
+      description:
+        uniqueVisibleCount > 0
+          ? selection.allVisibleSelected
+            ? `Usuń zaznaczenie z ${countLabelPl(uniqueVisibleCount, ['widocznej karty', 'widocznych kart', 'widocznych kart'])}`
+            : `Zaznacz ${countLabelPl(uniqueVisibleCount, ['widoczną kartę', 'widoczne karty', 'widocznych kart'])} w tym widoku`
+          : 'Brak widocznych kart do zaznaczenia',
+      keywords: ['select', 'all', 'check', 'zaznacz', 'wszystkie', 'odznacz', 'bulk'],
+      icon: 'check-square',
+      shortcutHint: /mac/i.test(navigator.userAgent) ? '⌘A' : 'Ctrl+A',
+      disabled: uniqueVisibleCount === 0,
+      disabledReason: 'Brak widocznych kart do zaznaczenia',
+      run: () => ctx.onToggleSelectAllVisible(),
+    },
+    {
+      id: 'clear-selection',
+      label: 'Wyczyść zaznaczenie',
+      description: hasSelection
+        ? `Odznacz ${countLabelPl(selection.selectedCount, ['zaznaczoną kartę', 'zaznaczone karty', 'zaznaczonych kart'])}`
+        : 'Brak zaznaczonych kart',
+      keywords: ['clear', 'deselect', 'unselect', 'wyczysc', 'odznacz', 'zaznaczenie'],
+      icon: 'x',
+      disabled: !hasSelection,
+      disabledReason: noSelectionReason,
+      run: () => ctx.onClearSelection(),
+    },
+    {
+      id: 'bulk-close-selected',
+      label: 'Zamknij zaznaczone karty',
+      description: hasSelection
+        ? `Zamknij ${countLabelPl(selection.selectedCount, ['zaznaczoną kartę', 'zaznaczone karty', 'zaznaczonych kart'])} z możliwością cofnięcia`
+        : noSelectionReason,
+      keywords: ['close', 'selected', 'bulk', 'remove', 'zamknij', 'zaznaczone', 'usun', 'masowe'],
+      icon: 'trash',
+      badge: hasSelection ? String(selection.selectedCount) : undefined,
+      tone: 'danger',
+      disabled: !hasSelection || busy,
+      disabledReason: busy ? 'Trwa wykonywanie innej akcji' : noSelectionReason,
+      run: () => ctx.onCloseSelected(),
+    },
+    {
+      id: 'bulk-group-selected',
+      label: 'Grupuj zaznaczone karty',
+      description: !hasSelection
+        ? noSelectionReason
+        : selection.groupableCount === 0
+          ? 'Przypiętych kart nie można grupować w Chrome'
+          : `Utwórz grupę kart (${countLabelPl(selection.groupableCount, ['karta', 'karty', 'kart'])})`,
+      keywords: ['group', 'selected', 'bulk', 'grupuj', 'zaznaczone', 'grupa'],
+      icon: 'folder',
+      badge: selection.groupableCount > 0 ? String(selection.groupableCount) : undefined,
+      disabled: !hasSelection || selection.groupableCount === 0 || busy,
+      disabledReason: busy
+        ? 'Trwa wykonywanie innej akcji'
+        : !hasSelection
+          ? noSelectionReason
+          : 'Przypiętych kart nie można grupować w Chrome',
+      run: () => ctx.onGroupSelected(),
+    },
+    {
+      id: 'bulk-pin-selected',
+      label: selection.allSelectedPinned ? 'Odepnij zaznaczone karty' : 'Przypnij zaznaczone karty',
+      description: hasSelection
+        ? selection.allSelectedPinned
+          ? `Odepnij ${countLabelPl(selection.selectedCount, ['kartę', 'karty', 'kart'])}`
+          : `Przypnij ${countLabelPl(selection.selectedCount, ['kartę', 'karty', 'kart'])}`
+        : noSelectionReason,
+      keywords: ['pin', 'unpin', 'selected', 'bulk', 'przypnij', 'odepnij', 'zaznaczone'],
+      icon: selection.allSelectedPinned ? 'pin-off' : 'pin',
+      disabled: !hasSelection || busy,
+      disabledReason: busy ? 'Trwa wykonywanie innej akcji' : noSelectionReason,
+      run: () => ctx.onTogglePinSelected(),
+    },
+    {
+      id: 'bulk-copy-urls',
+      label: 'Kopiuj zaznaczone jako listę URL',
+      description: hasSelection
+        ? `Skopiuj ${countLabelPl(selection.selectedCount, ['adres URL', 'adresy URL', 'adresów URL'])} do schowka`
+        : noSelectionReason,
+      keywords: ['copy', 'url', 'links', 'clipboard', 'kopiuj', 'adresy', 'linki', 'schowek'],
+      icon: 'link',
+      disabled: !hasSelection,
+      disabledReason: noSelectionReason,
+      run: () => ctx.onCopySelectedUrls(),
+    },
+    {
+      id: 'bulk-copy-markdown',
+      label: 'Kopiuj zaznaczone jako Markdown',
+      description: hasSelection
+        ? `Skopiuj ${countLabelPl(selection.selectedCount, ['kartę', 'karty', 'kart'])} jako listę Markdown`
+        : noSelectionReason,
+      keywords: ['copy', 'markdown', 'md', 'export', 'kopiuj', 'lista', 'schowek'],
+      icon: 'file-text',
+      disabled: !hasSelection,
+      disabledReason: noSelectionReason,
+      run: () => ctx.onCopySelectedMarkdown(),
     },
     {
       id: 'open-options',

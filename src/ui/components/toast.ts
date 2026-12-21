@@ -38,6 +38,7 @@ export function createToastController(parent: HTMLElement): ToastController {
   let isHovered = false;
   let isFocused = false;
   let previousFocus: HTMLElement | null = null;
+  let lastAnnounced = '';
 
   const clearHideTimer = () => {
     if (hideTimer !== undefined) {
@@ -47,7 +48,12 @@ export function createToastController(parent: HTMLElement): ToastController {
   };
 
   const announce = (message: string, hasAction: boolean) => {
-    const text = hasAction ? `${message}. Dostępne akcje.` : message;
+    let text = hasAction ? `${message}. Dostępne akcje.` : message;
+    // VoiceOver skips identical consecutive announcements from the same live region.
+    if (text === lastAnnounced) {
+      text += '\u00A0';
+    }
+    lastAnnounced = text;
     const doc = document as DocumentWithAriaNotify;
     if (typeof doc.ariaNotify === 'function') {
       try {

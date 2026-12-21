@@ -1,0 +1,104 @@
+import { describe, expect, it } from 'vite-plus/test';
+import {
+  createInitialUiState,
+  getEffectiveGroups,
+  getFilteredGroupResults,
+  getRemainingMatchingTabs,
+  getVisibleTabIds,
+} from '../src/popup/state';
+import { DEFAULT_SETTINGS } from '../src/shared/settings';
+import type { DuplicateGroup, PopupStatePayload, TabSnapshot } from '../src/shared/types';
+
+function makeTab(overrides: Partial<TabSnapshot> & { id: number; url: string }): TabSnapshot {
+  return {
+    windowId: 1,
+    index: overrides.id,
+    title: `Tab ${overrides.id}`,
+    active: false,
+    pinned: false,
+    audible: false,
+    groupId: -1,
+    ...overrides,
+  };
+}
+
+function makeUi(
+  tabs: TabSnapshot[],
+  groups: DuplicateGroup[],
+  overrides?: Partial<PopupStatePayload>
+) {
+  const ui = createInitialUiState();
+  ui.data = {
+    settings: structuredClone(DEFAULT_SETTINGS),
+    currentWindowId: 1,
+    activeTabId: tabs[0]?.id ?? null,
+    groups,
+    totalDuplicateCount: groups.reduce((sum, g) => sum + g.closableIds.length, 0),
+    allWindowsDuplicateCount: groups.reduce((sum, g) => sum + g.closableIds.length, 0),
+    allTabs: tabs,
+    ...overrides,
+  };
+  return ui;
+}
+
+describe('popup state selection visibility', () => {
+  it('treats command palette queries (>...) as empty tab filters so select-all stays enabled', () => {
+    const tabs = [
+      makeTab({ id: 1, url: 'https://github.com/a', title: 'Alpha' }),
+      makeTab({ id: 2, url: 'https://github.com/b', title: 'Beta' }),
+    ];
+    const ui = makeUi(tabs, []);
+    ui.view = 'all';
+    ui.query = '>';
+    expect(getVisibleTabIds(ui, [])).toEqual([1, 2]);
+
+    ui.query = '>zaznacz';
+    expect(getVisibleTabIds(ui, [])).toEqual([1, 2]);
+  });
+
+  it('deduplicates remaining matching tabs from duplicate cards during search', () => {
+    const tabs = [
+      makeTab({ id: 10, url: 'https://github.com/dup', title: 'GitHub Dup' }),
+      makeTab({ id: 11, url: 'https://github.com/dup', title: 'GitHub Dup' }),
+      makeTab({ id: 30, url: 'https://github.com/unique', title: 'GitHub Unique' }),
+      makeTab({ id: 40, url: 'https://example.org/', title: 'Other' }),
+    ];
+    const group: DuplicateGroup = {
+      key: 'w:1|https://github.com/dup',
+      displayUrl: 'https://github.com/dup',
+      hostname: 'github.com',
+      tabs: [tabs[0]!, tabs[1]!],
+      keeperId: 10,
+      closableIds: [11],
+      protectedIds: [],
+      windowIds: [1],
+    };
+    const ui = makeUi(tabs, [group]);
+    ui.view = 'duplicates';
+    ui.query = 'github';
+
+    const effective = getEffectiveGroups(ui.data!, ui.keeperOverrides);
+    const groupResults = getFilteredGroupResults(effective, ui.query);
+    const remaining = getRemainingMatchingTabs(ui, groupResults);
+    expect(remaining.map((m) => m.tab.id)).toEqual([30]);
+
+    const visibleIds = getVisibleTabIds(ui, effective);
+    expect(visibleIds).toEqual([10, 11, 30]);
+    expect(new Set(visibleIds).size).toBe(visibleIds.length);
+  });
+
+  it('orders current window first in all-windows view', () => {
+    const tabs = [
+      makeTab({ id: 1, windowId: 2, index: 0, url: 'https://other.example/' }),
+      makeTab({ id: 2, windowId: 1, index: 0, url: 'https://current.example/' }),
+      makeTab({ id: 3, windowId: 3, index: 0, url: 'https://third.example/' }),
+    ];
+    const ui = makeUi(tabs, [], {
+      currentWindowId: 1,
+      settings: { ...structuredClone(DEFAULT_SETTINGS), scope: 'all-windows' },
+    });
+    ui.view = 'all';
+
+    expect(getVisibleTabIds(ui, [])).toEqual([2, 1, 3]);
+  });
+});
