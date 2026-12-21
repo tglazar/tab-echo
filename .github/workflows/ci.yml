@@ -1,0 +1,68 @@
+name: CI & Package Extension
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    name: Typecheck, Test & Build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Run unit tests
+        run: pnpm test
+
+      - name: Build extension
+        run: pnpm build
+
+      - name: Package Chrome Web Store ZIP
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        id: package
+        run: |
+          VERSION="$(node -p "require('./public/manifest.json').version")"
+          ZIP_NAME="tab-echo-v${VERSION}.zip"
+          pnpm package
+          echo "zip_name=${ZIP_NAME}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Chrome Web Store Package Built"
+            echo "- **Version:** \`${VERSION}\`"
+            echo "- **Artifact:** \`${ZIP_NAME}\`"
+            echo "- **Size:** \`$(du -h "${ZIP_NAME}" | cut -f1)\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload ZIP artifact
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: tab-echo-v${{ steps.package.outputs.version }}
+          path: ${{ steps.package.outputs.zip_name }}
+          retention-days: 90
+          if-no-files-found: error

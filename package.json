@@ -4,10 +4,11 @@
   "license": "GPL-3.0-only",
   "private": true,
   "type": "module",
-  "description": "Wykrywaj, podświetlaj i zamykaj duplikaty zakładek w Chrome — z inspiracją Operą oraz opcjonalnym grupowaniem wg domeny.",
+  "description": "Detect, highlight, and close duplicate tabs with smart URL matching, one-click undo, Side Panel mode, and domain grouping.",
   "scripts": {
     "dev": "vite build --watch",
     "build": "vite build",
+    "package": "bash scripts/package-extension.sh",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest"

@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "TabEcho",
   "version": "0.1.0",
-  "description": "Wykrywaj, podświetlaj i zamykaj duplikaty zakładek w Chrome — z inspiracją Operą oraz opcjonalnym grupowaniem wg domeny.",
+  "description": "Detect, highlight, and close duplicate tabs with smart URL matching, one-click undo, Side Panel mode, and domain grouping.",
   "permissions": [
     "tabs",
     "storage",
