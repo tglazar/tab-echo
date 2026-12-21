@@ -1,60 +1,142 @@
-# TabEcho
+<div align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="design/logo/tabecho-horizontal-on-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="design/logo/tabecho-horizontal-color.svg" />
+    <img alt="TabEcho" src="design/logo/tabecho-horizontal-color.svg" width="320" />
+  </picture>
 
-Rozszerzenie do Chrome (Manifest V3) do wykrywania, podświetlania i zamykania zduplikowanych zakładek, wzorowane na mechanizmie z Opery. Opcjonalnie pozwala grupować karty według domeny.
+  <p>
+    <strong>Opera-inspired Chrome extension (Manifest V3) to detect, highlight, and close duplicate tabs.</strong>
+  </p>
 
-## Funkcje
+  <p>
+    <img alt="Manifest V3" src="https://img.shields.io/badge/Chrome-Manifest%20V3-4285F4?style=flat-square&logo=googlechrome&logoColor=white" />
+    <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-5.9%20strict-3178C6?style=flat-square&logo=typescript&logoColor=white" />
+    <img alt="Vite" src="https://img.shields.io/badge/Vite-7-646CFF?style=flat-square&logo=vite&logoColor=white" />
+    <img alt="License: GPL-3.0" src="https://img.shields.io/badge/License-GPL--3.0-blue?style=flat-square" />
+  </p>
 
-- Wykrywanie duplikatów w bieżącym oknie, w obrębie grup kart lub we wszystkich oknach.
-- Tryby porównywania adresów URL: dokładny URL, ignorowanie `#hash`, usuwanie parametrów śledzących (`utm_*`, `fbclid`, `gclid` itp.) oraz ignorowanie query stringa.
-- Strategia wyboru zachowywanej karty (aktywna/najstarsza/najnowsza) z możliwością ręcznego wskazania kopii w popupie.
-- Ochrona kart przypiętych, odtwarzających dźwięk oraz białej listy domen.
-- Atomowe cofanie zamknięcia kart (łącznie z próbą przywrócenia do oryginalnej grupy).
-- Opcjonalne automatyczne zamykanie nowo otwartych duplikatów.
-- Opcjonalne grupowanie kart według domeny z ponownym użyciem istniejących grup.
-- Podświetlanie duplikatów na paskach zakładek, menu kontekstowe oraz skróty klawiszowe (`Alt+Shift+D`, `Alt+Shift+H`).
-- Tryb **Panelu bocznego Chrome (`chrome.sidePanel`)** — otwierany jednym kliknięciem z nagłówka popupu, menu kontekstowego lub ustawiany jako domyślny widok po kliknięciu ikony.
-- Obsługa motywu jasnego, ciemnego i systemowego bez migotania przy starcie.
+  <p>
+    <a href="#features">Features</a> •
+    <a href="#keyboard-shortcuts">Shortcuts</a> •
+    <a href="#installation">Installation</a> •
+    <a href="#development">Development</a> •
+    <a href="#permissions">Permissions</a> •
+    <a href="#license">License</a>
+  </p>
+</div>
 
-## Stos technologiczny
+---
 
-- TypeScript 5.9 (`strict`)
-- Vite 7
-- Vitest 3
-- Vanilla DOM + natywne CSS (`light-dark()`, `popover`, `base-select`)
-- Lucide icons
-- Chrome Extensions API (Manifest V3)
+## Features
 
-## Komendy
+### Duplicate Detection & URL Matching
+- **Flexible scope** — scan duplicates in the current window, within individual tab groups, or across all open windows.
+- **Smart URL normalization** — choose how aggressively URLs are compared:
+
+| Mode | Behavior |
+| :--- | :--- |
+| **Exact URL** | Matches full URLs including query parameters and `#hash` fragments. |
+| **Ignore `#hash`** | Treats URLs differing only by hash fragment as duplicates. |
+| **Strip tracking** | Removes common tracking parameters (`utm_*`, `fbclid`, `gclid`, etc.) before comparing. |
+| **Ignore query** | Compares origin + pathname only, ignoring the entire query string. |
+
+### Safety & Control
+- **Keep strategies** — automatically keep the active, oldest, or newest tab (`active-or-oldest`, `active-or-newest`, `oldest`, `newest`), with one-click manual keeper override per group in the UI.
+- **Tab protection** — protect pinned tabs, audible (media-playing) tabs, and custom whitelisted domains from being closed.
+- **Atomic Undo** — restore closed duplicate batches in one click, including best-effort restoration back into their original Chrome tab groups.
+
+### Productivity & Interface
+- **Popup & Chrome Side Panel (`chrome.sidePanel`)** — switch to the Side Panel in one click from the popup header or context menu, or set it as the default toolbar action.
+- **Auto-dedup (optional)** — automatically close newly opened duplicate tabs and optionally focus the existing tab.
+- **Domain-based tab grouping (optional)** — group tabs by domain while reusing existing matching tab groups.
+- **Tab-bar highlighting & context menus** — highlight duplicate tabs directly on Chrome's tab strip or trigger actions from the right-click menu.
+- **Zero-flicker theming** — light, dark, and system themes initialized synchronously before CSS loads.
+
+---
+
+## Keyboard Shortcuts
+
+| Shortcut | Action |
+| :--- | :--- |
+| `Alt+Shift+D` | Close duplicate tabs |
+| `Alt+Shift+H` | Highlight duplicates of the current tab |
+
+> Shortcuts can be customized anytime at `chrome://extensions/shortcuts`.
+
+---
+
+## Installation
+
+TabEcho is currently installed as an unpacked extension from source:
 
 ```bash
+git clone https://github.com/tglazar/tab-echo.git
+cd tab-echo
 pnpm install
-pnpm dev         # budowanie w trybie watch do dist/
-pnpm typecheck   # sprawdzanie typów TypeScript
-pnpm test        # testy jednostkowe (Vitest)
-pnpm build       # build produkcyjny do dist/
+pnpm build
 ```
 
-## Ładowanie w Chrome
+1. Open `chrome://extensions` in Chrome.
+2. Enable **Developer mode** (top-right toggle).
+3. Click **Load unpacked** and select the generated `dist/` directory.
 
-1. Uruchom `pnpm build`.
-2. Otwórz `chrome://extensions`.
-3. Włącz **Tryb programisty** w prawym górnym rogu.
-4. Kliknij **Załaduj rozpakowane** i wskaż katalog `dist/`.
+---
 
-## Struktura katalogów
+## Development
+
+### Tech Stack
+- **TypeScript 5.9** (`strict` mode)
+- **Vite 7** & **Vitest 3**
+- **Vanilla DOM** + modern native CSS (`light-dark()`, `popover`, `base-select`)
+- **Lucide Icons**
+- **Chrome Extensions API (Manifest V3)**
+
+### Commands
+
+| Command | Description |
+| :--- | :--- |
+| `pnpm install` | Install dependencies |
+| `pnpm dev` | Build in watch mode to `dist/` |
+| `pnpm typecheck` | Run TypeScript type checking (`tsc --noEmit`) |
+| `pnpm test` | Run unit tests with Vitest |
+| `pnpm build` | Create a production build in `dist/` |
+
+### Project Structure
 
 ```text
 src/
-  background/   # service worker MV3: akcje, badge, undo, menu kontekstowe, snapshoty
-  options/      # strona ustawień rozszerzenia
-  popup/        # okno popup: stan, widoki, skróty klawiszowe, akcje
-  shared/       # logika współdzielona: dedup, URL normalizer, settings, pluralize, typy
-  ui/           # komponenty DOM, messaging, zarządzanie motywem, style CSS
+  background/   # MV3 service worker: actions, badge, undo, context menus, snapshots
+  options/      # Extension settings page
+  popup/        # Popup & Side Panel UI: state, views, keyboard shortcuts, actions
+  shared/       # Shared core: dedup engine, URL normalizer, settings, types
+  ui/           # DOM components, messaging, theme manager, CSS tokens & styles
 public/
-  icons/        # wyrenderowane ikony PNG (16/32/48/128)
-  manifest.json # manifest MV3
-  theme-init.js # synchroniczna inicjalizacja motywu przed załadowaniem CSS
+  icons/        # Rendered PNG icons (16 / 32 / 48 / 128 px)
+  manifest.json # Chrome Extension Manifest V3
+  theme-init.js # Synchronous theme initialization before CSS loads
 design/
-  logo/         # źródłowe pliki SVG logo i ikon
-tests/          # testy jednostkowe (Vitest)
+  logo/         # Source SVG logos and toolbar/app icons
+tests/          # Vitest unit test suite
 ```
+
+---
+
+## Permissions
+
+TabEcho requests only the permissions required for tab management and runs **100% locally** with no external network requests or telemetry:
+
+| Permission | Purpose |
+| :--- | :--- |
+| `tabs` | Read open tabs, highlight duplicates, focus existing tabs, and close/restore duplicates. |
+| `storage` | Persist user preferences and domain whitelist locally. |
+| `contextMenus` | Provide quick right-click actions for deduplication and Side Panel access. |
+| `tabGroups` | Scope deduplication to tab groups, group tabs by domain, and restore closed tabs to their groups. |
+| `alarms` | Schedule background cleanup tasks in the MV3 service worker. |
+| `sidePanel` | Support opening TabEcho in Chrome's native Side Panel. |
+
+---
+
+## License
+
+Licensed under the [GNU General Public License v3.0](LICENSE).
