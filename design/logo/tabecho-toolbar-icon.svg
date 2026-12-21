@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
+  <title id="title">TabEcho toolbar icon</title>
+  <g id="symbol" fill="#007AFF">
+    <path d="M 30 16 H 95.2 A 10 10 0 0 1 102.3 18.9 L 125.7 42.3 A 8 8 0 0 1 120 56 H 30 A 14 14 0 0 1 16 42 V 30 A 14 14 0 0 1 30 16 Z"/>
+    <path d="M 30 80 H 226 A 14 14 0 0 1 240 94 V 114 A 14 14 0 0 1 226 128 H 164 A 12 12 0 0 0 152 140 V 226 A 14 14 0 0 1 138 240 H 118 A 14 14 0 0 1 104 226 V 140 A 12 12 0 0 0 92 128 H 30 A 14 14 0 0 1 16 114 V 94 A 14 14 0 0 1 30 80 Z"/>
+  </g>
+</svg>

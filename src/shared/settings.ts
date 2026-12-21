@@ -1,0 +1,192 @@
+import type {
+  DedupScope,
+  KeepStrategy,
+  OpenSurface,
+  TabEchoSettings,
+  TabEchoSettingsPatch,
+  ThemeMode,
+  UrlMatchMode,
+} from './types';
+
+export const STORAGE_KEY = 'tabecho_settings';
+
+export const DEFAULT_SETTINGS: TabEchoSettings = {
+  theme: 'system',
+  openSurface: 'popup',
+  matchMode: 'exact',
+  scope: 'window',
+  keepStrategy: 'active-or-oldest',
+  protectPinned: true,
+  protectAudible: true,
+  whitelistDomains: [],
+  autoDedup: {
+    enabled: false,
+    focusExisting: true,
+  },
+  domainGrouping: {
+    enabled: false,
+    minTabsPerDomain: 2,
+    collapseGroups: false,
+  },
+};
+
+const VALID_THEMES = new Set<ThemeMode>(['system', 'light', 'dark']);
+
+const VALID_OPEN_SURFACES = new Set<OpenSurface>(['popup', 'sidepanel']);
+
+const VALID_MATCH_MODES = new Set<UrlMatchMode>([
+  'exact',
+  'ignore-hash',
+  'strip-tracking',
+  'ignore-query',
+]);
+
+const VALID_SCOPES = new Set<DedupScope>(['window', 'tab-group', 'all-windows']);
+
+const VALID_KEEP_STRATEGIES = new Set<KeepStrategy>([
+  'active-or-oldest',
+  'active-or-newest',
+  'oldest',
+  'newest',
+]);
+
+export function clampMinTabs(value: unknown): number {
+  const num = typeof value === 'number' && Number.isFinite(value) ? Math.round(value) : 2;
+  return Math.min(Math.max(num, 2), 20);
+}
+
+export function normalizeDomainEntry(raw: string): string | null {
+  const trimmed = raw.trim().toLowerCase();
+  if (!trimmed) return null;
+
+  const candidate = trimmed.includes('://') ? trimmed : `https://${trimmed}`;
+  try {
+    const parsed = new URL(candidate);
+    const host = parsed.hostname.replace(/^www\./, '').replace(/\.$/, '');
+    return host || null;
+  } catch {
+    const fallback = trimmed
+      .replace(/^www\./, '')
+      .split('/')[0]
+      .split('?')[0]
+      .split('#')[0]
+      .split(':')[0]
+      .trim();
+    return fallback || null;
+  }
+}
+
+export function parseWhitelistInput(raw: string): string[] {
+  const parts = raw.split(/[\s,;]+/);
+  const unique = new Set<string>();
+  for (const part of parts) {
+    const normalized = normalizeDomainEntry(part);
+    if (normalized) {
+      unique.add(normalized);
+    }
+  }
+  return Array.from(unique);
+}
+
+export function mergeSettings(
+  raw?: TabEchoSettingsPatch | Partial<Record<string, unknown>> | null,
+  base: TabEchoSettings = DEFAULT_SETTINGS
+): TabEchoSettings {
+  if (!raw || typeof raw !== 'object') {
+    return {
+      ...base,
+      whitelistDomains: [...base.whitelistDomains],
+      autoDedup: { ...base.autoDedup },
+      domainGrouping: { ...base.domainGrouping },
+    };
+  }
+
+  const record = raw as Record<string, unknown>;
+  const rawTheme = record.theme;
+  const rawOpenSurface = record.openSurface;
+  const rawMatchMode = record.matchMode;
+  const rawScope = record.scope;
+  const rawKeepStrategy = record.keepStrategy;
+  const rawAuto =
+    record.autoDedup && typeof record.autoDedup === 'object'
+      ? (record.autoDedup as Record<string, unknown>)
+      : {};
+  const rawGrouping =
+    record.domainGrouping && typeof record.domainGrouping === 'object'
+      ? (record.domainGrouping as Record<string, unknown>)
+      : {};
+
+  const whitelist = Array.isArray(record.whitelistDomains)
+    ? Array.from(
+        new Set(
+          record.whitelistDomains
+            .filter((item): item is string => typeof item === 'string')
+            .map((item) => normalizeDomainEntry(item))
+            .filter((item): item is string => item !== null)
+        )
+      )
+    : [...base.whitelistDomains];
+
+  return {
+    theme:
+      typeof rawTheme === 'string' && VALID_THEMES.has(rawTheme as ThemeMode)
+        ? (rawTheme as ThemeMode)
+        : base.theme,
+    openSurface:
+      typeof rawOpenSurface === 'string' &&
+      VALID_OPEN_SURFACES.has(rawOpenSurface as OpenSurface)
+        ? (rawOpenSurface as OpenSurface)
+        : base.openSurface,
+    matchMode:
+      typeof rawMatchMode === 'string' && VALID_MATCH_MODES.has(rawMatchMode as UrlMatchMode)
+        ? (rawMatchMode as UrlMatchMode)
+        : base.matchMode,
+    scope:
+      typeof rawScope === 'string' && VALID_SCOPES.has(rawScope as DedupScope)
+        ? (rawScope as DedupScope)
+        : base.scope,
+    keepStrategy:
+      typeof rawKeepStrategy === 'string' &&
+      VALID_KEEP_STRATEGIES.has(rawKeepStrategy as KeepStrategy)
+        ? (rawKeepStrategy as KeepStrategy)
+        : base.keepStrategy,
+    protectPinned:
+      typeof record.protectPinned === 'boolean' ? record.protectPinned : base.protectPinned,
+    protectAudible:
+      typeof record.protectAudible === 'boolean' ? record.protectAudible : base.protectAudible,
+    whitelistDomains: whitelist,
+    autoDedup: {
+      enabled:
+        typeof rawAuto.enabled === 'boolean' ? rawAuto.enabled : base.autoDedup.enabled,
+      focusExisting:
+        typeof rawAuto.focusExisting === 'boolean'
+          ? rawAuto.focusExisting
+          : base.autoDedup.focusExisting,
+    },
+    domainGrouping: {
+      enabled:
+        typeof rawGrouping.enabled === 'boolean'
+          ? rawGrouping.enabled
+          : base.domainGrouping.enabled,
+      minTabsPerDomain:
+        rawGrouping.minTabsPerDomain !== undefined
+          ? clampMinTabs(rawGrouping.minTabsPerDomain)
+          : base.domainGrouping.minTabsPerDomain,
+      collapseGroups:
+        typeof rawGrouping.collapseGroups === 'boolean'
+          ? rawGrouping.collapseGroups
+          : base.domainGrouping.collapseGroups,
+    },
+  };
+}
+
+export async function loadSettings(): Promise<TabEchoSettings> {
+  const result = await chrome.storage.sync.get(STORAGE_KEY);
+  return mergeSettings(result[STORAGE_KEY] as TabEchoSettingsPatch | undefined);
+}
+
+export async function saveSettings(settings: TabEchoSettings): Promise<TabEchoSettings> {
+  const normalized = mergeSettings(settings);
+  await chrome.storage.sync.set({ [STORAGE_KEY]: normalized });
+  return normalized;
+}

@@ -1,0 +1,151 @@
+import type { UrlMatchMode } from './types';
+
+export const TRACKING_PARAMS = new Set<string>([
+  'fbclid',
+  'gclid',
+  'dclid',
+  'gbraid',
+  'wbraid',
+  'msclkid',
+  'mc_cid',
+  'mc_eid',
+  'yclid',
+  'igshid',
+  '_hsenc',
+  '_hsmi',
+  'mkt_tok',
+  'vero_id',
+  'ref_src',
+  'ref_url',
+]);
+
+const IGNORED_URLS = new Set<string>([
+  'about:blank',
+  'chrome://newtab',
+  'chrome://newtab/',
+  'edge://newtab',
+  'edge://newtab/',
+  'chrome://new-tab-page',
+  'chrome://new-tab-page/',
+]);
+
+export function normalizeTabUrl(rawUrl: string, mode: UrlMatchMode): string | null {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+
+  const lower = trimmed.toLowerCase();
+  if (IGNORED_URLS.has(lower)) return null;
+
+  if (mode === 'exact') {
+    if (/^https?:\/\//i.test(trimmed)) {
+      try {
+        const parsed = new URL(trimmed);
+        // Canonicalize only scheme and hostname casing without altering raw path/query/hash or trailing slash
+        const schemeEnd = trimmed.indexOf('://') + 3;
+        const rest = trimmed.slice(schemeEnd);
+        const delimIdx = rest.search(/[/?#]/);
+        const authority = delimIdx === -1 ? rest : rest.slice(0, delimIdx);
+        const suffix = delimIdx === -1 ? '' : rest.slice(delimIdx);
+        const atIdx = authority.lastIndexOf('@');
+        if (atIdx !== -1) {
+          const userinfo = authority.slice(0, atIdx + 1);
+          const hostPart = authority.slice(atIdx + 1).toLowerCase();
+          return `${parsed.protocol}//${userinfo}${hostPart}${suffix}`;
+        }
+        return `${parsed.protocol}//${authority.toLowerCase()}${suffix}`;
+      } catch {
+        return trimmed;
+      }
+    }
+    return trimmed;
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+
+  if (mode === 'ignore-hash') {
+    parsed.hash = '';
+    return parsed.toString();
+  }
+
+  if (mode === 'strip-tracking') {
+    parsed.hash = '';
+    const keysToDelete: string[] = [];
+    for (const key of parsed.searchParams.keys()) {
+      const lowerKey = key.toLowerCase();
+      if (lowerKey.startsWith('utm_') || TRACKING_PARAMS.has(lowerKey)) {
+        keysToDelete.push(key);
+      }
+    }
+    for (const key of keysToDelete) {
+      parsed.searchParams.delete(key);
+    }
+    parsed.searchParams.sort();
+    return parsed.toString();
+  }
+
+  // ignore-query
+  parsed.search = '';
+  parsed.hash = '';
+  if (parsed.origin === 'null') {
+    return parsed.toString();
+  }
+  const pathname =
+    parsed.pathname.length > 1 && parsed.pathname.endsWith('/')
+      ? parsed.pathname.slice(0, -1)
+      : parsed.pathname;
+  return `${parsed.origin}${pathname}`;
+}
+
+export function extractHostname(rawUrl: string): string {
+  if (!rawUrl) return '';
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.hostname) {
+      return parsed.hostname.toLowerCase().replace(/^www\./, '');
+    }
+    return parsed.protocol.replace(/:$/, '');
+  } catch {
+    return '';
+  }
+}
+
+export function isGroupableHttpUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+export function isDomainWhitelisted(rawUrl: string, whitelist: string[]): boolean {
+  if (whitelist.length === 0) return false;
+  const hostname = extractHostname(rawUrl);
+  if (!hostname) return false;
+
+  for (const rawEntry of whitelist) {
+    const entry = rawEntry.trim().toLowerCase().replace(/^www\./, '').replace(/\.$/, '');
+    if (!entry) continue;
+    if (hostname === entry || hostname.endsWith(`.${entry}`)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function formatDisplayUrl(rawUrl: string, maxLength = 72): string {
+  try {
+    const parsed = new URL(rawUrl);
+    const host = parsed.hostname.replace(/^www\./, '');
+    const rest = `${parsed.pathname === '/' ? '' : parsed.pathname}${parsed.search}${parsed.hash}`;
+    const full = host ? `${host}${rest}` : rawUrl;
+    return full.length > maxLength ? `${full.slice(0, maxLength - 1)}…` : full;
+  } catch {
+    return rawUrl.length > maxLength ? `${rawUrl.slice(0, maxLength - 1)}…` : rawUrl;
+  }
+}

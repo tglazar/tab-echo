@@ -1,0 +1,524 @@
+import { countLabelPl } from '../shared/pluralize';
+import {
+  OPEN_SURFACE_LABELS,
+  SCOPE_LABELS,
+  type CloseDuplicatesResult,
+  type CloseTabResult,
+  type DedupScope,
+  type DuplicateGroup,
+  type GroupByDomainResult,
+  type HighlightTabsResult,
+  type OpenSurface,
+  type PopupStatePayload,
+  type RestoreClosedTabsResult,
+  type TabEchoSettings,
+  type TabSnapshot,
+  type UngroupAllResult,
+} from '../shared/types';
+import { createToastController } from '../ui/components/toast';
+import { sendExtensionMessage } from '../ui/messaging';
+import { applyTheme, subscribeExternalThemeChanges } from '../ui/theme';
+import { bindKeyboardShortcuts } from './keyboard';
+import {
+  createInitialUiState,
+  getEffectiveGroups,
+  pruneKeeperOverrides,
+  type ActiveView,
+} from './state';
+import {
+  createPopupShell,
+  renderContent,
+  renderHeaderActions,
+  renderPopup,
+  syncSearchDecorations,
+  type PopupRenderCallbacks,
+} from './views';
+
+const root = document.getElementById('app');
+if (!root) {
+  throw new Error('Brak kontenera #app w popup.html');
+}
+
+const isSidePanel = document.documentElement.classList.contains('is-sidepanel');
+let hostWindowId: number | undefined;
+if (chrome.windows?.getCurrent) {
+  void chrome.windows
+    .getCurrent()
+    .then((win) => {
+      if (win.id !== undefined) {
+        hostWindowId = win.id;
+      }
+    })
+    .catch(() => {});
+}
+
+const toast = createToastController(document.body);
+const ui = createInitialUiState();
+
+const callbacks: PopupRenderCallbacks = {
+  onCloseAll: () => void handleCloseAll(),
+  onSidePanelAction: () => void handleSidePanelAction(),
+  onOpenOptions: () => void chrome.runtime.openOptionsPage(),
+  onGroupByDomain: (windowId) => void handleGroupByDomain(windowId),
+  onUngroupAll: (windowId) => void handleUngroupAll(windowId),
+  onHighlightGroup: (group, currentWindowId) => void handleHighlightGroup(group, currentWindowId),
+  onCloseGroup: (group) => void handleCloseGroup(group),
+  onSwitchTab: (tab) => void handleSwitchTab(tab),
+  onCloseTab: (tab) => void handleCloseTab(tab),
+  onMakeKeeper: (targetGroup, tab) => {
+    ui.keeperOverrides.set(targetGroup.key, tab.id);
+    render();
+  },
+  onSetScope: (scope) => void handleSetScope(scope),
+  onToggleAutoDedup: (checked) => void handleToggleAutoDedup(checked),
+};
+
+const shell = createPopupShell(
+  root,
+  isSidePanel,
+  callbacks.onToggleAutoDedup,
+  callbacks.onOpenOptions
+);
+
+function render(): void {
+  renderPopup(shell, ui, callbacks);
+}
+
+async function animateRemoval(selector: string): Promise<void> {
+  const target = shell.contentPanel.querySelector<HTMLElement>(selector);
+  if (!target) return;
+
+  target.classList.add('is-closing');
+  const animations = typeof target.getAnimations === 'function' ? target.getAnimations() : [];
+  if (animations.length === 0) return;
+
+  await new Promise<void>((resolve) => {
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      resolve();
+    };
+    target.addEventListener('transitionend', done, { once: true });
+    window.setTimeout(done, 160);
+  });
+}
+
+async function refreshState(): Promise<void> {
+  try {
+    if (hostWindowId === undefined && chrome.windows?.getCurrent) {
+      try {
+        const win = await chrome.windows.getCurrent();
+        if (win.id !== undefined) hostWindowId = win.id;
+      } catch {
+        // Fallback to background focused window lookup
+      }
+    }
+    const nextData = await sendExtensionMessage<PopupStatePayload>({
+      type: 'GET_POPUP_STATE',
+      windowId: hostWindowId,
+    });
+    if (hostWindowId === undefined && nextData.currentWindowId !== chrome.windows.WINDOW_ID_NONE) {
+      hostWindowId = nextData.currentWindowId;
+    }
+    ui.data = nextData;
+    applyTheme(nextData.settings.theme);
+    pruneKeeperOverrides(nextData, ui.keeperOverrides);
+    render();
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Nie udało się pobrać listy kart.';
+    toast.show(message, 'error');
+  }
+}
+
+async function runAction<T>(fn: () => Promise<T>, onSuccess: (res: T) => void): Promise<void> {
+  if (ui.busy) return;
+  ui.busy = true;
+  if (ui.data) {
+    renderHeaderActions(shell, ui, ui.data, getEffectiveGroups(ui.data, ui.keeperOverrides), callbacks);
+  }
+  try {
+    const res = await fn();
+    onSuccess(res);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Wystąpił błąd podczas wykonywania akcji.';
+    toast.show(message, 'error');
+  } finally {
+    ui.busy = false;
+    await refreshState();
+  }
+}
+
+async function handleRestoreBatch(batchId: string): Promise<void> {
+  await runAction(
+    () =>
+      sendExtensionMessage<RestoreClosedTabsResult>({
+        type: 'RESTORE_CLOSED_TABS',
+        batchId,
+      }),
+    (res) => {
+      if (res.restoredCount > 0) {
+        toast.show(
+          `Przywrócono ${countLabelPl(res.restoredCount, ['kartę', 'karty', 'kart'])}`,
+          'success',
+          2400
+        );
+      } else {
+        toast.show('Nie udało się przywrócić kart', 'info', 2200);
+      }
+    }
+  );
+}
+
+async function handleCloseAll(): Promise<void> {
+  if (!ui.data) return;
+
+  const keeperOverrides =
+    ui.keeperOverrides.size > 0 ? Object.fromEntries(ui.keeperOverrides) : undefined;
+
+  await runAction(
+    () =>
+      sendExtensionMessage<CloseDuplicatesResult>({
+        type: 'CLOSE_DUPLICATES',
+        keeperOverrides,
+      }),
+    (res) => {
+      ui.keeperOverrides.clear();
+      if (res.closedCount > 0) {
+        toast.show(
+          `Zamknięto ${countLabelPl(res.closedCount, ['duplikat', 'duplikaty', 'duplikatów'])}`,
+          'success',
+          {
+            durationMs: 6000,
+            action: res.undoBatchId
+              ? {
+                  label: 'Cofnij',
+                  onClick: () => handleRestoreBatch(res.undoBatchId!),
+                }
+              : undefined,
+          }
+        );
+      } else {
+        toast.show('Brak duplikatów do zamknięcia', 'info');
+      }
+    }
+  );
+}
+
+async function handleCloseGroup(group: DuplicateGroup): Promise<void> {
+  const keeperTabId = ui.keeperOverrides.get(group.key);
+  await animateRemoval(`[data-group-key="${CSS.escape(group.key)}"]`);
+
+  await runAction(
+    () =>
+      sendExtensionMessage<CloseDuplicatesResult>({
+        type: 'CLOSE_DUPLICATES',
+        groupKey: group.key,
+        keeperTabId,
+      }),
+    (res) => {
+      ui.keeperOverrides.delete(group.key);
+      if (res.closedCount > 0) {
+        toast.show(
+          `Zamknięto ${countLabelPl(res.closedCount, ['kopię', 'kopie', 'kopii'])}`,
+          'success',
+          {
+            durationMs: 6000,
+            action: res.undoBatchId
+              ? {
+                  label: 'Cofnij',
+                  onClick: () => handleRestoreBatch(res.undoBatchId!),
+                }
+              : undefined,
+          }
+        );
+      } else {
+        toast.show('Wszystkie pozostałe kopie są chronione', 'info');
+      }
+    }
+  );
+}
+
+async function handleHighlightGroup(
+  group: DuplicateGroup,
+  currentWindowId: number
+): Promise<void> {
+  const byWindow = new Map<number, number[]>();
+  for (const tab of group.tabs) {
+    const list = byWindow.get(tab.windowId);
+    if (list) list.push(tab.id);
+    else byWindow.set(tab.windowId, [tab.id]);
+  }
+
+  const targets = Array.from(byWindow.entries()).map(([windowId, tabIds]) => ({
+    windowId,
+    tabIds,
+  }));
+
+  try {
+    const res = await sendExtensionMessage<HighlightTabsResult>({
+      type: 'HIGHLIGHT_GROUP_TABS',
+      targets,
+      focusWindowId: currentWindowId,
+    });
+    const highlighted = countLabelPl(res.highlightedCount, ['kartę', 'karty', 'kart']);
+    const message =
+      res.windowCount && res.windowCount > 1
+        ? `Podświetlono ${highlighted} w ${res.windowCount} oknach`
+        : `Podświetlono ${highlighted} na pasku`;
+    toast.show(message, 'info');
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Nie udało się podświetlić kart.';
+    toast.show(message, 'error');
+  }
+}
+
+async function handleSwitchTab(tab: TabSnapshot): Promise<void> {
+  try {
+    await sendExtensionMessage({
+      type: 'SWITCH_TO_TAB',
+      tabId: tab.id,
+      windowId: tab.windowId,
+    });
+    if (!isSidePanel) {
+      window.close();
+    }
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Nie udało się przełączyć karty.';
+    toast.show(message, 'error');
+  }
+}
+
+async function handleSidePanelAction(): Promise<void> {
+  if (!isSidePanel) {
+    const targetWindowId = hostWindowId ?? ui.data?.currentWindowId;
+    if (
+      targetWindowId === undefined ||
+      targetWindowId === chrome.windows.WINDOW_ID_NONE ||
+      !chrome.sidePanel?.open
+    ) {
+      toast.show('Panel boczny nie jest dostępny w tym oknie.', 'error');
+      return;
+    }
+    try {
+      // Must be invoked synchronously in the click gesture before any preceding await.
+      await chrome.sidePanel.open({ windowId: targetWindowId });
+      window.close();
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Nie udało się otworzyć panelu bocznego.';
+      toast.show(message, 'error');
+    }
+    return;
+  }
+
+  if (!ui.data) return;
+  const nextSurface: OpenSurface =
+    ui.data.settings.openSurface === 'sidepanel' ? 'popup' : 'sidepanel';
+  try {
+    const updated = await sendExtensionMessage<TabEchoSettings>({
+      type: 'UPDATE_SETTINGS',
+      patch: { openSurface: nextSurface },
+    });
+    ui.data.settings = updated;
+    renderHeaderActions(shell, ui, ui.data, getEffectiveGroups(ui.data, ui.keeperOverrides), callbacks);
+    toast.show(`Domyślny widok: ${OPEN_SURFACE_LABELS[nextSurface]}`, 'info', 2000);
+  } catch (err) {
+    toast.show(
+      err instanceof Error ? err.message : 'Nie udało się zmienić domyślnego widoku.',
+      'error'
+    );
+  }
+}
+
+async function handleCloseTab(tab: TabSnapshot): Promise<void> {
+  await animateRemoval(`[data-tab-id="${tab.id}"]`);
+
+  await runAction(
+    () => sendExtensionMessage<CloseTabResult>({ type: 'CLOSE_TAB', tabId: tab.id }),
+    (res) => {
+      toast.show('Zamknięto kartę', 'info', {
+        durationMs: 6000,
+        action: res.undoBatchId
+          ? {
+              label: 'Cofnij',
+              onClick: () => handleRestoreBatch(res.undoBatchId!),
+            }
+          : undefined,
+      });
+    }
+  );
+}
+
+async function handleGroupByDomain(windowId?: number): Promise<void> {
+  await runAction(
+    () => sendExtensionMessage<GroupByDomainResult>({ type: 'GROUP_BY_DOMAIN', windowId }),
+    (res) => {
+      if (res.groupCount > 0) {
+        toast.show(
+          `Utworzono ${countLabelPl(res.groupCount, ['grupę', 'grupy', 'grup'])} (${countLabelPl(
+            res.tabCount,
+            ['karta', 'karty', 'kart']
+          )})`,
+          'success'
+        );
+      } else {
+        toast.show('Brak domen spełniających próg grupowania', 'info');
+      }
+    }
+  );
+}
+
+async function handleUngroupAll(windowId?: number): Promise<void> {
+  await runAction(
+    () => sendExtensionMessage<UngroupAllResult>({ type: 'UNGROUP_ALL', windowId }),
+    (res) => {
+      toast.show(
+        res.ungroupedCount > 0
+          ? `Rozgrupowano ${countLabelPl(res.ungroupedCount, ['kartę', 'karty', 'kart'])}`
+          : 'Brak kart w grupach',
+        res.ungroupedCount > 0 ? 'success' : 'info'
+      );
+    }
+  );
+}
+
+async function handleToggleAutoDedup(enabled: boolean): Promise<void> {
+  try {
+    const updated = await sendExtensionMessage<TabEchoSettings>({
+      type: 'UPDATE_SETTINGS',
+      patch: { autoDedup: { enabled } },
+    });
+    if (ui.data) {
+      ui.data.settings = updated;
+    }
+    toast.show(
+      enabled ? 'Włączono auto-zamykanie' : 'Wyłączono auto-zamykanie',
+      enabled ? 'success' : 'info',
+      2000
+    );
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Nie udało się zapisać ustawienia.';
+    toast.show(message, 'error');
+    shell.autoDedupToggle.setChecked(!enabled);
+  }
+}
+
+async function handleSetScope(next: DedupScope): Promise<void> {
+  if (!ui.data || ui.busy) return;
+  const previous = ui.data.settings.scope;
+  if (next === previous) return;
+  try {
+    await sendExtensionMessage<TabEchoSettings>({
+      type: 'UPDATE_SETTINGS',
+      patch: { scope: next },
+    });
+    await refreshState();
+    toast.show(`Zakres: ${SCOPE_LABELS[next]}`, 'info', 1800);
+  } catch (err) {
+    shell.scopeSelect.value = previous;
+    toast.show(err instanceof Error ? err.message : 'Nie udało się zmienić zakresu.', 'error');
+  }
+}
+
+function switchView(next: ActiveView, focusTabButton = false): void {
+  if (ui.view === next) {
+    if (focusTabButton) {
+      (next === 'duplicates' ? shell.dupTabBtn : shell.allTabBtn).focus();
+    }
+    return;
+  }
+  ui.view = next;
+  ui.focusedRowIndex = -1;
+  render();
+  if (focusTabButton) {
+    (next === 'duplicates' ? shell.dupTabBtn : shell.allTabBtn).focus();
+  }
+}
+
+shell.dupTabBtn.addEventListener('click', () => switchView('duplicates'));
+shell.allTabBtn.addEventListener('click', () => switchView('all'));
+shell.scopeSelect.addEventListener('change', () => {
+  void handleSetScope(shell.scopeSelect.value as DedupScope);
+});
+
+shell.searchInput.addEventListener('input', () => {
+  ui.query = shell.searchInput.value;
+  ui.focusedRowIndex = -1;
+  syncSearchDecorations(shell, ui.query);
+  if (ui.data) {
+    renderContent(shell, ui, ui.data, getEffectiveGroups(ui.data, ui.keeperOverrides), callbacks);
+  }
+});
+
+shell.searchClearBtn.addEventListener('click', () => {
+  shell.searchInput.value = '';
+  ui.query = '';
+  ui.focusedRowIndex = -1;
+  syncSearchDecorations(shell, ui.query);
+  if (ui.data) {
+    renderContent(shell, ui, ui.data, getEffectiveGroups(ui.data, ui.keeperOverrides), callbacks);
+  }
+  shell.searchInput.focus();
+});
+
+bindKeyboardShortcuts({
+  shell,
+  ui,
+  callbacks,
+  onSwitchView: switchView,
+  onSwitchTab: (tab) => void handleSwitchTab(tab),
+  onCloseTab: (tab) => void handleCloseTab(tab),
+});
+
+subscribeExternalThemeChanges((theme) => {
+  applyTheme(theme, false);
+  if (ui.data) {
+    ui.data.settings.theme = theme;
+  }
+});
+
+let liveRefreshTimer: number | undefined;
+function scheduleLiveRefresh(): void {
+  if (liveRefreshTimer !== undefined) {
+    window.clearTimeout(liveRefreshTimer);
+  }
+  liveRefreshTimer = window.setTimeout(() => {
+    liveRefreshTimer = undefined;
+    if (!ui.busy) {
+      void refreshState();
+    }
+  }, 80);
+}
+
+if (chrome.tabs) {
+  chrome.tabs.onCreated.addListener(scheduleLiveRefresh);
+  chrome.tabs.onRemoved.addListener(scheduleLiveRefresh);
+  chrome.tabs.onActivated.addListener(scheduleLiveRefresh);
+  chrome.tabs.onUpdated.addListener((_tabId, changeInfo) => {
+    if (
+      changeInfo.url !== undefined ||
+      changeInfo.title !== undefined ||
+      changeInfo.favIconUrl !== undefined ||
+      changeInfo.pinned !== undefined ||
+      changeInfo.audible !== undefined ||
+      changeInfo.groupId !== undefined ||
+      changeInfo.status === 'complete'
+    ) {
+      scheduleLiveRefresh();
+    }
+  });
+  chrome.tabs.onMoved.addListener(scheduleLiveRefresh);
+  chrome.tabs.onAttached.addListener(scheduleLiveRefresh);
+  chrome.tabs.onDetached.addListener(scheduleLiveRefresh);
+}
+
+if (chrome.storage?.onChanged) {
+  chrome.storage.onChanged.addListener((_changes, areaName) => {
+    if (areaName === 'sync') {
+      scheduleLiveRefresh();
+    }
+  });
+}
+
+void refreshState();

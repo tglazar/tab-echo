@@ -1,0 +1,153 @@
+import {
+  AppWindow,
+  Check,
+  ChevronDown,
+  ExternalLink,
+  Eye,
+  Folder,
+  Monitor,
+  Moon,
+  PanelRight,
+  RotateCcw,
+  Search,
+  Settings,
+  Shield,
+  ShieldCheck,
+  Sparkles,
+  Sun,
+  Trash2,
+  Ungroup,
+  X,
+  createElement,
+  type IconNode,
+} from 'lucide';
+
+type ElementChild = Node | string | number | null | undefined | false;
+
+interface ElementOptions {
+  className?: string;
+  text?: string;
+  title?: string;
+  id?: string;
+  attrs?: Record<string, string | number | boolean | undefined>;
+}
+
+export function el<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  options: ElementOptions = {},
+  children: ElementChild[] = []
+): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+
+  if (options.className) node.className = options.className;
+  if (options.text !== undefined) node.textContent = options.text;
+  if (options.title !== undefined) node.title = options.title;
+  if (options.id !== undefined) node.id = options.id;
+
+  if (options.attrs) {
+    for (const [key, value] of Object.entries(options.attrs)) {
+      if (value === undefined || value === false) continue;
+      node.setAttribute(key, value === true ? '' : String(value));
+    }
+  }
+
+  for (const child of children) {
+    if (child === null || child === undefined || child === false) continue;
+    node.append(typeof child === 'string' || typeof child === 'number' ? String(child) : child);
+  }
+
+  return node;
+}
+
+export type IconName =
+  | 'search'
+  | 'sparkles'
+  | 'trash'
+  | 'x'
+  | 'external'
+  | 'settings'
+  | 'folder'
+  | 'ungroup'
+  | 'check'
+  | 'shield'
+  | 'highlight'
+  | 'undo'
+  | 'keep'
+  | 'monitor'
+  | 'sun'
+  | 'moon'
+  | 'chevron-down'
+  | 'side-panel'
+  | 'popup-window';
+
+const ICONS: Record<IconName, IconNode> = {
+  search: Search,
+  sparkles: Sparkles,
+  trash: Trash2,
+  x: X,
+  external: ExternalLink,
+  settings: Settings,
+  folder: Folder,
+  ungroup: Ungroup,
+  check: Check,
+  shield: Shield,
+  highlight: Eye,
+  undo: RotateCcw,
+  keep: ShieldCheck,
+  monitor: Monitor,
+  sun: Sun,
+  moon: Moon,
+  'chevron-down': ChevronDown,
+  'side-panel': PanelRight,
+  'popup-window': AppWindow,
+};
+
+export function createIcon(name: IconName, size = 14): SVGElement {
+  return createElement(ICONS[name], {
+    width: size,
+    height: size,
+    class: 'icon-svg',
+    'aria-hidden': 'true',
+  });
+}
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+export function createBrandAppIcon(size: number, className?: string): SVGSVGElement {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 256 256');
+  svg.setAttribute('width', String(size));
+  svg.setAttribute('height', String(size));
+  svg.setAttribute('aria-hidden', 'true');
+  if (className) {
+    svg.setAttribute('class', className);
+  }
+
+  const tile = document.createElementNS(SVG_NS, 'rect');
+  tile.setAttribute('x', '0');
+  tile.setAttribute('y', '0');
+  tile.setAttribute('width', '256');
+  tile.setAttribute('height', '256');
+  tile.setAttribute('rx', '56');
+  tile.setAttribute('fill', '#007AFF');
+
+  const mark = document.createElementNS(SVG_NS, 'g');
+  mark.setAttribute('transform', 'translate(41 40.6) scale(0.68)');
+  mark.setAttribute('fill', '#FFFFFF');
+
+  const crest = document.createElementNS(SVG_NS, 'path');
+  crest.setAttribute(
+    'd',
+    'M 48 36 H 94.4 A 11 11 0 0 1 102.2 39.2 L 119.3 56.3 A 8 8 0 0 1 113.7 70 H 48 A 15 15 0 0 1 33 55 V 51 A 15 15 0 0 1 48 36 Z'
+  );
+
+  const tee = document.createElementNS(SVG_NS, 'path');
+  tee.setAttribute(
+    'd',
+    'M 48 89 H 208 A 15 15 0 0 1 223 104 V 116 A 15 15 0 0 1 208 131 H 163 A 12 12 0 0 0 151 143 V 206 A 15 15 0 0 1 136 221 H 120 A 15 15 0 0 1 105 206 V 143 A 12 12 0 0 0 93 131 H 48 A 15 15 0 0 1 33 116 V 104 A 15 15 0 0 1 48 89 Z'
+  );
+
+  mark.append(crest, tee);
+  svg.append(tile, mark);
+  return svg;
+}

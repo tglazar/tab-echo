@@ -1,0 +1,33 @@
+import { describe, expect, it } from 'vitest';
+import { countLabelPl, pluralizePl } from '../src/shared/pluralize';
+
+const DUP_FORMS = ['duplikat', 'duplikaty', 'duplikatów'] as const;
+const CARD_FORMS = ['kartę', 'karty', 'kart'] as const;
+
+describe('pluralizePl', () => {
+  it('selects the correct Polish plural form across edge cases', () => {
+    const cases: Array<[number, string]> = [
+      [0, 'duplikatów'],
+      [1, 'duplikat'],
+      [2, 'duplikaty'],
+      [4, 'duplikaty'],
+      [5, 'duplikatów'],
+      [12, 'duplikatów'],
+      [14, 'duplikatów'],
+      [21, 'duplikatów'],
+      [22, 'duplikaty'],
+      [25, 'duplikatów'],
+      [112, 'duplikatów'],
+    ];
+
+    for (const [count, expected] of cases) {
+      expect(pluralizePl(count, DUP_FORMS)).toBe(expected);
+    }
+  });
+
+  it('formats count with pluralized noun', () => {
+    expect(countLabelPl(1, CARD_FORMS)).toBe('1 kartę');
+    expect(countLabelPl(3, CARD_FORMS)).toBe('3 karty');
+    expect(countLabelPl(7, CARD_FORMS)).toBe('7 kart');
+  });
+});

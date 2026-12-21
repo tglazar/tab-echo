@@ -1,0 +1,234 @@
+import { describe, expect, it } from 'vitest';
+import {
+  applyKeeperOverride,
+  buildWindowLabelMap,
+  countTotalClosable,
+  countTotalExtras,
+  findDuplicateGroups,
+  findDuplicatesForTab,
+  findExistingDuplicateForNewTab,
+  getKeeperReasonLabel,
+} from '../src/shared/dedup';
+import { DEFAULT_SETTINGS, mergeSettings } from '../src/shared/settings';
+import type { TabSnapshot } from '../src/shared/types';
+
+function makeTab(overrides: Partial<TabSnapshot> & { id: number; url: string }): TabSnapshot {
+  return {
+    windowId: 1,
+    index: overrides.id,
+    title: `Tab ${overrides.id}`,
+    active: false,
+    pinned: false,
+    audible: false,
+    groupId: -1,
+    ...overrides,
+  };
+}
+
+describe('findDuplicateGroups', () => {
+  it('detects duplicates only within current window when scope is window', () => {
+    const tabs = [
+      makeTab({ id: 1, windowId: 1, index: 0, url: 'https://a.com' }),
+      makeTab({ id: 2, windowId: 1, index: 1, url: 'https://a.com' }),
+      makeTab({ id: 3, windowId: 2, index: 0, url: 'https://a.com' }),
+    ];
+
+    const groups = findDuplicateGroups(tabs, DEFAULT_SETTINGS, 1);
+    expect(groups).toHaveLength(1);
+    expect(groups[0].tabs.map((t) => t.id)).toEqual([1, 2]);
+    expect(countTotalExtras(groups)).toBe(1);
+    expect(countTotalClosable(groups)).toBe(1);
+  });
+
+  it('detects duplicates across all windows when scope is all-windows', () => {
+    const tabs = [
+      makeTab({ id: 1, windowId: 1, index: 0, url: 'https://a.com' }),
+      makeTab({ id: 2, windowId: 2, index: 0, url: 'https://a.com' }),
+    ];
+    const settings = mergeSettings({ scope: 'all-windows' });
+    const groups = findDuplicateGroups(tabs, settings, 1);
+    expect(groups).toHaveLength(1);
+    expect(groups[0].windowIds).toEqual([1, 2]);
+  });
+
+  it('separates duplicates by tab group when scope is tab-group', () => {
+    const tabs = [
+      makeTab({ id: 1, windowId: 1, groupId: 10, url: 'https://a.com' }),
+      makeTab({ id: 2, windowId: 1, groupId: 20, url: 'https://a.com' }),
+      makeTab({ id: 3, windowId: 1, groupId: 20, url: 'https://a.com' }),
+    ];
+    const settings = mergeSettings({ scope: 'tab-group' });
+    const groups = findDuplicateGroups(tabs, settings, 1);
+    expect(groups).toHaveLength(1);
+    expect(groups[0].tabs.map((t) => t.id)).toEqual([2, 3]);
+  });
+
+  it('applies keepStrategy correctly', () => {
+    const tabs = [
+      makeTab({ id: 1, index: 0, url: 'https://a.com' }),
+      makeTab({ id: 2, index: 1, active: true, url: 'https://a.com' }),
+      makeTab({ id: 3, index: 2, url: 'https://a.com' }),
+    ];
+
+    expect(
+      findDuplicateGroups(tabs, mergeSettings({ keepStrategy: 'active-or-oldest' }), 1)[0].keeperId
+    ).toBe(2);
+    expect(
+      findDuplicateGroups(tabs, mergeSettings({ keepStrategy: 'oldest' }), 1)[0].keeperId
+    ).toBe(1);
+    expect(
+      findDuplicateGroups(tabs, mergeSettings({ keepStrategy: 'newest' }), 1)[0].keeperId
+    ).toBe(3);
+
+    const noActive = tabs.map((t) => ({ ...t, active: false }));
+    expect(
+      findDuplicateGroups(noActive, mergeSettings({ keepStrategy: 'active-or-oldest' }), 1)[0]
+        .keeperId
+    ).toBe(1);
+    expect(
+      findDuplicateGroups(noActive, mergeSettings({ keepStrategy: 'active-or-newest' }), 1)[0]
+        .keeperId
+    ).toBe(3);
+  });
+
+  it('protects pinned and audible tabs from closing', () => {
+    const tabs = [
+      makeTab({ id: 1, index: 0, pinned: true, url: 'https://a.com' }),
+      makeTab({ id: 2, index: 1, audible: true, url: 'https://a.com' }),
+      makeTab({ id: 3, index: 2, url: 'https://a.com' }),
+    ];
+    const groups = findDuplicateGroups(tabs, DEFAULT_SETTINGS, 1);
+    expect(groups[0].keeperId).toBe(1);
+    expect(groups[0].protectedIds).toEqual([2]);
+    expect(groups[0].closableIds).toEqual([3]);
+  });
+
+  it('skips whitelisted domains', () => {
+    const tabs = [
+      makeTab({ id: 1, url: 'http://localhost:3000/home' }),
+      makeTab({ id: 2, url: 'http://localhost:3000/home' }),
+    ];
+    const settings = mergeSettings({ whitelistDomains: ['localhost'] });
+    expect(findDuplicateGroups(tabs, settings, 1)).toEqual([]);
+  });
+});
+
+describe('findDuplicatesForTab', () => {
+  it('forces clicked targetTabId as keeper even if another tab is active', () => {
+    const tabs = [
+      makeTab({ id: 1, index: 0, active: true, url: 'https://a.com' }),
+      makeTab({ id: 2, index: 1, url: 'https://a.com' }),
+      makeTab({ id: 3, index: 2, url: 'https://a.com' }),
+    ];
+    const group = findDuplicatesForTab(tabs, 2, DEFAULT_SETTINGS);
+    expect(group).not.toBeNull();
+    expect(group?.keeperId).toBe(2);
+    expect(group?.closableIds).toEqual([1, 3]);
+  });
+
+  it('returns null when tab has no duplicates', () => {
+    const tabs = [makeTab({ id: 1, url: 'https://unique.com' })];
+    expect(findDuplicatesForTab(tabs, 1, DEFAULT_SETTINGS)).toBeNull();
+  });
+});
+
+describe('findExistingDuplicateForNewTab', () => {
+  it('finds matching existing tab while respecting scope and matchMode', () => {
+    const existing = makeTab({ id: 1, windowId: 1, url: 'https://example.com/post?a=1' });
+    const newTab = makeTab({
+      id: 2,
+      windowId: 1,
+      url: 'https://example.com/post?a=1&utm_source=news',
+    });
+
+    expect(findExistingDuplicateForNewTab([existing, newTab], newTab, DEFAULT_SETTINGS)).toBeNull();
+
+    const stripSettings = mergeSettings({ matchMode: 'strip-tracking' });
+    expect(findExistingDuplicateForNewTab([existing, newTab], newTab, stripSettings)?.id).toBe(1);
+  });
+
+  it('does not auto-close pinned or whitelisted new tabs', () => {
+    const existing = makeTab({ id: 1, url: 'https://example.com' });
+    const pinnedNew = makeTab({ id: 2, pinned: true, url: 'https://example.com' });
+    expect(
+      findExistingDuplicateForNewTab([existing, pinnedNew], pinnedNew, DEFAULT_SETTINGS)
+    ).toBeNull();
+
+    const normalNew = makeTab({ id: 3, url: 'https://example.com' });
+    const whitelisted = mergeSettings({ whitelistDomains: ['example.com'] });
+    expect(
+      findExistingDuplicateForNewTab([existing, normalNew], normalNew, whitelisted)
+    ).toBeNull();
+  });
+});
+
+describe('applyKeeperOverride', () => {
+  it('recomputes keeperId, closableIds, and protectedIds when overriding keeper', () => {
+    const tabs = [
+      makeTab({ id: 1, index: 0, pinned: true, url: 'https://a.com' }),
+      makeTab({ id: 2, index: 1, audible: true, url: 'https://a.com' }),
+      makeTab({ id: 3, index: 2, url: 'https://a.com' }),
+    ];
+    const [group] = findDuplicateGroups(tabs, DEFAULT_SETTINGS, 1);
+    const overridden = applyKeeperOverride(group, 3, DEFAULT_SETTINGS);
+
+    expect(overridden.keeperId).toBe(3);
+    expect(overridden.protectedIds).toEqual([1, 2]);
+    expect(overridden.closableIds).toEqual([]);
+  });
+
+  it('returns original group unchanged for unknown keeperTabId', () => {
+    const tabs = [
+      makeTab({ id: 1, index: 0, url: 'https://a.com' }),
+      makeTab({ id: 2, index: 1, url: 'https://a.com' }),
+    ];
+    const [group] = findDuplicateGroups(tabs, DEFAULT_SETTINGS, 1);
+    expect(applyKeeperOverride(group, 999, DEFAULT_SETTINGS)).toBe(group);
+  });
+});
+
+describe('getKeeperReasonLabel', () => {
+  it('reports manual override, active, pinned, oldest, and newest reasons', () => {
+    const activeTabs = [
+      makeTab({ id: 1, index: 0, url: 'https://a.com' }),
+      makeTab({ id: 2, index: 1, active: true, url: 'https://a.com' }),
+    ];
+    const [activeGroup] = findDuplicateGroups(activeTabs, DEFAULT_SETTINGS, 1);
+    expect(getKeeperReasonLabel(activeGroup, DEFAULT_SETTINGS, true)).toBe('Wybrana');
+    expect(getKeeperReasonLabel(activeGroup, DEFAULT_SETTINGS)).toBe('Aktywna');
+
+    const pinnedTabs = [
+      makeTab({ id: 1, index: 0, pinned: true, url: 'https://a.com' }),
+      makeTab({ id: 2, index: 1, url: 'https://a.com' }),
+    ];
+    const [pinnedGroup] = findDuplicateGroups(pinnedTabs, DEFAULT_SETTINGS, 1);
+    expect(getKeeperReasonLabel(pinnedGroup, DEFAULT_SETTINGS)).toBe('Przypięta');
+
+    const plainTabs = [
+      makeTab({ id: 1, index: 0, url: 'https://a.com' }),
+      makeTab({ id: 2, index: 1, url: 'https://a.com' }),
+    ];
+    const oldestSettings = mergeSettings({ keepStrategy: 'oldest' });
+    const newestSettings = mergeSettings({ keepStrategy: 'newest' });
+    expect(
+      getKeeperReasonLabel(findDuplicateGroups(plainTabs, oldestSettings, 1)[0], oldestSettings)
+    ).toBe('Najstarsza');
+    expect(
+      getKeeperReasonLabel(findDuplicateGroups(plainTabs, newestSettings, 1)[0], newestSettings)
+    ).toBe('Najnowsza');
+  });
+});
+
+describe('buildWindowLabelMap', () => {
+  it('maps current window to Bieżące and other windows to sequential friendly labels', () => {
+    const tabs = [
+      makeTab({ id: 1, windowId: 198400, url: 'https://a.com' }),
+      makeTab({ id: 2, windowId: 198402, url: 'https://b.com' }),
+      makeTab({ id: 3, windowId: 198401, url: 'https://c.com' }),
+    ];
+    const labels = buildWindowLabelMap(tabs, 198401);
+    expect(labels.get(198401)).toBe('Bieżące');
+    expect(labels.get(198400)).toBe('Okno 2');
+    expect(labels.get(198402)).toBe('Okno 3');
+  });
+});

@@ -1,0 +1,315 @@
+import { countLabelPl } from '../shared/pluralize';
+import {
+  DEFAULT_SETTINGS,
+  STORAGE_KEY,
+  loadSettings,
+  mergeSettings,
+  saveSettings,
+} from '../shared/settings';
+import type {
+  CloseTabResult,
+  ExtensionMessage,
+  ExtensionResponse,
+  HighlightTabsResult,
+  TabEchoSettings,
+} from '../shared/types';
+import {
+  buildPopupState,
+  closeDuplicates,
+  groupTabsByDomain,
+  handleCloseFeedback,
+  highlightDuplicatesForTab,
+  highlightTabs,
+  maybeAutoDedup,
+  switchToTab,
+  ungroupAllTabs,
+} from './actions';
+import {
+  BADGE_COLOR_MUTED,
+  BADGE_COLOR_SUCCESS,
+  BADGE_RESET_ALARM,
+  SESSION_FLASH_KEY,
+  flashBadgeFeedback,
+  refreshBadge,
+  scheduleBadgeRefresh,
+} from './badge';
+import {
+  MENU_CLOSE_ALL,
+  MENU_CLOSE_CURRENT,
+  MENU_GROUP_DOMAIN,
+  MENU_HIGHLIGHT_CURRENT,
+  MENU_OPEN_SIDE_PANEL,
+  registerContextMenus,
+} from './context-menus';
+import { syncActionSurface } from './side-panel';
+import { toTabSnapshot } from './snapshots';
+import { recordUndoBatch, restoreClosedTabs } from './undo';
+
+async function handleMessage(message: ExtensionMessage): Promise<ExtensionResponse> {
+  switch (message.type) {
+    case 'GET_POPUP_STATE': {
+      const data = await buildPopupState(message.windowId);
+      return { ok: true, data };
+    }
+    case 'HIGHLIGHT_GROUP_TABS': {
+      const sortedTargets = [...message.targets]
+        .filter((target) => target.tabIds.length > 0)
+        .sort((a, b) => {
+          const aIsFocus = a.windowId === message.focusWindowId;
+          const bIsFocus = b.windowId === message.focusWindowId;
+          if (aIsFocus === bIsFocus) return a.windowId - b.windowId;
+          return aIsFocus ? 1 : -1;
+        });
+
+      let highlightedCount = 0;
+      let windowCount = 0;
+      for (const target of sortedTargets) {
+        const res = await highlightTabs(target.windowId, target.tabIds);
+        if (res.highlightedCount > 0) {
+          highlightedCount += res.highlightedCount;
+          windowCount += 1;
+        }
+      }
+      return {
+        ok: true,
+        data: { highlightedCount, windowCount } satisfies HighlightTabsResult,
+      };
+    }
+    case 'CLOSE_DUPLICATES': {
+      const data = await closeDuplicates({
+        groupKey: message.groupKey,
+        targetTabId: message.targetTabId,
+        keeperTabId: message.keeperTabId,
+        keeperOverrides: message.keeperOverrides,
+      });
+      await refreshBadge(true);
+      return { ok: true, data };
+    }
+    case 'CLOSE_TAB': {
+      let undoBatchId: string | undefined;
+      try {
+        const rawTab = await chrome.tabs.get(message.tabId);
+        const snapshot = toTabSnapshot(rawTab);
+        if (snapshot) {
+          undoBatchId = await recordUndoBatch([snapshot]);
+        }
+      } catch {
+        // Tab may already be closing or inaccessible
+      }
+      await chrome.tabs.remove(message.tabId);
+      await refreshBadge(true);
+      return { ok: true, data: { closedCount: 1, undoBatchId } satisfies CloseTabResult };
+    }
+    case 'RESTORE_CLOSED_TABS': {
+      const data = await restoreClosedTabs(message.batchId);
+      return { ok: true, data };
+    }
+    case 'SWITCH_TO_TAB': {
+      await switchToTab(message.tabId, message.windowId);
+      return { ok: true, data: null };
+    }
+    case 'GROUP_BY_DOMAIN': {
+      const data = await groupTabsByDomain(message.windowId);
+      await refreshBadge(true);
+      return { ok: true, data };
+    }
+    case 'UNGROUP_ALL': {
+      const data = await ungroupAllTabs(message.windowId);
+      await refreshBadge(true);
+      return { ok: true, data };
+    }
+    case 'UPDATE_SETTINGS': {
+      const current = await loadSettings();
+      const updated = mergeSettings(message.patch, current);
+      const saved = await saveSettings(updated);
+      await syncActionSurface(saved);
+      await registerContextMenus(saved);
+      await refreshBadge(true);
+      return { ok: true, data: saved };
+    }
+    case 'RESET_SETTINGS': {
+      const saved = await saveSettings(DEFAULT_SETTINGS);
+      await syncActionSurface(saved);
+      await registerContextMenus(saved);
+      await refreshBadge(true);
+      return { ok: true, data: saved };
+    }
+  }
+}
+
+// Top-level synchronous listener registration is required for MV3 service workers.
+chrome.runtime.onInstalled.addListener(async (details) => {
+  try {
+    if (details.reason === 'install') {
+      const existing = await chrome.storage.sync.get(STORAGE_KEY);
+      if (existing[STORAGE_KEY] === undefined) {
+        await saveSettings(DEFAULT_SETTINGS);
+      }
+    }
+    const settings = await loadSettings();
+    await syncActionSurface(settings);
+    await registerContextMenus(settings);
+    await refreshBadge(true);
+  } catch (err) {
+    console.warn('[TabEcho] onInstalled error:', err);
+  }
+});
+
+chrome.runtime.onStartup.addListener(() => {
+  void loadSettings()
+    .then((settings) => syncActionSurface(settings))
+    .catch((err) => console.warn('[TabEcho] onStartup error:', err));
+  void refreshBadge(true);
+});
+
+if (chrome.alarms) {
+  chrome.alarms.onAlarm.addListener((alarm) => {
+    if (alarm.name === BADGE_RESET_ALARM) {
+      void chrome.storage.session.remove(SESSION_FLASH_KEY).finally(() => {
+        void refreshBadge(true);
+      });
+    }
+  });
+}
+
+chrome.tabs.onCreated.addListener((tab) => {
+  if (tab.url || tab.pendingUrl) {
+    void maybeAutoDedup(tab).finally(() => {
+      scheduleBadgeRefresh();
+    });
+    return;
+  }
+  scheduleBadgeRefresh();
+});
+
+chrome.tabs.onUpdated.addListener((_tabId, changeInfo, tab) => {
+  if (changeInfo.url) {
+    void maybeAutoDedup(tab).finally(() => {
+      scheduleBadgeRefresh();
+    });
+    return;
+  }
+  if (
+    changeInfo.status === 'loading' ||
+    changeInfo.status === 'complete' ||
+    changeInfo.pinned !== undefined ||
+    changeInfo.audible !== undefined ||
+    changeInfo.groupId !== undefined
+  ) {
+    scheduleBadgeRefresh();
+  }
+});
+
+chrome.tabs.onRemoved.addListener(() => scheduleBadgeRefresh());
+chrome.tabs.onActivated.addListener(() => scheduleBadgeRefresh());
+chrome.tabs.onMoved.addListener(() => scheduleBadgeRefresh());
+chrome.tabs.onAttached.addListener(() => scheduleBadgeRefresh());
+chrome.tabs.onDetached.addListener(() => scheduleBadgeRefresh());
+
+if (chrome.tabGroups) {
+  chrome.tabGroups.onUpdated.addListener(() => scheduleBadgeRefresh());
+  chrome.tabGroups.onRemoved.addListener(() => scheduleBadgeRefresh());
+}
+
+chrome.windows.onFocusChanged.addListener((windowId) => {
+  if (windowId !== chrome.windows.WINDOW_ID_NONE) {
+    scheduleBadgeRefresh();
+  }
+});
+
+chrome.storage.onChanged.addListener((changes, areaName) => {
+  if (areaName === 'sync' && changes[STORAGE_KEY]) {
+    const nextSettings = mergeSettings(
+      changes[STORAGE_KEY].newValue as Partial<TabEchoSettings> | undefined
+    );
+    void syncActionSurface(nextSettings);
+    void registerContextMenus(nextSettings);
+    void refreshBadge(true);
+  }
+});
+
+chrome.contextMenus.onClicked.addListener((info, tab) => {
+  if (info.menuItemId === MENU_OPEN_SIDE_PANEL) {
+    // Call sidePanel.open synchronously inside the user gesture before any await gap.
+    if (tab?.windowId !== undefined && chrome.sidePanel?.open) {
+      void chrome.sidePanel.open({ windowId: tab.windowId }).catch((err) => {
+        console.warn('[TabEcho] sidePanel.open error:', err);
+      });
+    }
+    return;
+  }
+
+  void (async () => {
+    try {
+      switch (info.menuItemId) {
+        case MENU_CLOSE_CURRENT: {
+          let targetId = tab?.id;
+          if (targetId === undefined) {
+            const [active] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+            targetId = active?.id;
+          }
+          if (targetId !== undefined) {
+            const result = await closeDuplicates({ targetTabId: targetId });
+            await handleCloseFeedback(result);
+          }
+          break;
+        }
+        case MENU_CLOSE_ALL: {
+          const result = await closeDuplicates();
+          await handleCloseFeedback(result);
+          break;
+        }
+        case MENU_HIGHLIGHT_CURRENT: {
+          await highlightDuplicatesForTab(tab?.id);
+          break;
+        }
+        case MENU_GROUP_DOMAIN: {
+          const result = await groupTabsByDomain(tab?.windowId);
+          await flashBadgeFeedback(
+            result.groupCount > 0 ? `G${result.groupCount}` : '0',
+            result.groupCount > 0
+              ? `TabEcho — utworzono ${countLabelPl(result.groupCount, [
+                  'grupę',
+                  'grupy',
+                  'grup',
+                ])} domen (${countLabelPl(result.tabCount, ['karta', 'karty', 'kart'])})`
+              : 'TabEcho — brak domen spełniających próg grupowania',
+            result.groupCount > 0 ? BADGE_COLOR_SUCCESS : BADGE_COLOR_MUTED
+          );
+          break;
+        }
+      }
+    } catch (err) {
+      console.warn('[TabEcho] contextMenu error:', err);
+    }
+  })();
+});
+
+chrome.commands.onCommand.addListener((command) => {
+  void (async () => {
+    try {
+      if (command === 'close-duplicates') {
+        const result = await closeDuplicates();
+        await handleCloseFeedback(result);
+      } else if (command === 'highlight-current-duplicates') {
+        await highlightDuplicatesForTab();
+      }
+    } catch (err) {
+      console.warn('[TabEcho] command error:', err);
+    }
+  })();
+});
+
+chrome.runtime.onMessage.addListener((message: ExtensionMessage, _sender, sendResponse) => {
+  void (async () => {
+    try {
+      const response = await handleMessage(message);
+      sendResponse(response);
+    } catch (err) {
+      const errorMessage = err instanceof Error ? err.message : String(err);
+      console.error('[TabEcho] message handler error:', err);
+      sendResponse({ ok: false, error: errorMessage } satisfies ExtensionResponse);
+    }
+  })();
+  return true;
+});

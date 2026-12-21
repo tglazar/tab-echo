@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
+  <title id="title">TabEcho logo</title>
+  <g id="symbol">
+    <path fill="#007AFF" d="M 48 34 H 99 A 12 12 0 0 1 107.5 37.5 L 126.3 56.3 A 8 8 0 0 1 120.7 70 H 48 A 16 16 0 0 1 32 54 V 50 A 16 16 0 0 1 48 34 Z"/>
+    <path fill="#161618" d="M 48 88 H 208 A 16 16 0 0 1 224 104 V 116 A 16 16 0 0 1 208 132 H 164 A 12 12 0 0 0 152 144 V 206 A 16 16 0 0 1 136 222 H 120 A 16 16 0 0 1 104 206 V 144 A 12 12 0 0 0 92 132 H 48 A 16 16 0 0 1 32 116 V 104 A 16 16 0 0 1 48 88 Z"/>
+  </g>
+</svg>

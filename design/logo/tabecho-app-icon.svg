@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
+  <title id="title">TabEcho app icon</title>
+  <rect x="0" y="0" width="256" height="256" rx="56" fill="#007AFF"/>
+  <g transform="translate(41 40.6) scale(0.68)" fill="#FFFFFF">
+    <path d="M 48 36 H 94.4 A 11 11 0 0 1 102.2 39.2 L 119.3 56.3 A 8 8 0 0 1 113.7 70 H 48 A 15 15 0 0 1 33 55 V 51 A 15 15 0 0 1 48 36 Z"/>
+    <path d="M 48 89 H 208 A 15 15 0 0 1 223 104 V 116 A 15 15 0 0 1 208 131 H 163 A 12 12 0 0 0 151 143 V 206 A 15 15 0 0 1 136 221 H 120 A 15 15 0 0 1 105 206 V 143 A 12 12 0 0 0 93 131 H 48 A 15 15 0 0 1 33 116 V 104 A 15 15 0 0 1 48 89 Z"/>
+  </g>
+</svg>

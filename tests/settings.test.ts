@@ -1,0 +1,55 @@
+import { describe, expect, it } from 'vitest';
+import {
+  DEFAULT_SETTINGS,
+  clampMinTabs,
+  mergeSettings,
+  parseWhitelistInput,
+} from '../src/shared/settings';
+
+describe('settings helpers', () => {
+  it('clamps minTabsPerDomain between 2 and 20', () => {
+    expect(clampMinTabs(0)).toBe(2);
+    expect(clampMinTabs(1)).toBe(2);
+    expect(clampMinTabs(5)).toBe(5);
+    expect(clampMinTabs(99)).toBe(20);
+    expect(clampMinTabs(Number.NaN)).toBe(2);
+  });
+
+  it('merges partial and malformed settings safely', () => {
+    const merged = mergeSettings({
+      theme: 'dark',
+      openSurface: 'sidepanel',
+      matchMode: 'invalid' as never,
+      scope: 'all-windows',
+      whitelistDomains: ['HTTPS://WWW.Example.com/path', 'localhost', 'example.com'],
+      autoDedup: { enabled: true },
+      domainGrouping: { enabled: true, minTabsPerDomain: 42 },
+    });
+
+    expect(merged.theme).toBe('dark');
+    expect(merged.openSurface).toBe('sidepanel');
+    expect(merged.matchMode).toBe(DEFAULT_SETTINGS.matchMode);
+    expect(merged.scope).toBe('all-windows');
+    expect(merged.protectPinned).toBe(true);
+    expect(merged.whitelistDomains).toEqual(['example.com', 'localhost']);
+    expect(merged.autoDedup).toEqual({ enabled: true, focusExisting: true });
+    expect(merged.domainGrouping).toEqual({
+      enabled: true,
+      minTabsPerDomain: 20,
+      collapseGroups: false,
+    });
+
+    const invalidTheme = mergeSettings({
+      theme: 'sepia' as never,
+      openSurface: 'floating' as never,
+    });
+    expect(invalidTheme.theme).toBe('system');
+    expect(invalidTheme.openSurface).toBe('popup');
+  });
+
+  it('parses whitelist input separated by newlines, commas, or spaces', () => {
+    expect(
+      parseWhitelistInput('https://www.google.com/search?q=1, localhost:3000\n  app.internal.io; google.com')
+    ).toEqual(['google.com', 'localhost', 'app.internal.io']);
+  });
+});

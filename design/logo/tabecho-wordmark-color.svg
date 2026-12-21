@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 580 140" width="580" height="140" role="img" aria-labelledby="title">
+  <title id="title">TabEcho wordmark</title>
+  <g id="wordmark" fill="#161618">
+    <path d="M 24 22 H 96 V 37 H 68 V 114 H 52 V 37 H 24 Z"/>
+    <path fill-rule="evenodd" d="M 153 50 V 114 H 137 V 111.1 A 33 34 0 1 1 137 52.9 V 50 Z M 120 64 A 17 18 0 1 0 120 100 A 17 18 0 1 0 120 64 Z"/>
+    <path fill-rule="evenodd" d="M 174 22 H 190 V 52.9 A 33 34 0 1 1 190 111.1 V 114 H 174 Z M 207 64 A 17 18 0 1 0 207 100 A 17 18 0 1 0 207 64 Z"/>
+    <path d="M 264 22 H 326 V 37 H 280 V 60 H 316 V 75 H 280 V 99 H 326 V 114 H 264 Z"/>
+    <path d="M 399.3 59.2 A 34 34 0 1 0 399.3 104.8 L 387.4 94.0 A 18 18 0 1 1 387.4 70.0 Z"/>
+    <path d="M 418 22 H 434 V 59 C 438 52 446 48 455 48 C 470 48 480 59 480 76 V 114 H 464 V 77 C 464 68 458 63 449 63 C 440 63 434 69 434 79 V 114 H 418 Z"/>
+    <path fill-rule="evenodd" d="M 530 48 A 33 34 0 1 0 530 116 A 33 34 0 1 0 530 48 Z M 530 64 A 17 18 0 1 1 530 100 A 17 18 0 1 1 530 64 Z"/>
+  </g>
+</svg>

@@ -1,0 +1,313 @@
+import {
+  applyKeeperOverride,
+  countTotalExtras,
+  findDuplicateGroups,
+  findDuplicatesForTab,
+  findExistingDuplicateForNewTab,
+} from '../shared/dedup';
+import { planDomainGroups } from '../shared/domain-grouping';
+import { countLabelPl } from '../shared/pluralize';
+import { loadSettings } from '../shared/settings';
+import type {
+  CloseDuplicatesResult,
+  GroupByDomainResult,
+  HighlightTabsResult,
+  PopupStatePayload,
+  UngroupAllResult,
+} from '../shared/types';
+import {
+  BADGE_COLOR_MUTED,
+  BADGE_COLOR_NORMAL,
+  BADGE_COLOR_SUCCESS,
+  flashBadgeFeedback,
+} from './badge';
+import { getFocusedWindowId, queryTabSnapshots, toTabSnapshot } from './snapshots';
+import { recordUndoBatch } from './undo';
+
+// Synchronous in-memory lock guards against same-tick onCreated + onUpdated races before the first await.
+const dedupInFlight = new Set<number>();
+
+export async function buildPopupState(requestedWindowId?: number): Promise<PopupStatePayload> {
+  const settings = await loadSettings();
+  const currentWindowId =
+    requestedWindowId ?? (await getFocusedWindowId()) ?? chrome.windows.WINDOW_ID_NONE;
+  const allTabs = await queryTabSnapshots({});
+  const scopedWindowId =
+    currentWindowId !== chrome.windows.WINDOW_ID_NONE ? currentWindowId : undefined;
+  const groups = findDuplicateGroups(allTabs, settings, scopedWindowId);
+  const activeTab = allTabs.find(
+    (tab) => tab.active && (scopedWindowId === undefined || tab.windowId === scopedWindowId)
+  );
+
+  const visibleTabs =
+    settings.scope === 'all-windows'
+      ? allTabs
+      : allTabs.filter((tab) => scopedWindowId === undefined || tab.windowId === scopedWindowId);
+
+  const totalDuplicateCount = countTotalExtras(groups);
+  const allWindowsDuplicateCount =
+    settings.scope === 'all-windows'
+      ? totalDuplicateCount
+      : countTotalExtras(
+          findDuplicateGroups(allTabs, { ...settings, scope: 'all-windows' }, undefined)
+        );
+
+  return {
+    settings,
+    currentWindowId,
+    activeTabId: activeTab?.id ?? null,
+    groups,
+    totalDuplicateCount,
+    allWindowsDuplicateCount,
+    allTabs: visibleTabs.sort((a, b) => {
+      if (a.windowId !== b.windowId) return a.windowId - b.windowId;
+      return a.index - b.index;
+    }),
+  };
+}
+
+export async function highlightTabs(
+  windowId: number,
+  tabIds: number[]
+): Promise<HighlightTabsResult> {
+  if (tabIds.length === 0) return { highlightedCount: 0 };
+
+  const idSet = new Set(tabIds);
+  const windowTabs = await queryTabSnapshots({ windowId });
+  const targetTabs = windowTabs.filter((tab) => idSet.has(tab.id));
+
+  if (targetTabs.length === 0) return { highlightedCount: 0 };
+
+  // Keep an already-active tab first so Chrome preserves active tab focus when highlighting
+  targetTabs.sort((a, b) => {
+    if (a.active !== b.active) return a.active ? -1 : 1;
+    return a.index - b.index;
+  });
+
+  const indices = targetTabs.map((tab) => tab.index);
+  await chrome.windows.update(windowId, { focused: true });
+  await chrome.tabs.highlight({ windowId, tabs: indices });
+
+  return { highlightedCount: indices.length };
+}
+
+export async function highlightDuplicatesForTab(tabId?: number): Promise<HighlightTabsResult> {
+  const settings = await loadSettings();
+  const allTabs = await queryTabSnapshots({});
+  const focusedWindowId = await getFocusedWindowId();
+
+  let targetId = tabId;
+  if (targetId === undefined) {
+    const active = allTabs.find(
+      (t) => t.active && (focusedWindowId === undefined || t.windowId === focusedWindowId)
+    );
+    targetId = active?.id;
+  }
+  if (targetId === undefined) return { highlightedCount: 0 };
+
+  const group = findDuplicatesForTab(allTabs, targetId, settings);
+  if (!group) {
+    await flashBadgeFeedback('0', 'TabEcho — bieżąca karta nie ma duplikatów', BADGE_COLOR_MUTED);
+    return { highlightedCount: 0 };
+  }
+
+  const targetTab = allTabs.find((t) => t.id === targetId);
+  const windowId = targetTab?.windowId ?? group.windowIds[0];
+  const idsInWindow = group.tabs.filter((t) => t.windowId === windowId).map((t) => t.id);
+
+  const result = await highlightTabs(windowId, idsInWindow);
+  await flashBadgeFeedback(
+    `=${result.highlightedCount}`,
+    `TabEcho — podświetlono ${countLabelPl(result.highlightedCount, ['kartę', 'karty', 'kart'])}`,
+    BADGE_COLOR_NORMAL
+  );
+  return result;
+}
+
+export async function closeDuplicates(options?: {
+  groupKey?: string;
+  targetTabId?: number;
+  keeperTabId?: number;
+  keeperOverrides?: Record<string, number>;
+}): Promise<CloseDuplicatesResult> {
+  const settings = await loadSettings();
+  const currentWindowId = await getFocusedWindowId();
+  const allTabs = await queryTabSnapshots({});
+
+  let idsToClose: number[] = [];
+  let protectedCount = 0;
+
+  if (options?.targetTabId !== undefined) {
+    const group = findDuplicatesForTab(allTabs, options.targetTabId, settings);
+    if (group) {
+      idsToClose = group.closableIds;
+      protectedCount = group.protectedIds.length;
+    }
+  } else {
+    const groups = findDuplicateGroups(allTabs, settings, currentWindowId);
+    const selected = options?.groupKey
+      ? groups.filter((group) => group.key === options.groupKey)
+      : groups;
+    const adjusted = selected.map((group) => {
+      if (options?.groupKey && options?.keeperTabId !== undefined) {
+        return applyKeeperOverride(group, options.keeperTabId, settings);
+      }
+      const overrideId = options?.keeperOverrides?.[group.key];
+      if (overrideId !== undefined) {
+        return applyKeeperOverride(group, overrideId, settings);
+      }
+      return group;
+    });
+    idsToClose = Array.from(new Set(adjusted.flatMap((group) => group.closableIds)));
+    protectedCount = adjusted.reduce((sum, group) => sum + group.protectedIds.length, 0);
+  }
+
+  let undoBatchId: string | undefined;
+  if (idsToClose.length > 0) {
+    const idSet = new Set(idsToClose);
+    const tabsToClose = allTabs.filter((tab) => idSet.has(tab.id));
+    undoBatchId = await recordUndoBatch(tabsToClose);
+    await chrome.tabs.remove(idsToClose);
+  }
+
+  return {
+    closedCount: idsToClose.length,
+    protectedCount,
+    undoBatchId,
+  };
+}
+
+export async function switchToTab(tabId: number, windowId: number): Promise<void> {
+  await chrome.windows.update(windowId, { focused: true });
+  await chrome.tabs.update(tabId, { active: true });
+}
+
+export async function groupTabsByDomain(windowId?: number): Promise<GroupByDomainResult> {
+  const settings = await loadSettings();
+  const targetWindowId = windowId ?? (await getFocusedWindowId());
+  if (targetWindowId === undefined) return { groupCount: 0, tabCount: 0 };
+
+  const tabs = await queryTabSnapshots({ windowId: targetWindowId });
+  const planned = planDomainGroups(tabs, settings.domainGrouping);
+
+  const existingByTitle = new Map<string, number>();
+  if (chrome.tabGroups?.query) {
+    try {
+      const existingGroups = await chrome.tabGroups.query({ windowId: targetWindowId });
+      for (const group of existingGroups) {
+        if (group.title && !existingByTitle.has(group.title)) {
+          existingByTitle.set(group.title, group.id);
+        }
+      }
+    } catch {
+      // Proceed by creating fresh groups if tabGroups.query fails
+    }
+  }
+
+  let tabCount = 0;
+  for (const plan of planned) {
+    const tabIds = plan.tabIds as [number, ...number[]];
+    const existingGroupId = existingByTitle.get(plan.title);
+
+    let groupId: number;
+    if (existingGroupId !== undefined) {
+      groupId = await chrome.tabs.group({
+        groupId: existingGroupId,
+        tabIds,
+      });
+    } else {
+      groupId = await chrome.tabs.group({
+        tabIds,
+        createProperties: { windowId: targetWindowId },
+      });
+      existingByTitle.set(plan.title, groupId);
+    }
+
+    await chrome.tabGroups.update(groupId, {
+      title: plan.title,
+      color: plan.color,
+      collapsed: settings.domainGrouping.collapseGroups,
+    });
+    tabCount += plan.tabIds.length;
+  }
+
+  return {
+    groupCount: planned.length,
+    tabCount,
+  };
+}
+
+export async function ungroupAllTabs(windowId?: number): Promise<UngroupAllResult> {
+  const targetWindowId = windowId ?? (await getFocusedWindowId());
+  if (targetWindowId === undefined) return { ungroupedCount: 0 };
+
+  const noneId = chrome.tabGroups?.TAB_GROUP_ID_NONE ?? -1;
+  const tabs = await queryTabSnapshots({ windowId: targetWindowId });
+  const groupedIds = tabs.filter((tab) => tab.groupId !== noneId).map((tab) => tab.id);
+
+  if (groupedIds.length > 0) {
+    await chrome.tabs.ungroup(groupedIds as [number, ...number[]]);
+  }
+
+  return { ungroupedCount: groupedIds.length };
+}
+
+export async function maybeAutoDedup(rawTab: chrome.tabs.Tab): Promise<void> {
+  const url = rawTab.url || rawTab.pendingUrl;
+  const tabId = rawTab.id;
+  if (!url || tabId === undefined) return;
+
+  if (dedupInFlight.has(tabId)) return;
+  dedupInFlight.add(tabId);
+
+  try {
+    const settings = await loadSettings();
+    if (!settings.autoDedup.enabled) return;
+
+    const newTab = toTabSnapshot(rawTab);
+    if (!newTab) return;
+
+    const allTabs = await queryTabSnapshots({});
+    const existing = findExistingDuplicateForNewTab(allTabs, newTab, settings);
+    if (!existing) return;
+
+    await chrome.tabs.remove(tabId);
+    if (settings.autoDedup.focusExisting) {
+      await switchToTab(existing.id, existing.windowId);
+    }
+
+    await flashBadgeFeedback(
+      '↪1',
+      'TabEcho — zamknięto duplikat i przełączono na istniejącą kartę',
+      BADGE_COLOR_SUCCESS
+    );
+  } catch (err) {
+    console.warn('[TabEcho] maybeAutoDedup error:', err);
+  } finally {
+    dedupInFlight.delete(tabId);
+  }
+}
+
+export async function handleCloseFeedback(result: CloseDuplicatesResult): Promise<void> {
+  if (result.closedCount > 0) {
+    await flashBadgeFeedback(
+      `✓${result.closedCount}`,
+      `TabEcho — zamknięto ${countLabelPl(result.closedCount, [
+        'duplikat',
+        'duplikaty',
+        'duplikatów',
+      ])}`,
+      BADGE_COLOR_SUCCESS
+    );
+  } else {
+    const msg =
+      result.protectedCount > 0
+        ? `TabEcho — brak kart do zamknięcia (${countLabelPl(result.protectedCount, [
+            'chroniona',
+            'chronione',
+            'chronionych',
+          ])})`
+        : 'TabEcho — brak duplikatów do zamknięcia';
+    await flashBadgeFeedback('0', msg, BADGE_COLOR_MUTED);
+  }
+}
