@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vite-plus/test';
 import { GROUP_COLORS, pickGroupColor, planDomainGroups } from '../src/shared/domain-grouping';
 import type { DomainGroupingSettings, TabSnapshot } from '../src/shared/types';
 

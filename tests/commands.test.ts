@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vite-plus/test';
 import {
   buildCommands,
   extractCommandQuery,
@@ -194,7 +194,15 @@ describe('filterCommands', () => {
 describe('command navigation helpers', () => {
   it('picks first enabled command as default and advances immediately on ArrowDown', () => {
     const items = [
-      { id: 'a', label: 'A', description: '', keywords: [], icon: 'copy' as const, disabled: true, run: vi.fn() },
+      {
+        id: 'a',
+        label: 'A',
+        description: '',
+        keywords: [],
+        icon: 'copy' as const,
+        disabled: true,
+        run: vi.fn(),
+      },
       { id: 'b', label: 'B', description: '', keywords: [], icon: 'list' as const, run: vi.fn() },
       { id: 'c', label: 'C', description: '', keywords: [], icon: 'globe' as const, run: vi.fn() },
     ];
@@ -211,7 +219,15 @@ describe('command navigation helpers', () => {
     expect(getNextCommandIndex([], -1, 'down')).toBe(-1);
     expect(
       getDefaultCommandIndex([
-        { id: 'only', label: 'Only', description: '', keywords: [], icon: 'copy', disabled: true, run: vi.fn() },
+        {
+          id: 'only',
+          label: 'Only',
+          description: '',
+          keywords: [],
+          icon: 'copy',
+          disabled: true,
+          run: vi.fn(),
+        },
       ])
     ).toBe(0);
   });

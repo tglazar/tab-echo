@@ -319,12 +319,11 @@ export function buildProtectionCard(ctx: CardContext): HTMLElement {
   const keepSelect = el(
     'select',
     { id: 'keep-select', className: 'field__select', attrs: { name: 'keepStrategy' } },
-    (Object.entries(KEEP_STRATEGY_LABELS) as Array<[KeepStrategy, string]>).map(
-      ([value, label]) =>
-        el('option', {
-          text: label,
-          attrs: { value, selected: ctx.settings.keepStrategy === value },
-        })
+    (Object.entries(KEEP_STRATEGY_LABELS) as Array<[KeepStrategy, string]>).map(([value, label]) =>
+      el('option', {
+        text: label,
+        attrs: { value, selected: ctx.settings.keepStrategy === value },
+      })
     )
   );
   keepSelect.addEventListener('change', () => {
@@ -467,7 +466,8 @@ export function buildAutomationCard(ctx: CardContext): HTMLElement {
   const focusExistingToggle = createToggleRow({
     id: 'auto-focus-existing',
     label: 'Przełącz na istniejącą kartę',
-    description: 'Po zamknięciu nowego duplikatu automatycznie przenieś fokus na otwartą już kartę.',
+    description:
+      'Po zamknięciu nowego duplikatu automatycznie przenieś fokus na otwartą już kartę.',
     checked: ctx.settings.autoDedup.focusExisting,
     onChange: (checked) => {
       void ctx.persistPatch({ autoDedup: { focusExisting: checked } }).catch((err) => {

@@ -11,7 +11,7 @@
     "skipLibCheck": true,
     "noEmit": true,
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
-    "types": ["chrome", "vitest/globals"]
+    "types": ["chrome"]
   },
   "include": ["src", "tests"]
 }

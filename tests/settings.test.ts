@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vite-plus/test';
 import {
   DEFAULT_SETTINGS,
   clampMinTabs,
@@ -49,7 +49,9 @@ describe('settings helpers', () => {
 
   it('parses whitelist input separated by newlines, commas, or spaces', () => {
     expect(
-      parseWhitelistInput('https://www.google.com/search?q=1, localhost:3000\n  app.internal.io; google.com')
+      parseWhitelistInput(
+        'https://www.google.com/search?q=1, localhost:3000\n  app.internal.io; google.com'
+      )
     ).toEqual(['google.com', 'localhost', 'app.internal.io']);
   });
 });

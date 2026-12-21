@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vite-plus/test';
 import {
   extractHostname,
   formatDisplayUrl,
@@ -27,41 +27,35 @@ describe('normalizeTabUrl', () => {
   });
 
   it('strips only hash in ignore-hash mode', () => {
-    expect(
-      normalizeTabUrl('https://example.com/docs?page=2#install', 'ignore-hash')
-    ).toBe('https://example.com/docs?page=2');
+    expect(normalizeTabUrl('https://example.com/docs?page=2#install', 'ignore-hash')).toBe(
+      'https://example.com/docs?page=2'
+    );
   });
 
   it('strips hash and tracking params and sorts remaining params in strip-tracking mode', () => {
     const a = 'https://example.com/item?z=1&utm_source=x&fbclid=abc&a=2#top';
     const b = 'https://example.com/item?a=2&gclid=999&z=1';
-    expect(normalizeTabUrl(a, 'strip-tracking')).toBe(
-      normalizeTabUrl(b, 'strip-tracking')
-    );
-    expect(normalizeTabUrl(a, 'strip-tracking')).toBe(
-      'https://example.com/item?a=2&z=1'
-    );
+    expect(normalizeTabUrl(a, 'strip-tracking')).toBe(normalizeTabUrl(b, 'strip-tracking'));
+    expect(normalizeTabUrl(a, 'strip-tracking')).toBe('https://example.com/item?a=2&z=1');
   });
 
   it('strips query, hash and trailing slash in ignore-query mode', () => {
-    expect(
-      normalizeTabUrl('https://example.com/articles/1/?ref=home#c', 'ignore-query')
-    ).toBe('https://example.com/articles/1');
+    expect(normalizeTabUrl('https://example.com/articles/1/?ref=home#c', 'ignore-query')).toBe(
+      'https://example.com/articles/1'
+    );
     expect(normalizeTabUrl('https://example.com/?a=1', 'ignore-query')).toBe(
       'https://example.com/'
     );
   });
 
   it('does not corrupt opaque or browser schemes in ignore-query mode', () => {
-    expect(
-      normalizeTabUrl('view-source:https://example.com/page?a=1#h', 'ignore-query')
-    ).toBe('view-source:https://example.com/page');
-    expect(normalizeTabUrl('data:text/html,hi#frag', 'ignore-query')).toBe(
-      'data:text/html,hi'
+    expect(normalizeTabUrl('view-source:https://example.com/page?a=1#h', 'ignore-query')).toBe(
+      'view-source:https://example.com/page'
     );
-    expect(
-      normalizeTabUrl('chrome://settings/passwords?q=foo#bar', 'ignore-query')
-    ).toBe('chrome://settings/passwords');
+    expect(normalizeTabUrl('data:text/html,hi#frag', 'ignore-query')).toBe('data:text/html,hi');
+    expect(normalizeTabUrl('chrome://settings/passwords?q=foo#bar', 'ignore-query')).toBe(
+      'chrome://settings/passwords'
+    );
   });
 
   it('returns null for malformed URLs in non-exact modes', () => {

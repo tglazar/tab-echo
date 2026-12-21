@@ -145,7 +145,13 @@ async function runAction<T>(fn: () => Promise<T>, onSuccess: (res: T) => void): 
   if (ui.busy) return;
   ui.busy = true;
   if (ui.data) {
-    renderHeaderActions(shell, ui, ui.data, getEffectiveGroups(ui.data, ui.keeperOverrides), callbacks);
+    renderHeaderActions(
+      shell,
+      ui,
+      ui.data,
+      getEffectiveGroups(ui.data, ui.keeperOverrides),
+      callbacks
+    );
   }
   try {
     const res = await fn();
@@ -249,10 +255,7 @@ async function handleCloseGroup(group: DuplicateGroup): Promise<void> {
   );
 }
 
-async function handleHighlightGroup(
-  group: DuplicateGroup,
-  currentWindowId: number
-): Promise<void> {
+async function handleHighlightGroup(group: DuplicateGroup, currentWindowId: number): Promise<void> {
   const byWindow = new Map<number, number[]>();
   for (const tab of group.tabs) {
     const list = byWindow.get(tab.windowId);
@@ -331,7 +334,13 @@ async function handleSidePanelAction(): Promise<void> {
       patch: { openSurface: nextSurface },
     });
     ui.data.settings = updated;
-    renderHeaderActions(shell, ui, ui.data, getEffectiveGroups(ui.data, ui.keeperOverrides), callbacks);
+    renderHeaderActions(
+      shell,
+      ui,
+      ui.data,
+      getEffectiveGroups(ui.data, ui.keeperOverrides),
+      callbacks
+    );
     toast.show(`Domyślny widok: ${OPEN_SURFACE_LABELS[nextSurface]}`, 'info', 2000);
   } catch (err) {
     toast.show(

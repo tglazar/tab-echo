@@ -4,11 +4,7 @@ import { createButton } from '../ui/components/button';
 import { createBrandAppIcon, el } from '../ui/components/dom';
 import { createToastController } from '../ui/components/toast';
 import { sendExtensionMessage } from '../ui/messaging';
-import {
-  applyTheme,
-  subscribeExternalThemeChanges,
-  subscribeSystemScheme,
-} from '../ui/theme';
+import { applyTheme, subscribeExternalThemeChanges, subscribeSystemScheme } from '../ui/theme';
 import {
   buildAppearanceCard,
   buildAutomationCard,
@@ -210,10 +206,7 @@ async function init(): Promise<void> {
     applyTheme(settings.theme);
     renderOptions(settings);
   } catch (err) {
-    toast.show(
-      err instanceof Error ? err.message : 'Nie udało się wczytać ustawień.',
-      'error'
-    );
+    toast.show(err instanceof Error ? err.message : 'Nie udało się wczytać ustawień.', 'error');
   }
 }
 

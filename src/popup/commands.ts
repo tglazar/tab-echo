@@ -126,7 +126,16 @@ export function buildCommands(ctx: CommandContext): CommandItem[] {
       description: activeGroup
         ? `Podświetl ${countLabelPl(activeGroup.tabs.length, ['kopię', 'kopie', 'kopii'])} na pasku zakładek`
         : 'Bieżąca karta nie ma duplikatów w wybranym zakresie',
-      keywords: ['highlight', 'find', 'show', 'podswietl', 'zaznacz', 'pokaz', 'biezaca', 'duplikaty'],
+      keywords: [
+        'highlight',
+        'find',
+        'show',
+        'podswietl',
+        'zaznacz',
+        'pokaz',
+        'biezaca',
+        'duplikaty',
+      ],
       icon: 'highlight',
       shortcutHint: 'Alt+Shift+H',
       disabled: !activeGroup,
@@ -305,10 +314,7 @@ export function buildCommands(ctx: CommandContext): CommandItem[] {
   ];
 }
 
-export function filterCommands(
-  commands: CommandItem[],
-  rawQuery: string
-): FilteredCommandItem[] {
+export function filterCommands(commands: CommandItem[], rawQuery: string): FilteredCommandItem[] {
   const query = extractCommandQuery(rawQuery);
   const prepared = prepareFuzzyQuery(query);
 

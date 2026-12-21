@@ -132,9 +132,8 @@ export function createDuplicateCard(options: DuplicateCardOptions): HTMLElement 
     })
   );
 
-  return el(
-    'article',
-    { className: 'dup-card', attrs: { 'data-group-key': group.key } },
-    [header, list]
-  );
+  return el('article', { className: 'dup-card', attrs: { 'data-group-key': group.key } }, [
+    header,
+    list,
+  ]);
 }

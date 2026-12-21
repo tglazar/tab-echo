@@ -188,7 +188,10 @@ legend.field__label {
   font-family: inherit;
   font-size: 13px;
   padding: 10px 14px;
-  transition: border-color 120ms ease, box-shadow 120ms ease, background-color 120ms ease;
+  transition:
+    border-color 120ms ease,
+    box-shadow 120ms ease,
+    background-color 120ms ease;
 }
 
 .field__select {
@@ -291,7 +294,9 @@ legend.field__label {
   border-radius: 10px;
   background: var(--surface-alt);
   cursor: pointer;
-  transition: border-color 120ms ease, background-color 120ms ease;
+  transition:
+    border-color 120ms ease,
+    background-color 120ms ease;
 }
 
 .radio-card:hover {

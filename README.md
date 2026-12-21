@@ -31,22 +31,25 @@
 ## Features
 
 ### Duplicate Detection & URL Matching
+
 - **Flexible scope** — scan duplicates in the current window, within individual tab groups, or across all open windows.
 - **Smart URL normalization** — choose how aggressively URLs are compared:
 
-| Mode | Behavior |
-| :--- | :--- |
-| **Exact URL** | Matches full URLs including query parameters and `#hash` fragments. |
-| **Ignore `#hash`** | Treats URLs differing only by hash fragment as duplicates. |
+| Mode               | Behavior                                                                                |
+| :----------------- | :-------------------------------------------------------------------------------------- |
+| **Exact URL**      | Matches full URLs including query parameters and `#hash` fragments.                     |
+| **Ignore `#hash`** | Treats URLs differing only by hash fragment as duplicates.                              |
 | **Strip tracking** | Removes common tracking parameters (`utm_*`, `fbclid`, `gclid`, etc.) before comparing. |
-| **Ignore query** | Compares origin + pathname only, ignoring the entire query string. |
+| **Ignore query**   | Compares origin + pathname only, ignoring the entire query string.                      |
 
 ### Safety & Control
+
 - **Keep strategies** — automatically keep the active, oldest, or newest tab (`active-or-oldest`, `active-or-newest`, `oldest`, `newest`), with one-click manual keeper override per group in the UI.
 - **Tab protection** — protect pinned tabs, audible (media-playing) tabs, and custom whitelisted domains from being closed.
 - **Atomic Undo** — restore closed duplicate batches in one click, including best-effort restoration back into their original Chrome tab groups.
 
 ### Productivity & Interface
+
 - **Fuzzy search & command palette (`⌘K` / `>` / `⌘⇧P`)** — diacritic-aware fuzzy matching (including Polish `ą ć ę ł ń ó ś ź ż`) with highlighted matches across tab title, hostname, and URL, plus a built-in command palette triggered with `>` or `⌘⇧P` / `Ctrl+Shift+P`.
 - **Popup & Chrome Side Panel (`chrome.sidePanel`)** — switch to the Side Panel in one click from the popup header or context menu, or set it as the default toolbar action.
 - **Auto-dedup (optional)** — automatically close newly opened duplicate tabs and optionally focus the existing tab.
@@ -60,23 +63,23 @@
 
 ### Global Chrome Shortcuts
 
-| Shortcut | Action |
-| :--- | :--- |
-| `Alt+Shift+D` | Close duplicate tabs |
+| Shortcut      | Action                                  |
+| :------------ | :-------------------------------------- |
+| `Alt+Shift+D` | Close duplicate tabs                    |
 | `Alt+Shift+H` | Highlight duplicates of the current tab |
 
 > Global shortcuts can be customized anytime at `chrome://extensions/shortcuts`.
 
 ### Popup & Side Panel Shortcuts
 
-| Shortcut | Action |
-| :--- | :--- |
-| `⌘K` / `Ctrl+K` | Focus fuzzy tab search |
-| `⌘⇧P` / `Ctrl+Shift+P` | Open command palette (or type `>`) |
-| `↑` / `↓` | Navigate tabs or commands |
-| `Enter` | Switch to selected tab or run selected command |
-| `Del` / `Backspace` | Close focused tab row |
-| `Esc` | Clear search / exit command palette |
+| Shortcut               | Action                                         |
+| :--------------------- | :--------------------------------------------- |
+| `⌘K` / `Ctrl+K`        | Focus fuzzy tab search                         |
+| `⌘⇧P` / `Ctrl+Shift+P` | Open command palette (or type `>`)             |
+| `↑` / `↓`              | Navigate tabs or commands                      |
+| `Enter`                | Switch to selected tab or run selected command |
+| `Del` / `Backspace`    | Close focused tab row                          |
+| `Esc`                  | Clear search / exit command palette            |
 
 ---
 
@@ -100,21 +103,27 @@ pnpm build
 ## Development
 
 ### Tech Stack
+
 - **TypeScript 5.9** (`strict` mode)
-- **Vite 7** & **Vitest 3**
+- **Vite+** (unified bundler, Vitest, Oxlint, and Oxfmt)
 - **Vanilla DOM** + modern native CSS (`light-dark()`, `popover`, `base-select`)
 - **Lucide Icons**
 - **Chrome Extensions API (Manifest V3)**
 
 ### Commands
 
-| Command | Description |
-| :--- | :--- |
-| `pnpm install` | Install dependencies |
-| `pnpm dev` | Build in watch mode to `dist/` |
-| `pnpm typecheck` | Run TypeScript type checking (`tsc --noEmit`) |
-| `pnpm test` | Run unit tests with Vitest |
-| `pnpm build` | Create a production build in `dist/` |
+| Command          | Description                                          |
+| :--------------- | :--------------------------------------------------- |
+| `pnpm install`   | Install dependencies                                 |
+| `pnpm dev`       | Build in watch mode to `dist/`                       |
+| `pnpm check`     | Run format, lint, and type-aware checks (`vp check`) |
+| `pnpm check:fix` | Auto-format and apply lint fixes (`vp check --fix`)  |
+| `pnpm lint`      | Run Oxlint checks (`vp lint`)                        |
+| `pnpm fmt`       | Format files with Oxfmt (`vp fmt`)                   |
+| `pnpm fmt:check` | Verify formatting with Oxfmt (`vp fmt --check`)      |
+| `pnpm typecheck` | Run TypeScript type checking (`tsc --noEmit`)        |
+| `pnpm test`      | Run unit tests with Vitest (`vp test run`)           |
+| `pnpm build`     | Create a production build in `dist/` (`vp build`)    |
 
 ### Project Structure
 
@@ -140,14 +149,14 @@ tests/          # Vitest unit test suite
 
 TabEcho requests only the permissions required for tab management and runs **100% locally** with no external network requests or telemetry:
 
-| Permission | Purpose |
-| :--- | :--- |
-| `tabs` | Read open tabs, highlight duplicates, focus existing tabs, and close/restore duplicates. |
-| `storage` | Persist user preferences and domain whitelist locally. |
-| `contextMenus` | Provide quick right-click actions for deduplication and Side Panel access. |
-| `tabGroups` | Scope deduplication to tab groups, group tabs by domain, and restore closed tabs to their groups. |
-| `alarms` | Schedule background cleanup tasks in the MV3 service worker. |
-| `sidePanel` | Support opening TabEcho in Chrome's native Side Panel. |
+| Permission     | Purpose                                                                                           |
+| :------------- | :------------------------------------------------------------------------------------------------ |
+| `tabs`         | Read open tabs, highlight duplicates, focus existing tabs, and close/restore duplicates.          |
+| `storage`      | Persist user preferences and domain whitelist locally.                                            |
+| `contextMenus` | Provide quick right-click actions for deduplication and Side Panel access.                        |
+| `tabGroups`    | Scope deduplication to tab groups, group tabs by domain, and restore closed tabs to their groups. |
+| `alarms`       | Schedule background cleanup tasks in the MV3 service worker.                                      |
+| `sidePanel`    | Support opening TabEcho in Chrome's native Side Panel.                                            |
 
 ---
 

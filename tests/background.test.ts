@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import {
   buildPopupState,
   closeDuplicates,
@@ -25,7 +25,9 @@ interface MockState {
   nextTabId: number;
 }
 
-function makeChromeTab(overrides: Partial<chrome.tabs.Tab> & { id: number; url: string }): chrome.tabs.Tab {
+function makeChromeTab(
+  overrides: Partial<chrome.tabs.Tab> & { id: number; url: string }
+): chrome.tabs.Tab {
   return {
     windowId: 1,
     index: overrides.id,
@@ -59,9 +61,7 @@ function setupMockChrome(initialSettings: TabEchoSettings = DEFAULT_SETTINGS) {
     runtime: { lastError: undefined },
     storage: {
       sync: {
-        get: vi.fn(async (key?: string) =>
-          key ? { [key]: state.sync[key] } : { ...state.sync }
-        ),
+        get: vi.fn(async (key?: string) => (key ? { [key]: state.sync[key] } : { ...state.sync })),
         set: vi.fn(async (items: Record<string, unknown>) => {
           Object.assign(state.sync, items);
         }),
@@ -195,8 +195,20 @@ describe('background actions and concurrency', () => {
     for (let i = 1; i <= 7; i++) {
       const url = `https://site${i}.example.com/`;
       state.tabs.push(
-        makeChromeTab({ id: i * 10 + 1, windowId: 1, index: i * 2, url, groupId: i === 1 ? 50 : -1 }),
-        makeChromeTab({ id: i * 10 + 2, windowId: 1, index: i * 2 + 1, url, groupId: i === 1 ? 50 : -1 })
+        makeChromeTab({
+          id: i * 10 + 1,
+          windowId: 1,
+          index: i * 2,
+          url,
+          groupId: i === 1 ? 50 : -1,
+        }),
+        makeChromeTab({
+          id: i * 10 + 2,
+          windowId: 1,
+          index: i * 2 + 1,
+          url,
+          groupId: i === 1 ? 50 : -1,
+        })
       );
       keeperOverrides[`w:1|${url}`] = i * 10 + 2;
     }

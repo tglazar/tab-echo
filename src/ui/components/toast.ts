@@ -121,13 +121,12 @@ export function createToastController(parent: HTMLElement): ToastController {
       }
 
       const opts: ToastShowOptions =
-        typeof options === 'number' ? { durationMs: options } : options ?? {};
+        typeof options === 'number' ? { durationMs: options } : (options ?? {});
       const durationMs = opts.durationMs ?? (opts.action ? 6000 : 2600);
 
       isHovered = false;
       isFocused = false;
-      previousFocus =
-        document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
       const toast = el('div', {
         className: `toast toast--${tone}`,

@@ -268,11 +268,7 @@ export function getRenderedRows(shell: PopupShell): HTMLElement[] {
   );
 }
 
-export function updateKeyboardFocusVisual(
-  shell: PopupShell,
-  ui: UiState,
-  scroll = false
-): void {
+export function updateKeyboardFocusVisual(shell: PopupShell, ui: UiState, scroll = false): void {
   const rows = getRenderedRows(shell);
   if (rows.length === 0) {
     ui.focusedRowIndex = -1;
@@ -320,9 +316,7 @@ function renderEmptyState(
       'div',
       {
         className:
-          tone === 'success'
-            ? 'empty-state__icon'
-            : 'empty-state__icon empty-state__icon--neutral',
+          tone === 'success' ? 'empty-state__icon' : 'empty-state__icon empty-state__icon--neutral',
       },
       [createIcon(tone === 'success' ? 'sparkles' : 'search', 18)]
     ),
@@ -388,10 +382,7 @@ export function renderHeaderActions(
   shell.headerRight.replaceChildren(...children);
 }
 
-function buildWindowSectionHeader(
-  heading: string,
-  actions?: HTMLElement | null
-): HTMLElement {
+function buildWindowSectionHeader(heading: string, actions?: HTMLElement | null): HTMLElement {
   return el('div', { className: 'section-header' }, [
     el('h2', { className: 'section-header__title', text: heading }),
     actions ?? null,
@@ -698,7 +689,9 @@ export function renderContent(
     const currentCount = filteredMatches.filter(
       (match) => match.tab.windowId === data.currentWindowId
     ).length;
-    listNodes.push(buildWindowSectionHeader(`Bieżące okno (${currentCount})`, currentWindowActions));
+    listNodes.push(
+      buildWindowSectionHeader(`Bieżące okno (${currentCount})`, currentWindowActions)
+    );
   }
   listNodes.push(
     el(
@@ -720,11 +713,7 @@ export function renderContent(
   replaceContentNodes(shell, ui, listNodes);
 }
 
-export function renderPopup(
-  shell: PopupShell,
-  ui: UiState,
-  callbacks: PopupRenderCallbacks
-): void {
+export function renderPopup(shell: PopupShell, ui: UiState, callbacks: PopupRenderCallbacks): void {
   const data = ui.data;
   if (!data) {
     shell.contentPanel.replaceChildren(
