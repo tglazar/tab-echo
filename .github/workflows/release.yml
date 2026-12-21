@@ -1,21 +1,45 @@
-name: Release Extension
+name: Release
 
 on:
   push:
-    tags:
-      - 'v*'
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
 
 permissions:
   contents: write
+  pull-requests: write
 
 jobs:
-  release:
-    name: Build & Publish GitHub Release
+  release-please:
+    name: Release Please
     runs-on: ubuntu-latest
-
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+      version: ${{ steps.release.outputs.version }}
     steps:
-      - name: Checkout repository
+      - name: Run release-please
+        id: release
+        uses: googleapis/release-please-action@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  package-and-upload:
+    name: Package & Upload Extension ZIP
+    needs: release-please
+    if: ${{ needs.release-please.outputs.release_created == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout release tag
         uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.release-please.outputs.tag_name }}
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
@@ -28,19 +52,6 @@ jobs:
           node-version: 22
           cache: pnpm
 
-      - name: Verify tag matches manifest version
-        id: version
-        run: |
-          TAG="${GITHUB_REF_NAME}"
-          MANIFEST_VERSION="$(node -p "require('./public/manifest.json').version")"
-          EXPECTED_TAG="v${MANIFEST_VERSION}"
-          if [ "$TAG" != "$EXPECTED_TAG" ]; then
-            echo "::error::Tag ${TAG} does not match public/manifest.json version (${MANIFEST_VERSION}). Expected ${EXPECTED_TAG}."
-            exit 1
-          fi
-          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-          echo "zip_name=tab-echo-${TAG}.zip" >> "$GITHUB_OUTPUT"
-
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
@@ -50,14 +61,30 @@ jobs:
       - name: Run unit tests
         run: pnpm test
 
-      - name: Package Chrome Web Store ZIP
-        run: pnpm package
+      - name: Verify manifest version & package ZIP
+        id: package
+        env:
+          EXPECTED_VERSION: ${{ needs.release-please.outputs.version }}
+        run: |
+          MANIFEST_VERSION="$(node -p "require('./public/manifest.json').version")"
+          if [ "$MANIFEST_VERSION" != "$EXPECTED_VERSION" ]; then
+            echo "::error::public/manifest.json version (${MANIFEST_VERSION}) does not match release version (${EXPECTED_VERSION})."
+            exit 1
+          fi
+          ZIP_NAME="tab-echo-v${EXPECTED_VERSION}.zip"
+          pnpm package
+          echo "zip_name=${ZIP_NAME}" >> "$GITHUB_OUTPUT"
+          {
+            echo "### GitHub Release Package Uploaded"
+            echo "- **Tag:** \`${{ needs.release-please.outputs.tag_name }}\`"
+            echo "- **Version:** \`${EXPECTED_VERSION}\`"
+            echo "- **Artifact:** \`${ZIP_NAME}\`"
+            echo "- **Size:** \`$(du -h "${ZIP_NAME}" | cut -f1)\`"
+          } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Create GitHub Release
+      - name: Upload ZIP to GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          gh release create "${{ steps.version.outputs.tag }}" \
-            "${{ steps.version.outputs.zip_name }}" \
-            --title "TabEcho ${{ steps.version.outputs.tag }}" \
-            --generate-notes
+          TAG: ${{ needs.release-please.outputs.tag_name }}
+          ZIP_NAME: ${{ steps.package.outputs.zip_name }}
+        run: gh release upload "$TAG" "$ZIP_NAME" --clobber
