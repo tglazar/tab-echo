@@ -2,9 +2,13 @@ import {
   AppWindow,
   Check,
   ChevronDown,
+  Copy,
   ExternalLink,
   Eye,
   Folder,
+  Globe,
+  Layers,
+  List,
   Monitor,
   Moon,
   PanelRight,
@@ -15,12 +19,14 @@ import {
   ShieldCheck,
   Sparkles,
   Sun,
+  Terminal,
   Trash2,
   Ungroup,
   X,
   createElement,
   type IconNode,
 } from 'lucide';
+import { buildHighlightSegments } from '../../shared/fuzzy';
 
 type ElementChild = Node | string | number | null | undefined | false;
 
@@ -78,7 +84,12 @@ export type IconName =
   | 'moon'
   | 'chevron-down'
   | 'side-panel'
-  | 'popup-window';
+  | 'popup-window'
+  | 'terminal'
+  | 'copy'
+  | 'list'
+  | 'layers'
+  | 'globe';
 
 const ICONS: Record<IconName, IconNode> = {
   search: Search,
@@ -100,6 +111,11 @@ const ICONS: Record<IconName, IconNode> = {
   'chevron-down': ChevronDown,
   'side-panel': PanelRight,
   'popup-window': AppWindow,
+  terminal: Terminal,
+  copy: Copy,
+  list: List,
+  layers: Layers,
+  globe: Globe,
 };
 
 export function createIcon(name: IconName, size = 14): SVGElement {
@@ -109,6 +125,21 @@ export function createIcon(name: IconName, size = 14): SVGElement {
     class: 'icon-svg',
     'aria-hidden': 'true',
   });
+}
+
+export function createHighlightedText(text: string, indices?: number[]): DocumentFragment {
+  const frag = document.createDocumentFragment();
+  for (const segment of buildHighlightSegments(text, indices)) {
+    if (segment.match) {
+      const mark = document.createElement('mark');
+      mark.className = 'fuzzy-mark';
+      mark.textContent = segment.text;
+      frag.append(mark);
+    } else {
+      frag.append(segment.text);
+    }
+  }
+  return frag;
 }
 
 const SVG_NS = 'http://www.w3.org/2000/svg';

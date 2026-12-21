@@ -22,7 +22,7 @@ import {
   flashBadgeFeedback,
 } from './badge';
 import { getFocusedWindowId, queryTabSnapshots, toTabSnapshot } from './snapshots';
-import { recordUndoBatch } from './undo';
+import { getLatestUndoBatchMeta, recordUndoBatch } from './undo';
 
 // Synchronous in-memory lock guards against same-tick onCreated + onUpdated races before the first await.
 const dedupInFlight = new Set<number>();
@@ -51,6 +51,7 @@ export async function buildPopupState(requestedWindowId?: number): Promise<Popup
       : countTotalExtras(
           findDuplicateGroups(allTabs, { ...settings, scope: 'all-windows' }, undefined)
         );
+  const latestUndoBatch = await getLatestUndoBatchMeta();
 
   return {
     settings,
@@ -63,6 +64,7 @@ export async function buildPopupState(requestedWindowId?: number): Promise<Popup
       if (a.windowId !== b.windowId) return a.windowId - b.windowId;
       return a.index - b.index;
     }),
+    latestUndoBatch,
   };
 }
 

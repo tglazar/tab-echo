@@ -1,0 +1,218 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+  buildCommands,
+  extractCommandQuery,
+  filterCommands,
+  getDefaultCommandIndex,
+  getNextCommandIndex,
+  isCommandQuery,
+  type CommandContext,
+} from '../src/popup/commands';
+import { DEFAULT_SETTINGS } from '../src/shared/settings';
+import type { DuplicateGroup, PopupStatePayload, TabSnapshot } from '../src/shared/types';
+
+function makeTab(overrides: Partial<TabSnapshot> & { id: number; url: string }): TabSnapshot {
+  return {
+    windowId: 1,
+    index: overrides.id,
+    title: `Tab ${overrides.id}`,
+    active: false,
+    pinned: false,
+    audible: false,
+    groupId: -1,
+    ...overrides,
+  };
+}
+
+function makeContext(overrides?: Partial<CommandContext>): CommandContext {
+  const tabs = [
+    makeTab({ id: 1, url: 'https://github.com/a', active: true }),
+    makeTab({ id: 2, url: 'https://github.com/a' }),
+    makeTab({ id: 3, url: 'https://github.com/b', groupId: 10 }),
+  ];
+  const group: DuplicateGroup = {
+    key: 'https://github.com/a',
+    displayUrl: 'https://github.com/a',
+    hostname: 'github.com',
+    tabs: [tabs[0]!, tabs[1]!],
+    keeperId: 1,
+    closableIds: [2],
+    protectedIds: [],
+    windowIds: [1],
+  };
+
+  const data: PopupStatePayload = {
+    settings: structuredClone(DEFAULT_SETTINGS),
+    currentWindowId: 1,
+    activeTabId: 1,
+    groups: [group],
+    totalDuplicateCount: 1,
+    allWindowsDuplicateCount: 1,
+    allTabs: tabs,
+    latestUndoBatch: { id: 'batch-1', tabCount: 2 },
+  };
+
+  return {
+    data,
+    effectiveGroups: [group],
+    isSidePanel: false,
+    view: 'duplicates',
+    busy: false,
+    onCloseAll: vi.fn(),
+    onHighlightActiveDuplicates: vi.fn(),
+    onRestoreUndo: vi.fn(),
+    onGroupByDomain: vi.fn(),
+    onUngroupAll: vi.fn(),
+    onToggleAutoDedup: vi.fn(),
+    onSetScope: vi.fn(),
+    onSwitchView: vi.fn(),
+    onSidePanelAction: vi.fn(),
+    onSetTheme: vi.fn(),
+    onOpenOptions: vi.fn(),
+    ...overrides,
+  };
+}
+
+describe('command query parsing', () => {
+  it('accepts only > prefix and leaves URL path searches alone', () => {
+    expect(isCommandQuery('>')).toBe(true);
+    expect(isCommandQuery('  >zamknij')).toBe(true);
+    expect(isCommandQuery('/pulls')).toBe(false);
+    expect(isCommandQuery('/settings')).toBe(false);
+    expect(isCommandQuery('  /api')).toBe(false);
+    expect(isCommandQuery('github')).toBe(false);
+    expect(isCommandQuery('')).toBe(false);
+  });
+
+  it('extracts trimmed command query text', () => {
+    expect(extractCommandQuery('>  zamknij duplikaty  ')).toBe('zamknij duplikaty');
+    expect(extractCommandQuery('>')).toBe('');
+  });
+});
+
+describe('buildCommands', () => {
+  it('enables actions when duplicates, active group, grouped tabs, and undo batch exist', () => {
+    const ctx = makeContext();
+    const commands = buildCommands(ctx);
+    const byId = new Map(commands.map((c) => [c.id, c]));
+
+    expect(byId.get('close-duplicates')?.disabled).toBe(false);
+    expect(byId.get('close-duplicates')?.badge).toBe('1');
+    expect(byId.get('highlight-current-duplicates')?.disabled).toBe(false);
+    expect(byId.get('undo-last-close')?.disabled).toBe(false);
+    expect(byId.get('undo-last-close')?.badge).toBe('2 karty');
+    expect(byId.get('ungroup-all')?.disabled).toBe(false);
+    expect(byId.get('side-panel-action')?.label).toBe('Otwórz w panelu bocznym');
+    expect(byId.get('view-duplicates')?.icon).toBe('copy');
+    expect(byId.get('view-all')?.icon).toBe('list');
+    expect(byId.get('scope-window')?.icon).toBe('popup-window');
+    expect(byId.get('scope-tab-group')?.icon).toBe('layers');
+    expect(byId.get('scope-all-windows')?.icon).toBe('globe');
+    expect(byId.get('scope-window')?.badge).toBe('Aktywny');
+    expect(byId.get('theme-system')?.badge).toBe('Aktywny');
+  });
+
+  it('disables contextual actions when unavailable and updates side panel label', () => {
+    const ctx = makeContext({
+      isSidePanel: true,
+      effectiveGroups: [],
+    });
+    ctx.data.groups = [];
+    ctx.data.totalDuplicateCount = 0;
+    ctx.data.latestUndoBatch = undefined;
+    ctx.data.allTabs = [makeTab({ id: 1, url: 'https://example.com', active: true, groupId: -1 })];
+    ctx.data.settings.openSurface = 'sidepanel';
+
+    const byId = new Map(buildCommands(ctx).map((c) => [c.id, c]));
+
+    expect(byId.get('close-duplicates')?.disabled).toBe(true);
+    expect(byId.get('highlight-current-duplicates')?.disabled).toBe(true);
+    expect(byId.get('undo-last-close')?.disabled).toBe(true);
+    expect(byId.get('ungroup-all')?.disabled).toBe(true);
+    expect(byId.get('side-panel-action')?.label).toBe('Przywróć popup jako domyślny');
+  });
+});
+
+describe('filterCommands', () => {
+  it('partitions enabled commands before disabled ones for empty query', () => {
+    const ctx = makeContext({ effectiveGroups: [] });
+    ctx.data.groups = [];
+    ctx.data.totalDuplicateCount = 0;
+    ctx.data.latestUndoBatch = undefined;
+    ctx.data.allTabs = [makeTab({ id: 1, url: 'https://example.com', active: true, groupId: -1 })];
+
+    const commands = buildCommands(ctx);
+    const filtered = filterCommands(commands, '>');
+    expect(filtered.length).toBe(commands.length);
+    expect(filtered[0]?.command.disabled).toBeFalsy();
+
+    const firstDisabledIdx = filtered.findIndex((item) => item.command.disabled);
+    expect(firstDisabledIdx).toBeGreaterThan(0);
+    expect(filtered.slice(firstDisabledIdx).every((item) => item.command.disabled)).toBe(true);
+  });
+
+  it('keeps enabled matches above disabled matches even on filtered queries', () => {
+    const ctx = makeContext({ effectiveGroups: [] });
+    ctx.data.groups = [];
+    ctx.data.totalDuplicateCount = 0;
+    ctx.data.allTabs = [makeTab({ id: 1, url: 'https://example.com', active: true, groupId: -1 })];
+
+    const filtered = filterCommands(buildCommands(ctx), '>duplikat');
+    expect(filtered.length).toBeGreaterThan(1);
+    const firstDisabledIdx = filtered.findIndex((item) => item.command.disabled);
+    if (firstDisabledIdx !== -1) {
+      expect(filtered.slice(0, firstDisabledIdx).every((r) => !r.command.disabled)).toBe(true);
+      expect(filtered.slice(firstDisabledIdx).every((r) => r.command.disabled)).toBe(true);
+    }
+  });
+
+  it('matches Polish commands without diacritics, English keywords, and cross-field highlighting', () => {
+    const commands = buildCommands(makeContext());
+
+    const polishClose = filterCommands(commands, '>zamknij');
+    expect(polishClose[0]?.command.id).toBe('close-duplicates');
+
+    const polishUngroup = filterCommands(commands, '>rozgrupuj');
+    expect(polishUngroup[0]?.command.id).toBe('ungroup-all');
+
+    const polishPanel = filterCommands(commands, '>panel');
+    expect(polishPanel.some((r) => r.command.id === 'side-panel-action')).toBe(true);
+
+    const engDark = filterCommands(commands, '>dark');
+    expect(engDark[0]?.command.id).toBe('theme-dark');
+
+    const engUndo = filterCommands(commands, '>undo');
+    expect(engUndo[0]?.command.id).toBe('undo-last-close');
+
+    const crossField = filterCommands(commands, '>motyw ciemny');
+    expect(crossField[0]?.command.id).toBe('theme-dark');
+    const labelText = crossField[0]!.command.label;
+    expect(crossField[0]!.labelIndices.map((i) => labelText[i]).join('')).toBe('MotywCiemny');
+  });
+});
+
+describe('command navigation helpers', () => {
+  it('picks first enabled command as default and advances immediately on ArrowDown', () => {
+    const items = [
+      { id: 'a', label: 'A', description: '', keywords: [], icon: 'copy' as const, disabled: true, run: vi.fn() },
+      { id: 'b', label: 'B', description: '', keywords: [], icon: 'list' as const, run: vi.fn() },
+      { id: 'c', label: 'C', description: '', keywords: [], icon: 'globe' as const, run: vi.fn() },
+    ];
+
+    expect(getDefaultCommandIndex(items)).toBe(1);
+    expect(getNextCommandIndex(items, -1, 'down')).toBe(2);
+    expect(getNextCommandIndex(items, 2, 'down')).toBe(2);
+    expect(getNextCommandIndex(items, -1, 'up')).toBe(0);
+    expect(getNextCommandIndex(items, 0, 'up')).toBe(0);
+  });
+
+  it('handles empty and all-disabled lists safely', () => {
+    expect(getDefaultCommandIndex([])).toBe(-1);
+    expect(getNextCommandIndex([], -1, 'down')).toBe(-1);
+    expect(
+      getDefaultCommandIndex([
+        { id: 'only', label: 'Only', description: '', keywords: [], icon: 'copy', disabled: true, run: vi.fn() },
+      ])
+    ).toBe(0);
+  });
+});

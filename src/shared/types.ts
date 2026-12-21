@@ -1,3 +1,6 @@
+export const WINDOW_ID_NONE = -1;
+export const SESSION_UNDO_KEY = 'tabecho_undo_batches';
+
 export type UrlMatchMode = 'exact' | 'ignore-hash' | 'strip-tracking' | 'ignore-query';
 
 export type DedupScope = 'window' | 'tab-group' | 'all-windows';
@@ -70,6 +73,11 @@ export interface DuplicateGroup {
   windowIds: number[];
 }
 
+export interface UndoBatchSummary {
+  id: string;
+  tabCount: number;
+}
+
 export interface PopupStatePayload {
   settings: TabEchoSettings;
   currentWindowId: number;
@@ -78,6 +86,7 @@ export interface PopupStatePayload {
   totalDuplicateCount: number;
   allWindowsDuplicateCount: number;
   allTabs: TabSnapshot[];
+  latestUndoBatch?: UndoBatchSummary;
 }
 
 export interface ClosedTabRecord {

@@ -1,8 +1,10 @@
 import { buildWindowLabelMap, countTotalClosable, getKeeperReasonLabel } from '../shared/dedup';
 import { planDomainGroups } from '../shared/domain-grouping';
+import { hasFuzzyTokens } from '../shared/fuzzy';
 import { countLabelPl } from '../shared/pluralize';
 import {
   SCOPE_LABELS,
+  WINDOW_ID_NONE,
   type DedupScope,
   type DuplicateGroup,
   type PopupStatePayload,
@@ -13,18 +15,21 @@ import { createBrandAppIcon, createIcon, el } from '../ui/components/dom';
 import { createDuplicateCard } from '../ui/components/duplicate-card';
 import { createTabRow } from '../ui/components/tab-row';
 import { createToggleRow, type ToggleRowController } from '../ui/components/toggle-switch';
+import { renderCommandPalette, setComboboxAria } from './command-palette';
+import { isCommandQuery, type CommandActions, type CommandItem } from './commands';
 import {
   buildDuplicateCountByTabId,
   getEffectiveGroups,
-  getFilteredGroups,
-  getFilteredTabs,
-  normalizeQuery,
+  getFilteredGroupResults,
+  getFilteredTabResults,
   type UiState,
 } from './state';
 
 export interface PopupShell {
   isSidePanel: boolean;
   headerRight: HTMLElement;
+  searchWrap: HTMLElement;
+  searchIconWrap: HTMLElement;
   searchInput: HTMLInputElement;
   searchKbd: HTMLElement;
   searchClearBtn: HTMLButtonElement;
@@ -39,19 +44,13 @@ export interface PopupShell {
   autoDedupToggle: ToggleRowController;
 }
 
-export interface PopupRenderCallbacks {
-  onCloseAll: () => void;
-  onSidePanelAction: () => void;
-  onOpenOptions: () => void;
-  onGroupByDomain: (windowId?: number) => void;
-  onUngroupAll: (windowId?: number) => void;
+export interface PopupRenderCallbacks extends CommandActions {
   onHighlightGroup: (group: DuplicateGroup, currentWindowId: number) => void;
   onCloseGroup: (group: DuplicateGroup) => void;
   onSwitchTab: (tab: TabSnapshot) => void;
   onCloseTab: (tab: TabSnapshot) => void;
   onMakeKeeper: (group: DuplicateGroup, tab: TabSnapshot) => void;
-  onSetScope: (scope: DedupScope) => void;
-  onToggleAutoDedup: (enabled: boolean) => void;
+  onExecuteCommand: (command: CommandItem) => void;
 }
 
 export function createPopupShell(
@@ -67,11 +66,17 @@ export function createPopupShell(
     className: 'popup-search__input',
     attrs: {
       type: 'search',
-      placeholder: 'Szukaj kart (tytuł lub URL)...',
+      placeholder: 'Szukaj kart lub wpisz > komendę...',
       autocomplete: 'off',
       spellcheck: 'false',
     },
   });
+
+  const searchIconWrap = el(
+    'span',
+    { className: 'popup-search__icon', attrs: { 'data-mode': 'search' } },
+    [createIcon('search', 13)]
+  );
 
   const isMac = /mac/i.test(navigator.userAgent);
   const searchKbd = el('kbd', {
@@ -181,10 +186,10 @@ export function createPopupShell(
   const searchWrap = el('div', { className: 'popup-search' }, [
     el('label', {
       className: 'visually-hidden',
-      text: 'Szukaj w otwartych kartach',
+      text: 'Szukaj w otwartych kartach lub wpisz > komendę',
       attrs: { for: 'tab-search' },
     }),
-    el('span', { className: 'popup-search__icon' }, [createIcon('search', 13)]),
+    searchIconWrap,
     searchInput,
     searchKbd,
     searchClearBtn,
@@ -221,6 +226,8 @@ export function createPopupShell(
   return {
     isSidePanel,
     headerRight,
+    searchWrap,
+    searchIconWrap,
     searchInput,
     searchKbd,
     searchClearBtn,
@@ -240,10 +247,25 @@ export function syncSearchDecorations(shell: PopupShell, query: string): void {
   const hasQuery = query.length > 0;
   shell.searchKbd.hidden = hasQuery;
   shell.searchClearBtn.hidden = !hasQuery;
+
+  const commandMode = isCommandQuery(query);
+  const nextMode = commandMode ? 'command' : 'search';
+  shell.searchWrap.classList.toggle('popup-search--command', commandMode);
+  if (!commandMode) {
+    setComboboxAria(shell.searchInput, false);
+  }
+  if (shell.searchIconWrap.dataset.mode !== nextMode) {
+    shell.searchIconWrap.dataset.mode = nextMode;
+    shell.searchIconWrap.replaceChildren(createIcon(commandMode ? 'terminal' : 'search', 13));
+  }
 }
 
 export function getRenderedRows(shell: PopupShell): HTMLElement[] {
-  return Array.from(shell.contentPanel.querySelectorAll<HTMLElement>('.tab-row[data-tab-id]'));
+  return Array.from(
+    shell.contentPanel.querySelectorAll<HTMLElement>(
+      '.tab-row[data-tab-id], .command-row[data-command-id]'
+    )
+  );
 }
 
 export function updateKeyboardFocusVisual(
@@ -254,18 +276,38 @@ export function updateKeyboardFocusVisual(
   const rows = getRenderedRows(shell);
   if (rows.length === 0) {
     ui.focusedRowIndex = -1;
+    shell.searchInput.removeAttribute('aria-activedescendant');
     return;
   }
   if (ui.focusedRowIndex >= rows.length) {
     ui.focusedRowIndex = rows.length - 1;
   }
+
+  const commandMode = isCommandQuery(ui.query);
+  let activeOptionId: string | null = null;
+
   rows.forEach((row, index) => {
     const active = index === ui.focusedRowIndex;
-    row.classList.toggle('tab-row--kbd-focused', active);
+    if (row.classList.contains('tab-row')) {
+      row.classList.toggle('tab-row--kbd-focused', active);
+    }
+    if (row.classList.contains('command-row')) {
+      row.classList.toggle('command-row--kbd-focused', active);
+      row.setAttribute('aria-selected', String(active));
+      if (active && row.id) {
+        activeOptionId = row.id;
+      }
+    }
     if (active && scroll) {
       row.scrollIntoView({ block: 'nearest' });
     }
   });
+
+  if (commandMode && activeOptionId) {
+    shell.searchInput.setAttribute('aria-activedescendant', activeOptionId);
+  } else {
+    shell.searchInput.removeAttribute('aria-activedescendant');
+  }
 }
 
 function renderEmptyState(
@@ -362,7 +404,7 @@ function buildGroupingActions(
   callbacks: PopupRenderCallbacks
 ): HTMLElement | null {
   if (!data.settings.domainGrouping.enabled) return null;
-  if (data.currentWindowId === chrome.windows.WINDOW_ID_NONE) return null;
+  if (data.currentWindowId === WINDOW_ID_NONE) return null;
 
   const windowId = data.currentWindowId;
   const windowTabs = data.allTabs.filter((tab) => tab.windowId === windowId);
@@ -451,27 +493,47 @@ export function renderContent(
   effectiveGroups: DuplicateGroup[],
   callbacks: PopupRenderCallbacks
 ): void {
+  if (isCommandQuery(ui.query)) {
+    renderCommandPalette({
+      contentPanel: shell.contentPanel,
+      searchInput: shell.searchInput,
+      isSidePanel: shell.isSidePanel,
+      ui,
+      data,
+      effectiveGroups,
+      actions: callbacks,
+      onExecuteCommand: callbacks.onExecuteCommand,
+      renderEmptyState,
+      syncActiveVisual: () => updateKeyboardFocusVisual(shell, ui, false),
+    });
+    return;
+  }
+
+  ui.renderedCommands = [];
+
   const showWindowBadge = data.settings.scope === 'all-windows';
   const windowLabels = buildWindowLabelMap(data.allTabs, data.currentWindowId);
-  const q = normalizeQuery(ui.query);
+  const hasQuery = hasFuzzyTokens(ui.query);
   const dupCountMap = buildDuplicateCountByTabId(effectiveGroups);
 
   if (ui.view === 'duplicates') {
-    const groups = getFilteredGroups(effectiveGroups, ui.query);
+    const groupResults = getFilteredGroupResults(effectiveGroups, ui.query);
+    const groups = groupResults.map((res) => res.group);
     const nodes: Node[] = [];
 
-    if (groups.length > 0) {
+    if (groupResults.length > 0) {
       const closableInView = countTotalClosable(groups);
       nodes.push(
         el('div', { className: 'summary-line' }, [
           el('span', {
-            text: `${countLabelPl(groups.length, ['grupa', 'grupy', 'grup'])} · ${closableInView} do zamknięcia`,
+            text: `${countLabelPl(groupResults.length, ['grupa', 'grupy', 'grup'])} · ${closableInView} do zamknięcia`,
           }),
           el('span', { className: 'summary-line__hint', text: '↑↓ Enter · Del' }),
         ])
       );
 
-      for (const group of groups) {
+      for (const result of groupResults) {
+        const { group } = result;
         const isManualOverride = ui.keeperOverrides.has(group.key);
         nodes.push(
           createDuplicateCard({
@@ -479,6 +541,11 @@ export function renderContent(
             keeperReason: getKeeperReasonLabel(group, data.settings, isManualOverride),
             showWindowBadge,
             windowLabels,
+            cardTitle: result.cardTitle,
+            cardDisplayUrl: result.cardDisplayUrl,
+            cardTitleMatchIndices: hasQuery ? result.cardTitleIndices : undefined,
+            cardUrlMatchIndices: hasQuery ? result.cardUrlIndices : undefined,
+            tabMatches: hasQuery ? result.tabMatches : undefined,
             onHighlight: (target) => callbacks.onHighlightGroup(target, data.currentWindowId),
             onCloseGroup: callbacks.onCloseGroup,
             onSwitchTab: callbacks.onSwitchTab,
@@ -487,7 +554,7 @@ export function renderContent(
           })
         );
       }
-    } else if (!q) {
+    } else if (!hasQuery) {
       nodes.push(
         renderEmptyState(
           'Brak duplikatów',
@@ -505,8 +572,8 @@ export function renderContent(
       );
     }
 
-    if (q) {
-      const matchingTabs = getFilteredTabs(ui);
+    if (hasQuery) {
+      const matchingTabs = getFilteredTabResults(ui);
       if (matchingTabs.length > 0) {
         nodes.push(
           el('h2', {
@@ -518,11 +585,13 @@ export function renderContent(
           el(
             'ul',
             { className: 'tabs-list-card', attrs: { role: 'list' } },
-            matchingTabs.map((tab) =>
+            matchingTabs.map((match) =>
               createTabRow({
-                tab,
-                duplicateCount: dupCountMap.get(tab.id),
-                windowLabel: showWindowBadge ? windowLabels.get(tab.windowId) : undefined,
+                tab: match.tab,
+                duplicateCount: dupCountMap.get(match.tab.id),
+                windowLabel: showWindowBadge ? windowLabels.get(match.tab.windowId) : undefined,
+                titleMatchIndices: match.titleIndices,
+                urlMatchIndices: match.urlIndices,
                 onSwitch: callbacks.onSwitchTab,
                 onClose: callbacks.onCloseTab,
               })
@@ -533,7 +602,7 @@ export function renderContent(
     }
 
     const extraInOtherWindows = data.allWindowsDuplicateCount - data.totalDuplicateCount;
-    if (!q && data.settings.scope !== 'all-windows' && extraInOtherWindows > 0) {
+    if (!hasQuery && data.settings.scope !== 'all-windows' && extraInOtherWindows > 0) {
       nodes.push(
         el('div', { className: 'other-windows-banner' }, [
           el('p', {
@@ -558,8 +627,8 @@ export function renderContent(
     return;
   }
 
-  const filteredTabs = getFilteredTabs(ui);
-  if (filteredTabs.length === 0) {
+  const filteredMatches = getFilteredTabResults(ui);
+  if (filteredMatches.length === 0) {
     shell.contentPanel.replaceChildren(
       renderEmptyState(
         'Brak wyników',
@@ -571,13 +640,13 @@ export function renderContent(
     return;
   }
 
-  const distinctWindowIds = Array.from(new Set(filteredTabs.map((tab) => tab.windowId)));
+  const distinctWindowIds = Array.from(new Set(filteredMatches.map((m) => m.tab.windowId)));
   if (data.settings.scope === 'all-windows' && distinctWindowIds.length > 1) {
-    const groupedByWindow = new Map<number, TabSnapshot[]>();
-    for (const tab of filteredTabs) {
-      const list = groupedByWindow.get(tab.windowId);
-      if (list) list.push(tab);
-      else groupedByWindow.set(tab.windowId, [tab]);
+    const groupedByWindow = new Map<number, typeof filteredMatches>();
+    for (const match of filteredMatches) {
+      const list = groupedByWindow.get(match.tab.windowId);
+      if (list) list.push(match);
+      else groupedByWindow.set(match.tab.windowId, [match]);
     }
 
     const orderedWindowIds = Array.from(groupedByWindow.keys()).sort((a, b) => {
@@ -588,12 +657,12 @@ export function renderContent(
 
     const sectionNodes: Node[] = [];
     for (const winId of orderedWindowIds) {
-      const winTabs = groupedByWindow.get(winId) ?? [];
+      const winMatches = groupedByWindow.get(winId) ?? [];
       const baseLabel = windowLabels.get(winId) ?? 'Okno';
       const heading =
         baseLabel === 'Bieżące'
-          ? `Bieżące okno (${winTabs.length})`
-          : `${baseLabel} (${winTabs.length})`;
+          ? `Bieżące okno (${winMatches.length})`
+          : `${baseLabel} (${winMatches.length})`;
       const isCurrentWindow = winId === data.currentWindowId;
       sectionNodes.push(
         buildWindowSectionHeader(
@@ -605,10 +674,12 @@ export function renderContent(
         el(
           'ul',
           { className: 'tabs-list-card', attrs: { role: 'list' } },
-          winTabs.map((tab) =>
+          winMatches.map((match) =>
             createTabRow({
-              tab,
-              duplicateCount: dupCountMap.get(tab.id),
+              tab: match.tab,
+              duplicateCount: dupCountMap.get(match.tab.id),
+              titleMatchIndices: hasQuery ? match.titleIndices : undefined,
+              urlMatchIndices: hasQuery ? match.urlIndices : undefined,
               onSwitch: callbacks.onSwitchTab,
               onClose: callbacks.onCloseTab,
             })
@@ -624,23 +695,27 @@ export function renderContent(
   const currentWindowActions = buildGroupingActions(ui, data, callbacks);
   const listNodes: Node[] = [];
   if (currentWindowActions) {
-    const currentCount = filteredTabs.filter((tab) => tab.windowId === data.currentWindowId).length;
+    const currentCount = filteredMatches.filter(
+      (match) => match.tab.windowId === data.currentWindowId
+    ).length;
     listNodes.push(buildWindowSectionHeader(`Bieżące okno (${currentCount})`, currentWindowActions));
   }
   listNodes.push(
     el(
       'ul',
       { className: 'tabs-list-card', attrs: { role: 'list' } },
-      filteredTabs.map((tab) =>
+      filteredMatches.map((match) =>
         createTabRow({
-          tab,
-          duplicateCount: dupCountMap.get(tab.id),
-          windowLabel: showWindowBadge ? windowLabels.get(tab.windowId) : undefined,
+          tab: match.tab,
+          duplicateCount: dupCountMap.get(match.tab.id),
+          windowLabel: showWindowBadge ? windowLabels.get(match.tab.windowId) : undefined,
+          titleMatchIndices: hasQuery ? match.titleIndices : undefined,
+          urlMatchIndices: hasQuery ? match.urlIndices : undefined,
           onSwitch: callbacks.onSwitchTab,
           onClose: callbacks.onCloseTab,
         })
       )
-    ),
+    )
   );
   replaceContentNodes(shell, ui, listNodes);
 }

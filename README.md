@@ -47,6 +47,7 @@
 - **Atomic Undo** — restore closed duplicate batches in one click, including best-effort restoration back into their original Chrome tab groups.
 
 ### Productivity & Interface
+- **Fuzzy search & command palette (`⌘K` / `>` / `⌘⇧P`)** — diacritic-aware fuzzy matching (including Polish `ą ć ę ł ń ó ś ź ż`) with highlighted matches across tab title, hostname, and URL, plus a built-in command palette triggered with `>` or `⌘⇧P` / `Ctrl+Shift+P`.
 - **Popup & Chrome Side Panel (`chrome.sidePanel`)** — switch to the Side Panel in one click from the popup header or context menu, or set it as the default toolbar action.
 - **Auto-dedup (optional)** — automatically close newly opened duplicate tabs and optionally focus the existing tab.
 - **Domain-based tab grouping (optional)** — group tabs by domain while reusing existing matching tab groups.
@@ -57,12 +58,25 @@
 
 ## Keyboard Shortcuts
 
+### Global Chrome Shortcuts
+
 | Shortcut | Action |
 | :--- | :--- |
 | `Alt+Shift+D` | Close duplicate tabs |
 | `Alt+Shift+H` | Highlight duplicates of the current tab |
 
-> Shortcuts can be customized anytime at `chrome://extensions/shortcuts`.
+> Global shortcuts can be customized anytime at `chrome://extensions/shortcuts`.
+
+### Popup & Side Panel Shortcuts
+
+| Shortcut | Action |
+| :--- | :--- |
+| `⌘K` / `Ctrl+K` | Focus fuzzy tab search |
+| `⌘⇧P` / `Ctrl+Shift+P` | Open command palette (or type `>`) |
+| `↑` / `↓` | Navigate tabs or commands |
+| `Enter` | Switch to selected tab or run selected command |
+| `Del` / `Backspace` | Close focused tab row |
+| `Esc` | Clear search / exit command palette |
 
 ---
 

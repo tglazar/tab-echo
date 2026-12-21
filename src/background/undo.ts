@@ -1,14 +1,35 @@
-import type {
-  ClosedTabRecord,
-  RestoreClosedTabsResult,
-  TabSnapshot,
-  UndoBatch,
+import {
+  SESSION_UNDO_KEY,
+  type ClosedTabRecord,
+  type RestoreClosedTabsResult,
+  type TabSnapshot,
+  type UndoBatch,
+  type UndoBatchSummary,
 } from '../shared/types';
 import { refreshBadge } from './badge';
 import { getFocusedWindowId } from './snapshots';
 
-export const SESSION_UNDO_KEY = 'tabecho_undo_batches';
+export { SESSION_UNDO_KEY };
 export const MAX_UNDO_BATCHES = 5;
+
+export async function getLatestUndoBatchMeta(): Promise<UndoBatchSummary | undefined> {
+  try {
+    const data = await chrome.storage.session.get(SESSION_UNDO_KEY);
+    const existing = Array.isArray(data[SESSION_UNDO_KEY])
+      ? (data[SESSION_UNDO_KEY] as UndoBatch[])
+      : [];
+    const last = existing[existing.length - 1];
+    if (!last || !last.id || !Array.isArray(last.tabs) || last.tabs.length === 0) {
+      return undefined;
+    }
+    return {
+      id: last.id,
+      tabCount: last.tabs.length,
+    };
+  } catch {
+    return undefined;
+  }
+}
 
 export async function recordUndoBatch(tabs: TabSnapshot[]): Promise<string | undefined> {
   const records: ClosedTabRecord[] = tabs

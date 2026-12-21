@@ -2,6 +2,9 @@ import { countLabelPl } from '../shared/pluralize';
 import {
   OPEN_SURFACE_LABELS,
   SCOPE_LABELS,
+  SESSION_UNDO_KEY,
+  THEME_MODE_LABELS,
+  WINDOW_ID_NONE,
   type CloseDuplicatesResult,
   type CloseTabResult,
   type DedupScope,
@@ -13,11 +16,13 @@ import {
   type RestoreClosedTabsResult,
   type TabEchoSettings,
   type TabSnapshot,
+  type ThemeMode,
   type UngroupAllResult,
 } from '../shared/types';
 import { createToastController } from '../ui/components/toast';
 import { sendExtensionMessage } from '../ui/messaging';
 import { applyTheme, subscribeExternalThemeChanges } from '../ui/theme';
+import { isCommandQuery, type CommandItem } from './commands';
 import { bindKeyboardShortcuts } from './keyboard';
 import {
   createInitialUiState,
@@ -57,6 +62,8 @@ const ui = createInitialUiState();
 
 const callbacks: PopupRenderCallbacks = {
   onCloseAll: () => void handleCloseAll(),
+  onHighlightActiveDuplicates: () => void handleHighlightActiveDuplicates(),
+  onRestoreUndo: (batchId) => void handleRestoreBatch(batchId),
   onSidePanelAction: () => void handleSidePanelAction(),
   onOpenOptions: () => void chrome.runtime.openOptionsPage(),
   onGroupByDomain: (windowId) => void handleGroupByDomain(windowId),
@@ -70,7 +77,10 @@ const callbacks: PopupRenderCallbacks = {
     render();
   },
   onSetScope: (scope) => void handleSetScope(scope),
+  onSetTheme: (theme) => void handleSetTheme(theme),
+  onSwitchView: (view) => switchView(view),
   onToggleAutoDedup: (checked) => void handleToggleAutoDedup(checked),
+  onExecuteCommand: (command) => handleExecuteCommand(command),
 };
 
 const shell = createPopupShell(
@@ -118,7 +128,7 @@ async function refreshState(): Promise<void> {
       type: 'GET_POPUP_STATE',
       windowId: hostWindowId,
     });
-    if (hostWindowId === undefined && nextData.currentWindowId !== chrome.windows.WINDOW_ID_NONE) {
+    if (hostWindowId === undefined && nextData.currentWindowId !== WINDOW_ID_NONE) {
       hostWindowId = nextData.currentWindowId;
     }
     ui.data = nextData;
@@ -294,7 +304,7 @@ async function handleSidePanelAction(): Promise<void> {
     const targetWindowId = hostWindowId ?? ui.data?.currentWindowId;
     if (
       targetWindowId === undefined ||
-      targetWindowId === chrome.windows.WINDOW_ID_NONE ||
+      targetWindowId === WINDOW_ID_NONE ||
       !chrome.sidePanel?.open
     ) {
       toast.show('Panel boczny nie jest dostępny w tym oknie.', 'error');
@@ -384,6 +394,7 @@ async function handleUngroupAll(windowId?: number): Promise<void> {
 }
 
 async function handleToggleAutoDedup(enabled: boolean): Promise<void> {
+  shell.autoDedupToggle.setChecked(enabled);
   try {
     const updated = await sendExtensionMessage<TabEchoSettings>({
       type: 'UPDATE_SETTINGS',
@@ -402,6 +413,93 @@ async function handleToggleAutoDedup(enabled: boolean): Promise<void> {
     toast.show(message, 'error');
     shell.autoDedupToggle.setChecked(!enabled);
   }
+}
+
+function clearSearch(focusInput = true, shouldRender = true): void {
+  shell.searchInput.value = '';
+  ui.query = '';
+  ui.focusedRowIndex = -1;
+  ui.renderedCommands = [];
+  syncSearchDecorations(shell, '');
+  if (shouldRender && ui.data) {
+    renderContent(shell, ui, ui.data, getEffectiveGroups(ui.data, ui.keeperOverrides), callbacks);
+  }
+  if (focusInput) {
+    shell.searchInput.focus();
+  }
+}
+
+async function handleHighlightActiveDuplicates(): Promise<void> {
+  if (!ui.data || ui.data.activeTabId === null) {
+    toast.show('Bieżąca karta nie ma duplikatów', 'info');
+    return;
+  }
+  const effectiveGroups = getEffectiveGroups(ui.data, ui.keeperOverrides);
+  const group = effectiveGroups.find((item) =>
+    item.tabs.some((tab) => tab.id === ui.data!.activeTabId)
+  );
+  if (!group) {
+    toast.show('Bieżąca karta nie ma duplikatów', 'info');
+    return;
+  }
+  await handleHighlightGroup(group, ui.data.currentWindowId);
+}
+
+async function handleSetTheme(theme: ThemeMode): Promise<void> {
+  if (ui.data?.settings.theme === theme) return;
+  try {
+    const updated = await sendExtensionMessage<TabEchoSettings>({
+      type: 'UPDATE_SETTINGS',
+      patch: { theme },
+    });
+    if (ui.data) {
+      ui.data.settings = updated;
+    }
+    applyTheme(theme);
+    toast.show(`Motyw: ${THEME_MODE_LABELS[theme]}`, 'info', 1800);
+  } catch (err) {
+    toast.show(err instanceof Error ? err.message : 'Nie udało się zmienić motywu.', 'error');
+  }
+}
+
+function handleExecuteCommand(command: CommandItem): void {
+  if (command.disabled) {
+    toast.show(command.disabledReason ?? 'Ta komenda jest teraz niedostępna', 'info', 2200);
+    shell.searchInput.focus();
+    return;
+  }
+
+  const closesPopup = command.id === 'side-panel-action' && !isSidePanel;
+  const prevView = ui.view;
+
+  // Clear command mode synchronously BEFORE invoking command.run() so view switches
+  // render once and user gestures such as chrome.sidePanel.open() remain valid.
+  clearSearch(false, false);
+
+  command.run();
+
+  if (!closesPopup) {
+    const viewDidRender = ui.view !== prevView;
+    if (!viewDidRender && ui.data) {
+      renderContent(shell, ui, ui.data, getEffectiveGroups(ui.data, ui.keeperOverrides), callbacks);
+    }
+    shell.searchInput.focus();
+  }
+}
+
+function openCommandPalette(): void {
+  if (!isCommandQuery(ui.query)) {
+    shell.searchInput.value = '>';
+    ui.query = '>';
+    ui.focusedRowIndex = -1;
+    syncSearchDecorations(shell, ui.query);
+    if (ui.data) {
+      renderContent(shell, ui, ui.data, getEffectiveGroups(ui.data, ui.keeperOverrides), callbacks);
+    }
+  }
+  shell.searchInput.focus();
+  const len = shell.searchInput.value.length;
+  shell.searchInput.setSelectionRange(len, len);
 }
 
 async function handleSetScope(next: DedupScope): Promise<void> {
@@ -452,23 +550,18 @@ shell.searchInput.addEventListener('input', () => {
 });
 
 shell.searchClearBtn.addEventListener('click', () => {
-  shell.searchInput.value = '';
-  ui.query = '';
-  ui.focusedRowIndex = -1;
-  syncSearchDecorations(shell, ui.query);
-  if (ui.data) {
-    renderContent(shell, ui, ui.data, getEffectiveGroups(ui.data, ui.keeperOverrides), callbacks);
-  }
-  shell.searchInput.focus();
+  clearSearch(true, true);
 });
 
 bindKeyboardShortcuts({
   shell,
   ui,
-  callbacks,
   onSwitchView: switchView,
   onSwitchTab: (tab) => void handleSwitchTab(tab),
   onCloseTab: (tab) => void handleCloseTab(tab),
+  onExecuteCommand: (command) => handleExecuteCommand(command),
+  onOpenCommandPalette: openCommandPalette,
+  onClearSearch: (focusInput) => clearSearch(focusInput ?? true, true),
 });
 
 subscribeExternalThemeChanges((theme) => {
@@ -514,8 +607,8 @@ if (chrome.tabs) {
 }
 
 if (chrome.storage?.onChanged) {
-  chrome.storage.onChanged.addListener((_changes, areaName) => {
-    if (areaName === 'sync') {
+  chrome.storage.onChanged.addListener((changes, areaName) => {
+    if (areaName === 'sync' || (areaName === 'session' && changes[SESSION_UNDO_KEY])) {
       scheduleLiveRefresh();
     }
   });
