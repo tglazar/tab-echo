@@ -4,6 +4,7 @@ import {
   BookmarkPlus,
   Check,
   ChevronDown,
+  Clock,
   Copy,
   Download,
   ExternalLink,
@@ -37,6 +38,7 @@ import {
   Trash2,
   Ungroup,
   Upload,
+  Volume2,
   X,
   createElement,
   type IconNode,
@@ -119,7 +121,9 @@ export type IconName =
   | 'bookmark'
   | 'bookmark-plus'
   | 'folder-open'
-  | 'pencil';
+  | 'pencil'
+  | 'clock'
+  | 'volume';
 
 const ICONS: Record<IconName, IconNode> = {
   search: Search,
@@ -161,6 +165,8 @@ const ICONS: Record<IconName, IconNode> = {
   'bookmark-plus': BookmarkPlus,
   'folder-open': FolderOpen,
   pencil: Pencil,
+  clock: Clock,
+  volume: Volume2,
 };
 
 export function createIcon(name: IconName, size = 14): SVGElement {

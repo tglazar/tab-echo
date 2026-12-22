@@ -95,6 +95,7 @@ function makeContext(overrides?: Partial<CommandContext>): CommandContext {
     onToggleAutoDedup: vi.fn(),
     onSetScope: vi.fn(),
     onSwitchView: vi.fn(),
+    onApplySearchFilter: vi.fn(),
     onSidePanelAction: vi.fn(),
     onSetLanguage: vi.fn(),
     onSetTheme: vi.fn(),
@@ -502,5 +503,49 @@ describe('command palette selection integration & keyboard guards', () => {
     expect(enById.get('save-close-selected')?.description).toBe(
       'Save and close 1 selected tab locally'
     );
+  });
+
+  it('wires search filter commands with counts, disabled states, and localized Polish grammar', () => {
+    const onApplySearchFilter = vi.fn();
+    const staleTime = Date.now() - 10 * 86_400_000;
+    const ctx = makeContext({ onApplySearchFilter });
+    ctx.data.allTabs = [
+      makeTab({ id: 1, url: 'https://a.example/', pinned: true, lastAccessed: staleTime }),
+      makeTab({ id: 2, url: 'https://b.example/', audible: true }),
+      makeTab({ id: 3, url: 'https://c.example/', discarded: true, lastAccessed: staleTime }),
+    ];
+
+    setLocale('en');
+    const byId = new Map(buildCommands(ctx).map((c) => [c.id, c]));
+    expect(byId.get('filter-pinned')?.badge).toBe('1');
+    expect(byId.get('filter-audible')?.badge).toBe('1');
+    expect(byId.get('filter-discarded')?.badge).toBe('1');
+    expect(byId.get('filter-stale')?.badge).toBe('2');
+
+    byId.get('filter-pinned')?.run();
+    byId.get('filter-audible')?.run();
+    byId.get('filter-discarded')?.run();
+    byId.get('filter-stale')?.run();
+    expect(onApplySearchFilter).toHaveBeenNthCalledWith(1, 'is:pinned');
+    expect(onApplySearchFilter).toHaveBeenNthCalledWith(2, 'is:audible');
+    expect(onApplySearchFilter).toHaveBeenNthCalledWith(3, 'is:discarded');
+    expect(onApplySearchFilter).toHaveBeenNthCalledWith(4, 'older:7d');
+
+    setLocale('pl');
+    const plById = new Map(buildCommands(ctx).map((c) => [c.id, c]));
+    expect(plById.get('filter-pinned')?.description).toBe('Pokaż przypięte (1 kartę)');
+    expect(plById.get('filter-audible')?.description).toBe('Pokaż karty z dźwiękiem (1 kartę)');
+    expect(plById.get('filter-discarded')?.description).toBe('Pokaż uśpione (1 kartę)');
+    expect(plById.get('filter-stale')?.description).toBe('Pokaż nieaktywne > 7 dni (2 karty)');
+
+    const emptyCtx = makeContext();
+    emptyCtx.data.allTabs = [
+      makeTab({ id: 1, url: 'https://a.example/', lastAccessed: Date.now() }),
+    ];
+    const emptyById = new Map(buildCommands(emptyCtx).map((c) => [c.id, c]));
+    expect(emptyById.get('filter-pinned')?.disabled).toBe(true);
+    expect(emptyById.get('filter-audible')?.disabled).toBe(true);
+    expect(emptyById.get('filter-discarded')?.disabled).toBe(true);
+    expect(emptyById.get('filter-stale')?.disabled).toBe(true);
   });
 });

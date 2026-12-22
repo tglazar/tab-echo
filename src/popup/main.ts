@@ -13,6 +13,7 @@ import {
   t,
   tCount,
 } from '../shared/i18n';
+import { removeFilterToken, type SearchFilterToken } from '../shared/search-query';
 import { getOrderedSelectedTabs, pruneSelection } from '../shared/selection';
 import {
   LOCAL_SAVED_SESSIONS_KEY,
@@ -201,6 +202,7 @@ const callbacks: PopupRenderCallbacks = {
   onSetTheme: (theme) => void handleSetTheme(theme),
   onSetDensity: (density) => void handleSetDensity(density),
   onSwitchView: (view) => switchView(view),
+  onApplySearchFilter: (filterQuery) => applySearchFilter(filterQuery),
   onToggleAutoDedup: (checked) => void handleToggleAutoDedup(checked),
   ...bulkActions,
   onExecuteCommand: (command) => handleExecuteCommand(command),
@@ -211,7 +213,8 @@ const shell = createPopupShell(
   isSidePanel,
   callbacks.onToggleAutoDedup,
   callbacks.onOpenOptions,
-  bulkActions
+  bulkActions,
+  handleRemoveFilter
 );
 shellRef = shell;
 
@@ -927,6 +930,33 @@ async function handleSetDensity(density: DensityMode): Promise<void> {
   }
 }
 
+function applySearchFilter(filterQuery: string): void {
+  ui.view = 'all';
+  ui.query = filterQuery;
+  shell.searchInput.value = filterQuery;
+  ui.focusedRowIndex = -1;
+  ui.editingSessionId = null;
+  ui.editingSessionDraft = '';
+  resetClearHistoryConfirmTimer();
+  ui.confirmClearHistory = false;
+  render();
+  flushPendingLiveRefresh();
+}
+
+function handleRemoveFilter(filter: SearchFilterToken): void {
+  const nextQuery = removeFilterToken(ui.query, filter);
+  ui.query = nextQuery;
+  shell.searchInput.value = nextQuery;
+  ui.focusedRowIndex = -1;
+  syncSearchDecorations(shell, ui.query);
+  if (ui.data) {
+    renderContent(shell, ui, ui.data, getEffectiveGroups(ui.data, ui.keeperOverrides), callbacks);
+  }
+  shell.searchInput.focus();
+  const len = shell.searchInput.value.length;
+  shell.searchInput.setSelectionRange(len, len);
+}
+
 function handleExecuteCommand(command: CommandItem): void {
   if (command.disabled) {
     toast.show(command.disabledReason ?? t('toast.commandUnavailable'), 'info', 2200);
@@ -949,6 +979,10 @@ function handleExecuteCommand(command: CommandItem): void {
       renderContent(shell, ui, ui.data, getEffectiveGroups(ui.data, ui.keeperOverrides), callbacks);
     }
     shell.searchInput.focus();
+    const len = shell.searchInput.value.length;
+    if (len > 0) {
+      shell.searchInput.setSelectionRange(len, len);
+    }
   }
 }
 
@@ -1113,7 +1147,10 @@ if (chrome.tabs) {
       changeInfo.favIconUrl !== undefined ||
       changeInfo.pinned !== undefined ||
       changeInfo.audible !== undefined ||
+      changeInfo.discarded !== undefined ||
+      changeInfo.frozen !== undefined ||
       changeInfo.groupId !== undefined ||
+      changeInfo.splitViewId !== undefined ||
       changeInfo.status === 'complete'
     ) {
       scheduleLiveRefresh();
