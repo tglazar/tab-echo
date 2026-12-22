@@ -26,7 +26,7 @@ import {
   flashBadgeFeedback,
 } from './badge';
 import { getFocusedWindowId, queryTabSnapshots, toTabSnapshot } from './snapshots';
-import { getLatestUndoBatchMeta, isRestoringClosedTabs, recordUndoBatch } from './undo';
+import { getLatestUndoBatchMeta, isRecentlyRestoredTab, recordUndoBatch } from './undo';
 
 // Synchronous in-memory lock guards against same-tick onCreated + onUpdated races before the first await.
 const dedupInFlight = new Set<number>();
@@ -388,7 +388,6 @@ export async function ungroupAllTabs(windowId?: number): Promise<UngroupAllResul
 }
 
 export async function maybeAutoDedup(rawTab: chrome.tabs.Tab): Promise<void> {
-  if (isRestoringClosedTabs()) return;
   const url = rawTab.url || rawTab.pendingUrl;
   const tabId = rawTab.id;
   if (!url || tabId === undefined) return;
@@ -399,6 +398,7 @@ export async function maybeAutoDedup(rawTab: chrome.tabs.Tab): Promise<void> {
   try {
     const settings = await loadSettings();
     if (!settings.autoDedup.enabled) return;
+    if (isRecentlyRestoredTab(tabId, url, settings.matchMode)) return;
 
     const newTab = toTabSnapshot(rawTab);
     if (!newTab) return;

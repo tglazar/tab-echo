@@ -72,6 +72,7 @@ function makeContext(overrides?: Partial<CommandContext>): CommandContext {
     onSwitchView: vi.fn(),
     onSidePanelAction: vi.fn(),
     onSetTheme: vi.fn(),
+    onSetDensity: vi.fn(),
     onOpenOptions: vi.fn(),
     onToggleSelectAllVisible: vi.fn(),
     onClearSelection: vi.fn(),
@@ -121,6 +122,8 @@ describe('buildCommands', () => {
     expect(byId.get('scope-all-windows')?.icon).toBe('globe');
     expect(byId.get('scope-window')?.badge).toBe('Aktywny');
     expect(byId.get('theme-system')?.badge).toBe('Aktywny');
+    expect(byId.get('density-comfortable')?.badge).toBe('Aktywny');
+    expect(byId.get('density-compact')?.badge).toBeUndefined();
   });
 
   it('disables contextual actions when unavailable and updates side panel label', () => {
@@ -214,6 +217,12 @@ describe('filterCommands', () => {
 
     const engDark = filterCommands(commands, '>dark');
     expect(engDark[0]?.command.id).toBe('theme-dark');
+
+    const densityCompact = filterCommands(commands, '>kompakt');
+    expect(densityCompact[0]?.command.id).toBe('density-compact');
+
+    const densityEn = filterCommands(commands, '>density');
+    expect(densityEn.some((r) => r.command.id === 'density-compact')).toBe(true);
 
     const engUndo = filterCommands(commands, '>undo');
     expect(engUndo[0]?.command.id).toBe('undo-last-close');

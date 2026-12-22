@@ -1,5 +1,6 @@
 export const WINDOW_ID_NONE = -1;
 export const SESSION_UNDO_KEY = 'tabecho_undo_batches';
+export const POPUP_CACHE_KEY = 'tabecho_popup_cache_v1';
 
 export type UrlMatchMode = 'exact' | 'ignore-hash' | 'strip-tracking' | 'ignore-query';
 
@@ -20,10 +21,13 @@ export interface DomainGroupingSettings {
 
 export type ThemeMode = 'system' | 'light' | 'dark';
 
+export type DensityMode = 'comfortable' | 'compact';
+
 export type OpenSurface = 'popup' | 'sidepanel';
 
 export interface TabEchoSettings {
   theme: ThemeMode;
+  density: DensityMode;
   openSurface: OpenSurface;
   matchMode: UrlMatchMode;
   scope: DedupScope;
@@ -37,6 +41,7 @@ export interface TabEchoSettings {
 
 export interface TabEchoSettingsPatch {
   theme?: ThemeMode;
+  density?: DensityMode;
   openSurface?: OpenSurface;
   matchMode?: UrlMatchMode;
   scope?: DedupScope;
@@ -58,6 +63,7 @@ export interface TabSnapshot {
   active: boolean;
   pinned: boolean;
   audible: boolean;
+  incognito?: boolean;
   groupId: number;
   lastAccessed?: number;
 }
@@ -176,6 +182,11 @@ export const THEME_MODE_LABELS: Record<ThemeMode, string> = {
   system: 'Systemowy',
   light: 'Jasny',
   dark: 'Ciemny',
+};
+
+export const DENSITY_MODE_LABELS: Record<DensityMode, string> = {
+  comfortable: 'Wygodny',
+  compact: 'Kompaktowy',
 };
 
 export const OPEN_SURFACE_LABELS: Record<OpenSurface, string> = {

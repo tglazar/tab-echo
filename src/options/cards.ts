@@ -1,10 +1,12 @@
 import { clampMinTabs, parseWhitelistInput } from '../shared/settings';
 import {
+  DENSITY_MODE_LABELS,
   KEEP_STRATEGY_LABELS,
   OPEN_SURFACE_LABELS,
   SCOPE_LABELS,
   THEME_MODE_LABELS,
   type DedupScope,
+  type DensityMode,
   type KeepStrategy,
   type OpenSurface,
   type TabEchoSettings,
@@ -16,7 +18,7 @@ import { createButton } from '../ui/components/button';
 import { createIcon, el, type IconName } from '../ui/components/dom';
 import type { ToastController } from '../ui/components/toast';
 import { createToggleRow } from '../ui/components/toggle-switch';
-import { applyTheme, getSystemScheme } from '../ui/theme';
+import { applyDensity, applyTheme, getSystemScheme } from '../ui/theme';
 
 const MATCH_MODE_OPTIONS: Array<{ value: UrlMatchMode; title: string; desc: string }> = [
   {
@@ -47,6 +49,11 @@ const THEME_OPTIONS: Array<{ value: ThemeMode; icon: IconName }> = [
   { value: 'dark', icon: 'moon' },
 ];
 
+const DENSITY_OPTIONS: Array<{ value: DensityMode; icon: IconName }> = [
+  { value: 'comfortable', icon: 'density-comfortable' },
+  { value: 'compact', icon: 'density-compact' },
+];
+
 const SURFACE_OPTIONS: Array<{ value: OpenSurface; icon: IconName }> = [
   { value: 'popup', icon: 'popup-window' },
   { value: 'sidepanel', icon: 'side-panel' },
@@ -56,6 +63,8 @@ export interface CardContext {
   settings: TabEchoSettings;
   getSettings: () => TabEchoSettings | null;
   setThemeLocal: (mode: ThemeMode) => void;
+  setDensityLocal: (mode: DensityMode) => void;
+  setSurfaceLocal: (mode: OpenSurface) => void;
   persistPatch: (
     patch: TabEchoSettingsPatch,
     successMsg?: string,
@@ -75,18 +84,91 @@ function wrapSelect(selectEl: HTMLSelectElement): HTMLElement {
   ]);
 }
 
+interface SegmentedRadioGroupConfig<T extends string> {
+  label: string;
+  describedById?: string;
+  options: Array<{ value: T; label: string; icon: IconName }>;
+  initialValue: T;
+  getCurrentValue: () => T;
+  onSelect: (value: T, focusButton: boolean) => void;
+}
+
+function createSegmentedRadioGroup<T extends string>(
+  config: SegmentedRadioGroupConfig<T>
+): {
+  group: HTMLElement;
+  sync: (value: T) => void;
+} {
+  const buttons = new Map<T, HTMLButtonElement>();
+  const order = config.options.map((opt) => opt.value);
+
+  const group = el('div', {
+    className: 'segmented-control segmented-control--lg',
+    attrs: {
+      role: 'radiogroup',
+      'aria-label': config.label,
+      'aria-describedby': config.describedById,
+    },
+  });
+
+  const sync = (activeValue: T) => {
+    for (const [value, btn] of buttons.entries()) {
+      const active = value === activeValue;
+      btn.setAttribute('aria-checked', String(active));
+      btn.setAttribute('tabindex', active ? '0' : '-1');
+    }
+  };
+
+  for (const opt of config.options) {
+    const active = config.initialValue === opt.value;
+    const btn = el(
+      'button',
+      {
+        className: 'segmented-control__item',
+        attrs: {
+          type: 'button',
+          role: 'radio',
+          'aria-checked': String(active),
+          tabindex: active ? '0' : '-1',
+        },
+      },
+      [createIcon(opt.icon, 14), el('span', { text: opt.label })]
+    );
+    btn.addEventListener('click', () => config.onSelect(opt.value, false));
+    buttons.set(opt.value, btn);
+    group.append(btn);
+  }
+
+  group.addEventListener('keydown', (event) => {
+    const index = order.indexOf(config.getCurrentValue());
+    let nextValue: T | undefined;
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+      nextValue = order[(index + 1) % order.length];
+    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+      nextValue = order[(index - 1 + order.length) % order.length];
+    } else if (event.key === 'Home') {
+      nextValue = order[0];
+    } else if (event.key === 'End') {
+      nextValue = order[order.length - 1];
+    }
+
+    if (nextValue !== undefined) {
+      event.preventDefault();
+      config.onSelect(nextValue, true);
+      buttons.get(nextValue)?.focus();
+    }
+  });
+
+  return { group, sync };
+}
+
 export function buildAppearanceCard(ctx: CardContext): {
   card: HTMLElement;
   syncThemeControls: (mode: ThemeMode) => void;
+  syncDensityControls: (mode: DensityMode) => void;
   updateThemeHint: () => void;
 } {
-  const themeButtons = new Map<ThemeMode, HTMLButtonElement>();
-  const themeHint = el('p', { className: 'field__hint' });
-  const themeGroup = el('div', {
-    className: 'segmented-control segmented-control--lg',
-    attrs: { role: 'radiogroup', 'aria-label': 'Motyw interfejsu' },
-  });
-
+  const themeHint = el('p', { id: 'theme-hint', className: 'field__hint' });
   const refreshThemeHint = () => {
     const scheme = getSystemScheme() === 'dark' ? 'ciemnego' : 'jasnego';
     themeHint.textContent =
@@ -95,131 +177,82 @@ export function buildAppearanceCard(ctx: CardContext): {
         : `Motyw systemu: ${getSystemScheme() === 'dark' ? 'ciemny' : 'jasny'}. Ręczny wybór jest zapamiętany.`;
   };
 
-  const applyThemeSelectionUi = (mode: ThemeMode) => {
-    for (const [value, btn] of themeButtons.entries()) {
-      const active = value === mode;
-      btn.setAttribute('aria-checked', String(active));
-      btn.setAttribute('tabindex', active ? '0' : '-1');
-    }
-    refreshThemeHint();
-  };
-
-  const selectTheme = (mode: ThemeMode, focusButton = false) => {
-    const previous = ctx.getSettings()?.theme ?? 'system';
-    applyTheme(mode);
-    ctx.setThemeLocal(mode);
-    applyThemeSelectionUi(mode);
-    if (focusButton) themeButtons.get(mode)?.focus();
-    void ctx.persistPatch({ theme: mode }, `Motyw: ${THEME_MODE_LABELS[mode]}`).catch((err) => {
-      applyTheme(previous);
-      ctx.setThemeLocal(previous);
-      applyThemeSelectionUi(previous);
-      ctx.toast.show(err instanceof Error ? err.message : 'Błąd zapisu motywu', 'error');
-    });
-  };
-
-  for (const opt of THEME_OPTIONS) {
-    const btn = el(
-      'button',
-      {
-        className: 'segmented-control__item',
-        attrs: {
-          type: 'button',
-          role: 'radio',
-          'aria-checked': String(ctx.settings.theme === opt.value),
-          tabindex: ctx.settings.theme === opt.value ? '0' : '-1',
-        },
-      },
-      [createIcon(opt.icon, 14), el('span', { text: THEME_MODE_LABELS[opt.value] })]
-    );
-    btn.addEventListener('click', () => selectTheme(opt.value));
-    themeButtons.set(opt.value, btn);
-    themeGroup.append(btn);
-  }
-
-  themeGroup.addEventListener('keydown', (event) => {
-    const order: ThemeMode[] = ['system', 'light', 'dark'];
-    const current = ctx.getSettings()?.theme ?? 'system';
-    const index = order.indexOf(current);
-    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
-      event.preventDefault();
-      selectTheme(order[(index + 1) % order.length], true);
-    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
-      event.preventDefault();
-      selectTheme(order[(index - 1 + order.length) % order.length], true);
-    } else if (event.key === 'Home') {
-      event.preventDefault();
-      selectTheme(order[0], true);
-    } else if (event.key === 'End') {
-      event.preventDefault();
-      selectTheme(order[order.length - 1], true);
-    }
+  const themeControl = createSegmentedRadioGroup<ThemeMode>({
+    label: 'Motyw interfejsu',
+    describedById: 'theme-hint',
+    options: THEME_OPTIONS.map((opt) => ({
+      value: opt.value,
+      label: THEME_MODE_LABELS[opt.value],
+      icon: opt.icon,
+    })),
+    initialValue: ctx.settings.theme,
+    getCurrentValue: () => ctx.getSettings()?.theme ?? 'system',
+    onSelect: (mode) => {
+      const previous = ctx.getSettings()?.theme ?? 'system';
+      applyTheme(mode);
+      ctx.setThemeLocal(mode);
+      themeControl.sync(mode);
+      refreshThemeHint();
+      void ctx.persistPatch({ theme: mode }, `Motyw: ${THEME_MODE_LABELS[mode]}`).catch((err) => {
+        applyTheme(previous);
+        ctx.setThemeLocal(previous);
+        themeControl.sync(previous);
+        refreshThemeHint();
+        ctx.toast.show(err instanceof Error ? err.message : 'Błąd zapisu motywu', 'error');
+      });
+    },
   });
 
   refreshThemeHint();
 
-  const surfaceButtons = new Map<OpenSurface, HTMLButtonElement>();
-  const surfaceGroup = el('div', {
-    className: 'segmented-control segmented-control--lg',
-    attrs: { role: 'radiogroup', 'aria-label': 'Domyślny widok po kliknięciu ikony' },
+  const densityControl = createSegmentedRadioGroup<DensityMode>({
+    label: 'Gęstość listy kart',
+    describedById: 'density-hint',
+    options: DENSITY_OPTIONS.map((opt) => ({
+      value: opt.value,
+      label: DENSITY_MODE_LABELS[opt.value],
+      icon: opt.icon,
+    })),
+    initialValue: ctx.settings.density,
+    getCurrentValue: () => ctx.getSettings()?.density ?? 'comfortable',
+    onSelect: (mode) => {
+      const previous = ctx.getSettings()?.density ?? 'comfortable';
+      applyDensity(mode);
+      ctx.setDensityLocal(mode);
+      densityControl.sync(mode);
+      void ctx
+        .persistPatch({ density: mode }, `Gęstość: ${DENSITY_MODE_LABELS[mode]}`)
+        .catch((err) => {
+          applyDensity(previous);
+          ctx.setDensityLocal(previous);
+          densityControl.sync(previous);
+          ctx.toast.show(err instanceof Error ? err.message : 'Błąd zapisu gęstości', 'error');
+        });
+    },
   });
 
-  const applySurfaceSelectionUi = (surface: OpenSurface) => {
-    for (const [value, btn] of surfaceButtons.entries()) {
-      const active = value === surface;
-      btn.setAttribute('aria-checked', String(active));
-      btn.setAttribute('tabindex', active ? '0' : '-1');
-    }
-  };
-
-  const selectSurface = (surface: OpenSurface, focusButton = false) => {
-    const previous = ctx.getSettings()?.openSurface ?? 'popup';
-    applySurfaceSelectionUi(surface);
-    if (focusButton) surfaceButtons.get(surface)?.focus();
-    void ctx
-      .persistPatch({ openSurface: surface }, `Domyślny widok: ${OPEN_SURFACE_LABELS[surface]}`)
-      .catch((err) => {
-        applySurfaceSelectionUi(previous);
-        ctx.toast.show(err instanceof Error ? err.message : 'Błąd zapisu widoku', 'error');
-      });
-  };
-
-  for (const opt of SURFACE_OPTIONS) {
-    const btn = el(
-      'button',
-      {
-        className: 'segmented-control__item',
-        attrs: {
-          type: 'button',
-          role: 'radio',
-          'aria-checked': String(ctx.settings.openSurface === opt.value),
-          tabindex: ctx.settings.openSurface === opt.value ? '0' : '-1',
-        },
-      },
-      [createIcon(opt.icon, 14), el('span', { text: OPEN_SURFACE_LABELS[opt.value] })]
-    );
-    btn.addEventListener('click', () => selectSurface(opt.value));
-    surfaceButtons.set(opt.value, btn);
-    surfaceGroup.append(btn);
-  }
-
-  surfaceGroup.addEventListener('keydown', (event) => {
-    const order: OpenSurface[] = ['popup', 'sidepanel'];
-    const current = ctx.getSettings()?.openSurface ?? 'popup';
-    const index = order.indexOf(current);
-    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
-      event.preventDefault();
-      selectSurface(order[(index + 1) % order.length], true);
-    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
-      event.preventDefault();
-      selectSurface(order[(index - 1 + order.length) % order.length], true);
-    } else if (event.key === 'Home') {
-      event.preventDefault();
-      selectSurface(order[0], true);
-    } else if (event.key === 'End') {
-      event.preventDefault();
-      selectSurface(order[order.length - 1], true);
-    }
+  const surfaceControl = createSegmentedRadioGroup<OpenSurface>({
+    label: 'Domyślny widok po kliknięciu ikony',
+    describedById: 'surface-hint',
+    options: SURFACE_OPTIONS.map((opt) => ({
+      value: opt.value,
+      label: OPEN_SURFACE_LABELS[opt.value],
+      icon: opt.icon,
+    })),
+    initialValue: ctx.settings.openSurface,
+    getCurrentValue: () => ctx.getSettings()?.openSurface ?? 'popup',
+    onSelect: (surface) => {
+      const previous = ctx.getSettings()?.openSurface ?? 'popup';
+      ctx.setSurfaceLocal(surface);
+      surfaceControl.sync(surface);
+      void ctx
+        .persistPatch({ openSurface: surface }, `Domyślny widok: ${OPEN_SURFACE_LABELS[surface]}`)
+        .catch((err) => {
+          ctx.setSurfaceLocal(previous);
+          surfaceControl.sync(previous);
+          ctx.toast.show(err instanceof Error ? err.message : 'Błąd zapisu widoku', 'error');
+        });
+    },
   });
 
   const card = el('section', { className: 'options-card' }, [
@@ -227,26 +260,45 @@ export function buildAppearanceCard(ctx: CardContext): {
       el('h2', { className: 'options-card__title', text: 'Wygląd i wyświetlanie' }),
       el('p', {
         className: 'options-card__desc',
-        text: 'Wybierz motyw kolorystyczny oraz domyślny sposób otwierania rozszerzenia.',
+        text: 'Wybierz motyw kolorystyczny, gęstość listy oraz domyślny sposób otwierania rozszerzenia.',
       }),
     ]),
     el('div', { className: 'field' }, [
       el('span', { className: 'field__label', text: 'Motyw interfejsu' }),
-      themeGroup,
+      themeControl.group,
       themeHint,
     ]),
     el('hr', { className: 'divider' }),
     el('div', { className: 'field' }, [
-      el('span', { className: 'field__label', text: 'Domyślny widok po kliknięciu ikony' }),
-      surfaceGroup,
+      el('span', { className: 'field__label', text: 'Gęstość listy kart' }),
+      densityControl.group,
       el('p', {
+        id: 'density-hint',
+        className: 'field__hint',
+        text: 'Tryb kompaktowy mieści więcej kart na ekranie, zachowując pełny rozmiar obszarów kliknięcia.',
+      }),
+    ]),
+    el('hr', { className: 'divider' }),
+    el('div', { className: 'field' }, [
+      el('span', { className: 'field__label', text: 'Domyślny widok po kliknięciu ikony' }),
+      surfaceControl.group,
+      el('p', {
+        id: 'surface-hint',
         className: 'field__hint',
         text: 'Panel boczny pozostaje otwarty obok stron podczas przeglądania i porządkowania kart. W każdej chwili możesz go też otworzyć przyciskiem w nagłówku popupu.',
       }),
     ]),
   ]);
 
-  return { card, syncThemeControls: applyThemeSelectionUi, updateThemeHint: refreshThemeHint };
+  return {
+    card,
+    syncThemeControls: (mode) => {
+      themeControl.sync(mode);
+      refreshThemeHint();
+    },
+    syncDensityControls: densityControl.sync,
+    updateThemeHint: refreshThemeHint,
+  };
 }
 
 export function buildMatchingCard(ctx: CardContext): HTMLElement {

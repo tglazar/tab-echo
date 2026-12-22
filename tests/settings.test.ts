@@ -41,10 +41,15 @@ describe('settings helpers', () => {
 
     const invalidTheme = mergeSettings({
       theme: 'sepia' as never,
+      density: 'ultra' as never,
       openSurface: 'floating' as never,
     });
     expect(invalidTheme.theme).toBe('system');
+    expect(invalidTheme.density).toBe('comfortable');
     expect(invalidTheme.openSurface).toBe('popup');
+
+    const compact = mergeSettings({ density: 'compact' });
+    expect(compact.density).toBe('compact');
   });
 
   it('parses whitelist input separated by newlines, commas, or spaces', () => {

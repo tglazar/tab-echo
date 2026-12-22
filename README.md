@@ -56,7 +56,7 @@
 - **Auto-dedup (optional)** — automatically close newly opened duplicate tabs and optionally focus the existing tab.
 - **Domain-based tab grouping (optional)** — group tabs by domain while reusing existing matching tab groups.
 - **Tab-bar highlighting & context menus** — highlight duplicate tabs directly on Chrome's tab strip or trigger actions from the right-click menu.
-- **Zero-flicker theming** — light, dark, and system themes initialized synchronously before CSS loads.
+- **Zero-flicker theming & density** — light, dark, and system themes plus comfortable/compact list density initialized synchronously before CSS loads, paired with a privacy-safe local popup cache (never used for Incognito windows) for instant rendering.
 
 ---
 

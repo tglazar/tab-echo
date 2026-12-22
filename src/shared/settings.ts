@@ -1,5 +1,6 @@
 import type {
   DedupScope,
+  DensityMode,
   KeepStrategy,
   OpenSurface,
   TabEchoSettings,
@@ -12,6 +13,7 @@ export const STORAGE_KEY = 'tabecho_settings';
 
 export const DEFAULT_SETTINGS: TabEchoSettings = {
   theme: 'system',
+  density: 'comfortable',
   openSurface: 'popup',
   matchMode: 'exact',
   scope: 'window',
@@ -31,6 +33,8 @@ export const DEFAULT_SETTINGS: TabEchoSettings = {
 };
 
 const VALID_THEMES = new Set<ThemeMode>(['system', 'light', 'dark']);
+
+const VALID_DENSITIES = new Set<DensityMode>(['comfortable', 'compact']);
 
 const VALID_OPEN_SURFACES = new Set<OpenSurface>(['popup', 'sidepanel']);
 
@@ -103,6 +107,7 @@ export function mergeSettings(
 
   const record = raw as Record<string, unknown>;
   const rawTheme = record.theme;
+  const rawDensity = record.density;
   const rawOpenSurface = record.openSurface;
   const rawMatchMode = record.matchMode;
   const rawScope = record.scope;
@@ -132,6 +137,10 @@ export function mergeSettings(
       typeof rawTheme === 'string' && VALID_THEMES.has(rawTheme as ThemeMode)
         ? (rawTheme as ThemeMode)
         : base.theme,
+    density:
+      typeof rawDensity === 'string' && VALID_DENSITIES.has(rawDensity as DensityMode)
+        ? (rawDensity as DensityMode)
+        : base.density,
     openSurface:
       typeof rawOpenSurface === 'string' && VALID_OPEN_SURFACES.has(rawOpenSurface as OpenSurface)
         ? (rawOpenSurface as OpenSurface)
