@@ -1,0 +1,148 @@
+import { mergeSettings } from '../shared/settings';
+import { POPUP_CACHE_KEY, type PopupStatePayload, type TabSnapshot } from '../shared/types';
+
+export { POPUP_CACHE_KEY };
+export const POPUP_CACHE_TTL_MS = 5 * 60 * 1000;
+export const MAX_CACHED_WINDOWS = 4;
+export const MAX_CACHED_DATA_FAVICON_LEN = 2048;
+
+interface CachedPopupEntry {
+  cachedAt: number;
+  payload: Omit<PopupStatePayload, 'latestUndoBatch'>;
+}
+
+type PopupCacheMap = Record<string, CachedPopupEntry>;
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isValidPayload(value: unknown): value is Omit<PopupStatePayload, 'latestUndoBatch'> {
+  if (!isPlainObject(value)) return false;
+  return (
+    isPlainObject(value.settings) &&
+    typeof value.currentWindowId === 'number' &&
+    (value.activeTabId === null || typeof value.activeTabId === 'number') &&
+    Array.isArray(value.groups) &&
+    Array.isArray(value.allTabs) &&
+    typeof value.totalDuplicateCount === 'number' &&
+    typeof value.allWindowsDuplicateCount === 'number'
+  );
+}
+
+function toCacheMap(raw: unknown): PopupCacheMap {
+  if (!isPlainObject(raw)) return {};
+  const map: PopupCacheMap = {};
+  for (const [key, entry] of Object.entries(raw)) {
+    if (
+      isPlainObject(entry) &&
+      typeof entry.cachedAt === 'number' &&
+      Number.isFinite(entry.cachedAt) &&
+      isValidPayload(entry.payload)
+    ) {
+      map[key] = {
+        cachedAt: entry.cachedAt,
+        payload: entry.payload,
+      };
+    }
+  }
+  return map;
+}
+
+export function hasIncognitoTabs(payload: PopupStatePayload): boolean {
+  if (payload.allTabs.some((tab) => Boolean(tab.incognito))) return true;
+  return payload.groups.some((group) => group.tabs.some((tab) => Boolean(tab.incognito)));
+}
+
+function sanitizeTabForCache(tab: TabSnapshot): TabSnapshot {
+  if (
+    tab.favIconUrl &&
+    tab.favIconUrl.startsWith('data:') &&
+    tab.favIconUrl.length > MAX_CACHED_DATA_FAVICON_LEN
+  ) {
+    const { favIconUrl: _dropped, ...rest } = tab;
+    return rest;
+  }
+  return tab;
+}
+
+function sanitizePayloadForCache(
+  payload: PopupStatePayload
+): Omit<PopupStatePayload, 'latestUndoBatch'> {
+  const { latestUndoBatch: _ignored, ...rest } = payload;
+  return {
+    ...rest,
+    allTabs: rest.allTabs.map(sanitizeTabForCache),
+    groups: rest.groups.map((group) => ({
+      ...group,
+      tabs: group.tabs.map(sanitizeTabForCache),
+    })),
+  };
+}
+
+export function readValidCachedPayload(
+  raw: unknown,
+  windowId: number,
+  now = Date.now()
+): PopupStatePayload | null {
+  const map = toCacheMap(raw);
+  const entry = map[String(windowId)];
+  if (!entry) return null;
+  if (now - entry.cachedAt > POPUP_CACHE_TTL_MS || entry.cachedAt > now + 60_000) {
+    return null;
+  }
+  return {
+    ...entry.payload,
+    settings: mergeSettings(entry.payload.settings),
+    latestUndoBatch: undefined,
+  };
+}
+
+export function buildNextCacheMap(
+  raw: unknown,
+  windowId: number,
+  payload: PopupStatePayload,
+  now = Date.now()
+): PopupCacheMap {
+  const map = toCacheMap(raw);
+  if (hasIncognitoTabs(payload)) {
+    delete map[String(windowId)];
+    return map;
+  }
+
+  map[String(windowId)] = {
+    cachedAt: now,
+    payload: sanitizePayloadForCache(payload),
+  };
+
+  const entries = Object.entries(map).sort((a, b) => b[1].cachedAt - a[1].cachedAt);
+  const trimmed: PopupCacheMap = {};
+  for (const [key, entry] of entries.slice(0, MAX_CACHED_WINDOWS)) {
+    trimmed[key] = entry;
+  }
+  return trimmed;
+}
+
+export async function loadCachedPopupState(windowId: number): Promise<PopupStatePayload | null> {
+  if (!chrome.storage?.local?.get) return null;
+  try {
+    const data = await chrome.storage.local.get(POPUP_CACHE_KEY);
+    return readValidCachedPayload(data[POPUP_CACHE_KEY], windowId);
+  } catch {
+    return null;
+  }
+}
+
+export async function saveCachedPopupState(
+  windowId: number,
+  payload: PopupStatePayload
+): Promise<void> {
+  if (!chrome.storage?.local?.get || !chrome.storage?.local?.set) return;
+  try {
+    const existing = await chrome.storage.local.get(POPUP_CACHE_KEY);
+    const next = buildNextCacheMap(existing[POPUP_CACHE_KEY], windowId, payload);
+    await chrome.storage.local.set({ [POPUP_CACHE_KEY]: next });
+  } catch {
+    // Ignore storage quota or restriction errors for ephemeral cache
+  }
+}

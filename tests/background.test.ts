@@ -10,8 +10,11 @@ import {
 } from '../src/background/actions';
 import { refreshBadge, scheduleBadgeRefresh } from '../src/background/badge';
 import { syncActionSurface } from '../src/background/side-panel';
+import { toTabSnapshot } from '../src/background/snapshots';
 import {
+  RESTORED_TAB_GRACE_MS,
   SESSION_UNDO_KEY,
+  clearRestoredTabGuard,
   getLatestUndoBatchMeta,
   restoreClosedTabs,
 } from '../src/background/undo';
@@ -519,5 +522,69 @@ describe('background actions and concurrency', () => {
     const restored = await restoreClosedTabs(closeRes.undoBatchId!);
     expect(restored.restoredCount).toBe(2);
     expect(state.tabs).toHaveLength(2);
+  });
+
+  it('keeps restored tabs protected from delayed tabs.onUpdated auto-dedup until TTL expires or tab closes', async () => {
+    vi.useFakeTimers();
+    const settings: TabEchoSettings = {
+      ...DEFAULT_SETTINGS,
+      autoDedup: { enabled: true, focusExisting: false },
+    };
+    const { state, mockChrome } = setupMockChrome(settings);
+    state.tabs.push(
+      makeChromeTab({ id: 1, windowId: 1, index: 0, url: 'https://dup.example/' }),
+      makeChromeTab({ id: 2, windowId: 1, index: 1, url: 'https://dup.example/' })
+    );
+
+    const closeRes = await closeTabs([1, 2]);
+    const restored = await restoreClosedTabs(closeRes.undoBatchId!);
+    expect(restored.restoredCount).toBe(2);
+
+    const secondRestored = state.tabs[1]!;
+
+    // Delayed tabs.onUpdated after restoreClosedTabs has already resolved
+    await maybeAutoDedup(secondRestored);
+    expect(state.tabs).toHaveLength(2);
+    expect(mockChrome.tabs.remove).toHaveBeenCalledTimes(1);
+
+    // After clearing the guard, auto-dedup applies normally again
+    clearRestoredTabGuard(secondRestored.id!);
+    await maybeAutoDedup(secondRestored);
+    expect(state.tabs).toHaveLength(1);
+    expect(mockChrome.tabs.remove).toHaveBeenCalledTimes(2);
+
+    // Verify TTL expiry on the first restored tab after a new duplicate appears
+    const firstRestored = state.tabs[0]!;
+    state.tabs.push(makeChromeTab({ id: 50, windowId: 1, index: 2, url: 'https://dup.example/' }));
+    await vi.advanceTimersByTimeAsync(RESTORED_TAB_GRACE_MS + 10);
+    await maybeAutoDedup(firstRestored);
+    expect(state.tabs.map((t) => t.id)).toEqual([50]);
+  });
+
+  it('preserves incognito flag in toTabSnapshot and only skips restored URL within grace window', async () => {
+    const incognitoSnap = toTabSnapshot(
+      makeChromeTab({ id: 7, url: 'https://secret.example/', incognito: true })
+    );
+    expect(incognitoSnap?.incognito).toBe(true);
+
+    const settings: TabEchoSettings = {
+      ...DEFAULT_SETTINGS,
+      autoDedup: { enabled: true, focusExisting: false },
+    };
+    const { state, mockChrome } = setupMockChrome(settings);
+    state.tabs.push(
+      makeChromeTab({ id: 1, windowId: 1, index: 0, url: 'https://orig.example/' }),
+      makeChromeTab({ id: 2, windowId: 1, index: 1, url: 'https://other.example/' })
+    );
+
+    const closeRes = await closeTabs([1]);
+    const restored = await restoreClosedTabs(closeRes.undoBatchId!);
+    expect(restored.restoredCount).toBe(1);
+
+    const restoredTab = state.tabs.find((t) => t.url === 'https://orig.example/')!;
+    // Navigating the restored tab manually to a different duplicate URL MUST trigger auto-dedup
+    await maybeAutoDedup({ ...restoredTab, url: 'https://other.example/' });
+    expect(mockChrome.tabs.remove).toHaveBeenCalledWith(restoredTab.id);
+    expect(state.tabs.map((t) => t.id)).toEqual([2]);
   });
 });

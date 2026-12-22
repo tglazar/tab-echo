@@ -4,10 +4,12 @@ import { fuzzyMatchFields, prepareFuzzyQuery } from '../shared/fuzzy';
 import { countLabelPl } from '../shared/pluralize';
 import { getSelectionSummary } from '../shared/selection';
 import {
+  DENSITY_MODE_LABELS,
   SCOPE_LABELS,
   THEME_MODE_LABELS,
   WINDOW_ID_NONE,
   type DedupScope,
+  type DensityMode,
   type DuplicateGroup,
   type PopupStatePayload,
   type ThemeMode,
@@ -47,6 +49,7 @@ export interface CommandActions {
   onSwitchView: (view: ActiveView) => void;
   onSidePanelAction: () => void;
   onSetTheme: (theme: ThemeMode) => void;
+  onSetDensity: (density: DensityMode) => void;
   onOpenOptions: () => void;
   onToggleSelectAllVisible: () => void;
   onClearSelection: () => void;
@@ -308,6 +311,24 @@ export function buildCommands(ctx: CommandContext): CommandItem[] {
       icon: 'moon',
       badge: data.settings.theme === 'dark' ? 'Aktywny' : undefined,
       run: () => ctx.onSetTheme('dark'),
+    },
+    {
+      id: 'density-comfortable',
+      label: `Gęstość: ${DENSITY_MODE_LABELS.comfortable}`,
+      description: 'Więcej odstępów i większa czytelność wierszy',
+      keywords: ['density', 'comfortable', 'gestosc', 'wygodny', 'widok', 'spacing'],
+      icon: 'density-comfortable',
+      badge: data.settings.density === 'comfortable' ? 'Aktywny' : undefined,
+      run: () => ctx.onSetDensity('comfortable'),
+    },
+    {
+      id: 'density-compact',
+      label: `Gęstość: ${DENSITY_MODE_LABELS.compact}`,
+      description: 'Więcej kart widocznych jednocześnie na ekranie',
+      keywords: ['density', 'compact', 'gestosc', 'kompaktowy', 'ciasny', 'widok'],
+      icon: 'density-compact',
+      badge: data.settings.density === 'compact' ? 'Aktywny' : undefined,
+      run: () => ctx.onSetDensity('compact'),
     },
     {
       id: 'select-all-visible',

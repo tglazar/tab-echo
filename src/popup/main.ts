@@ -1,6 +1,7 @@
 import { countLabelPl } from '../shared/pluralize';
 import { pruneSelection } from '../shared/selection';
 import {
+  DENSITY_MODE_LABELS,
   OPEN_SURFACE_LABELS,
   SCOPE_LABELS,
   SESSION_UNDO_KEY,
@@ -9,6 +10,7 @@ import {
   type CloseDuplicatesResult,
   type CloseTabResult,
   type DedupScope,
+  type DensityMode,
   type DuplicateGroup,
   type GroupByDomainResult,
   type HighlightTabsResult,
@@ -22,8 +24,14 @@ import {
 } from '../shared/types';
 import { createToastController } from '../ui/components/toast';
 import { sendExtensionMessage } from '../ui/messaging';
-import { applyTheme, subscribeExternalThemeChanges } from '../ui/theme';
+import {
+  applyDensity,
+  applyTheme,
+  subscribeExternalDensityChanges,
+  subscribeExternalThemeChanges,
+} from '../ui/theme';
 import { createBulkActionHandlers } from './bulk-actions';
+import { loadCachedPopupState, saveCachedPopupState } from './cache';
 import { isCommandQuery, type CommandItem } from './commands';
 import { bindKeyboardShortcuts } from './keyboard';
 import {
@@ -50,15 +58,30 @@ if (!root) {
 
 const isSidePanel = document.documentElement.classList.contains('is-sidepanel');
 let hostWindowId: number | undefined;
-if (chrome.windows?.getCurrent) {
-  void chrome.windows
+let canUsePopupCache = false;
+let didCacheInSidePanel = false;
+let hasLiveState = false;
+let windowContextPromise: Promise<void> | null = null;
+
+function ensureWindowContext(): Promise<void> {
+  if (windowContextPromise) return windowContextPromise;
+  if (!chrome.windows?.getCurrent) {
+    windowContextPromise = Promise.resolve();
+    return windowContextPromise;
+  }
+  windowContextPromise = chrome.windows
     .getCurrent()
     .then((win) => {
       if (win.id !== undefined) {
         hostWindowId = win.id;
       }
+      // Fail-closed: enable local popup cache only after confirming a non-Incognito window.
+      canUsePopupCache = win.incognito === false;
     })
-    .catch(() => {});
+    .catch(() => {
+      canUsePopupCache = false;
+    });
+  return windowContextPromise;
 }
 
 const toast = createToastController(document.body);
@@ -91,6 +114,7 @@ const callbacks: PopupRenderCallbacks = {
   },
   onSetScope: (scope) => void handleSetScope(scope),
   onSetTheme: (theme) => void handleSetTheme(theme),
+  onSetDensity: (density) => void handleSetDensity(density),
   onSwitchView: (view) => switchView(view),
   onToggleAutoDedup: (checked) => void handleToggleAutoDedup(checked),
   ...bulkActions,
@@ -135,14 +159,7 @@ let refreshSeq = 0;
 async function refreshState(): Promise<void> {
   const seq = ++refreshSeq;
   try {
-    if (hostWindowId === undefined && chrome.windows?.getCurrent) {
-      try {
-        const win = await chrome.windows.getCurrent();
-        if (win.id !== undefined) hostWindowId = win.id;
-      } catch {
-        // Fallback to background focused window lookup
-      }
-    }
+    await ensureWindowContext();
     const nextData = await sendExtensionMessage<PopupStatePayload>({
       type: 'GET_POPUP_STATE',
       windowId: hostWindowId,
@@ -151,12 +168,22 @@ async function refreshState(): Promise<void> {
     if (hostWindowId === undefined && nextData.currentWindowId !== WINDOW_ID_NONE) {
       hostWindowId = nextData.currentWindowId;
     }
+    hasLiveState = true;
     ui.data = nextData;
     applyTheme(nextData.settings.theme);
+    applyDensity(nextData.settings.density);
     pruneKeeperOverrides(nextData, ui.keeperOverrides);
     const validTabIds = new Set(nextData.allTabs.map((tab) => tab.id));
     ui.selectionAnchorId = pruneSelection(ui.selectedTabIds, validTabIds, ui.selectionAnchorId);
     render();
+    if (
+      canUsePopupCache &&
+      (!isSidePanel || !didCacheInSidePanel) &&
+      nextData.currentWindowId !== WINDOW_ID_NONE
+    ) {
+      didCacheInSidePanel = true;
+      void saveCachedPopupState(nextData.currentWindowId, nextData);
+    }
   } catch (err) {
     if (seq !== refreshSeq) return;
     const message = err instanceof Error ? err.message : 'Nie udało się pobrać listy kart.';
@@ -167,6 +194,8 @@ async function refreshState(): Promise<void> {
 async function runAction<T>(fn: () => Promise<T>, onSuccess: (res: T) => void): Promise<void> {
   if (ui.busy) return;
   ui.busy = true;
+  // Invalidate any in-flight refreshState() started before this action.
+  refreshSeq += 1;
   if (ui.data) {
     const effectiveGroups = getEffectiveGroups(ui.data, ui.keeperOverrides);
     renderHeaderActions(shell, ui, ui.data, effectiveGroups, callbacks);
@@ -377,6 +406,10 @@ async function handleCloseTab(tab: TabSnapshot): Promise<void> {
   await runAction(
     () => sendExtensionMessage<CloseTabResult>({ type: 'CLOSE_TAB', tabId: tab.id }),
     (res) => {
+      if (res.closedCount === 0) {
+        toast.show('Ta karta została już zamknięta', 'info', 2000);
+        return;
+      }
       toast.show('Zamknięto kartę', 'info', {
         durationMs: 6000,
         action: res.undoBatchId
@@ -476,7 +509,10 @@ async function handleHighlightActiveDuplicates(): Promise<void> {
 }
 
 async function handleSetTheme(theme: ThemeMode): Promise<void> {
-  if (ui.data?.settings.theme === theme) return;
+  const previous = ui.data?.settings.theme;
+  if (previous === theme) return;
+  applyTheme(theme);
+  if (ui.data) ui.data.settings.theme = theme;
   try {
     const updated = await sendExtensionMessage<TabEchoSettings>({
       type: 'UPDATE_SETTINGS',
@@ -485,10 +521,36 @@ async function handleSetTheme(theme: ThemeMode): Promise<void> {
     if (ui.data) {
       ui.data.settings = updated;
     }
-    applyTheme(theme);
     toast.show(`Motyw: ${THEME_MODE_LABELS[theme]}`, 'info', 1800);
   } catch (err) {
+    if (previous) {
+      applyTheme(previous);
+      if (ui.data) ui.data.settings.theme = previous;
+    }
     toast.show(err instanceof Error ? err.message : 'Nie udało się zmienić motywu.', 'error');
+  }
+}
+
+async function handleSetDensity(density: DensityMode): Promise<void> {
+  const previous = ui.data?.settings.density;
+  if (previous === density) return;
+  applyDensity(density);
+  if (ui.data) ui.data.settings.density = density;
+  try {
+    const updated = await sendExtensionMessage<TabEchoSettings>({
+      type: 'UPDATE_SETTINGS',
+      patch: { density },
+    });
+    if (ui.data) {
+      ui.data.settings = updated;
+    }
+    toast.show(`Gęstość: ${DENSITY_MODE_LABELS[density]}`, 'info', 1800);
+  } catch (err) {
+    if (previous) {
+      applyDensity(previous);
+      if (ui.data) ui.data.settings.density = previous;
+    }
+    toast.show(err instanceof Error ? err.message : 'Nie udało się zmienić gęstości.', 'error');
   }
 }
 
@@ -605,6 +667,13 @@ subscribeExternalThemeChanges((theme) => {
   }
 });
 
+subscribeExternalDensityChanges((density) => {
+  applyDensity(density, false);
+  if (ui.data) {
+    ui.data.settings.density = density;
+  }
+});
+
 let liveRefreshTimer: number | undefined;
 function scheduleLiveRefresh(): void {
   if (liveRefreshTimer !== undefined) {
@@ -648,4 +717,23 @@ if (chrome.storage?.onChanged) {
   });
 }
 
-void refreshState();
+async function bootstrap(): Promise<void> {
+  await ensureWindowContext();
+  const refreshPromise = refreshState();
+  if (canUsePopupCache && hostWindowId !== undefined) {
+    const cached = await loadCachedPopupState(hostWindowId);
+    if (cached && !hasLiveState && ui.data === null) {
+      try {
+        ui.data = cached;
+        // Keep theme/density initialized synchronously by theme-init.js/localStorage
+        // so stale cache never flashes or overwrites settings changed in Options.
+        render();
+      } catch {
+        ui.data = null;
+      }
+    }
+  }
+  await refreshPromise;
+}
+
+void bootstrap();

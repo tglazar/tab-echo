@@ -6,12 +6,13 @@ import {
   mergeSettings,
   saveSettings,
 } from '../shared/settings';
-import type {
-  CloseTabResult,
-  ExtensionMessage,
-  ExtensionResponse,
-  HighlightTabsResult,
-  TabEchoSettings,
+import {
+  POPUP_CACHE_KEY,
+  type CloseTabResult,
+  type ExtensionMessage,
+  type ExtensionResponse,
+  type HighlightTabsResult,
+  type TabEchoSettings,
 } from '../shared/types';
 import {
   buildPopupState,
@@ -46,7 +47,31 @@ import {
 } from './context-menus';
 import { syncActionSurface } from './side-panel';
 import { toTabSnapshot } from './snapshots';
-import { recordUndoBatch, restoreClosedTabs } from './undo';
+import { clearRestoredTabGuard, recordUndoBatch, restoreClosedTabs } from './undo';
+
+let suppressNextSyncChange = false;
+
+function invalidatePopupCache(): void {
+  if (!chrome.storage?.local?.remove) return;
+  void chrome.storage.local.remove(POPUP_CACHE_KEY).catch(() => {});
+}
+
+async function applySettingsSideEffects(
+  nextSettings: TabEchoSettings,
+  prevSettings?: TabEchoSettings
+): Promise<void> {
+  invalidatePopupCache();
+  if (!prevSettings || prevSettings.openSurface !== nextSettings.openSurface) {
+    await syncActionSurface(nextSettings);
+  }
+  if (
+    !prevSettings ||
+    prevSettings.domainGrouping.enabled !== nextSettings.domainGrouping.enabled
+  ) {
+    await registerContextMenus(nextSettings);
+  }
+  await refreshBadge(true);
+}
 
 async function handleMessage(message: ExtensionMessage): Promise<ExtensionResponse> {
   switch (message.type) {
@@ -99,9 +124,15 @@ async function handleMessage(message: ExtensionMessage): Promise<ExtensionRespon
       } catch {
         // Tab may already be closing or inaccessible
       }
-      await chrome.tabs.remove(message.tabId);
+      let closedCount = 0;
+      try {
+        await chrome.tabs.remove(message.tabId);
+        closedCount = 1;
+      } catch {
+        // Tab may already be closed (e.g. clicked from cached state)
+      }
       await refreshBadge(true);
-      return { ok: true, data: { closedCount: 1, undoBatchId } satisfies CloseTabResult };
+      return { ok: true, data: { closedCount, undoBatchId } satisfies CloseTabResult };
     }
     case 'CLOSE_TABS': {
       const data = await closeTabs(message.tabIds);
@@ -139,17 +170,28 @@ async function handleMessage(message: ExtensionMessage): Promise<ExtensionRespon
     case 'UPDATE_SETTINGS': {
       const current = await loadSettings();
       const updated = mergeSettings(message.patch, current);
-      const saved = await saveSettings(updated);
-      await syncActionSurface(saved);
-      await registerContextMenus(saved);
-      await refreshBadge(true);
+      suppressNextSyncChange = true;
+      let saved: TabEchoSettings;
+      try {
+        saved = await saveSettings(updated);
+      } catch (err) {
+        suppressNextSyncChange = false;
+        throw err;
+      }
+      await applySettingsSideEffects(saved, current);
       return { ok: true, data: saved };
     }
     case 'RESET_SETTINGS': {
-      const saved = await saveSettings(DEFAULT_SETTINGS);
-      await syncActionSurface(saved);
-      await registerContextMenus(saved);
-      await refreshBadge(true);
+      const current = await loadSettings();
+      suppressNextSyncChange = true;
+      let saved: TabEchoSettings;
+      try {
+        saved = await saveSettings(DEFAULT_SETTINGS);
+      } catch (err) {
+        suppressNextSyncChange = false;
+        throw err;
+      }
+      await applySettingsSideEffects(saved, current);
       return { ok: true, data: saved };
     }
   }
@@ -218,7 +260,10 @@ chrome.tabs.onUpdated.addListener((_tabId, changeInfo, tab) => {
   }
 });
 
-chrome.tabs.onRemoved.addListener(() => scheduleBadgeRefresh());
+chrome.tabs.onRemoved.addListener((tabId) => {
+  clearRestoredTabGuard(tabId);
+  scheduleBadgeRefresh();
+});
 chrome.tabs.onActivated.addListener(() => scheduleBadgeRefresh());
 chrome.tabs.onMoved.addListener(() => scheduleBadgeRefresh());
 chrome.tabs.onAttached.addListener(() => scheduleBadgeRefresh());
@@ -237,12 +282,17 @@ chrome.windows.onFocusChanged.addListener((windowId) => {
 
 chrome.storage.onChanged.addListener((changes, areaName) => {
   if (areaName === 'sync' && changes[STORAGE_KEY]) {
+    if (suppressNextSyncChange) {
+      suppressNextSyncChange = false;
+      return;
+    }
+    const prevSettings = changes[STORAGE_KEY].oldValue
+      ? mergeSettings(changes[STORAGE_KEY].oldValue as Partial<TabEchoSettings>)
+      : undefined;
     const nextSettings = mergeSettings(
       changes[STORAGE_KEY].newValue as Partial<TabEchoSettings> | undefined
     );
-    void syncActionSurface(nextSettings);
-    void registerContextMenus(nextSettings);
-    void refreshBadge(true);
+    void applySettingsSideEffects(nextSettings, prevSettings);
   }
 });
 

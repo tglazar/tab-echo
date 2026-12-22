@@ -5,17 +5,50 @@ import {
   type TabSnapshot,
   type UndoBatch,
   type UndoBatchSummary,
+  type UrlMatchMode,
 } from '../shared/types';
+import { normalizeTabUrl } from '../shared/url-normalizer';
 import { refreshBadge } from './badge';
 import { getFocusedWindowId } from './snapshots';
 
 export { SESSION_UNDO_KEY };
 export const MAX_UNDO_BATCHES = 5;
+export const RESTORED_TAB_GRACE_MS = 15_000;
+
+interface RestoredTabGuard {
+  url: string;
+  expiresAt: number;
+}
 
 let restoringCount = 0;
+const recentlyRestoredTabs = new Map<number, RestoredTabGuard>();
 
-export function isRestoringClosedTabs(): boolean {
-  return restoringCount > 0;
+function pruneExpiredRestoredTabs(now: number): void {
+  for (const [tabId, entry] of recentlyRestoredTabs.entries()) {
+    if (entry.expiresAt <= now) {
+      recentlyRestoredTabs.delete(tabId);
+    }
+  }
+}
+
+export function isRecentlyRestoredTab(
+  tabId: number,
+  currentUrl?: string,
+  matchMode?: UrlMatchMode
+): boolean {
+  if (restoringCount > 0) return true;
+  const now = Date.now();
+  pruneExpiredRestoredTabs(now);
+  const entry = recentlyRestoredTabs.get(tabId);
+  if (!entry || entry.expiresAt <= now) return false;
+  if (currentUrl !== undefined && matchMode !== undefined) {
+    return normalizeTabUrl(entry.url, matchMode) === normalizeTabUrl(currentUrl, matchMode);
+  }
+  return true;
+}
+
+export function clearRestoredTabGuard(tabId: number): void {
+  recentlyRestoredTabs.delete(tabId);
 }
 
 export async function getLatestUndoBatchMeta(): Promise<UndoBatchSummary | undefined> {
@@ -131,6 +164,13 @@ export async function restoreClosedTabs(batchId: string): Promise<RestoreClosedT
         } catch {
           console.warn('[TabEcho] restoreClosedTabs item error:', err);
         }
+      }
+
+      if (createdTab?.id !== undefined) {
+        recentlyRestoredTabs.set(createdTab.id, {
+          url: record.url,
+          expiresAt: Date.now() + RESTORED_TAB_GRACE_MS,
+        });
       }
 
       if (

@@ -226,6 +226,10 @@ html.is-sidepanel body,
   margin-top: 12px;
 }
 
+html.density-compact .popup-content > * + * {
+  margin-top: 8px;
+}
+
 .summary-line {
   display: flex;
   align-items: center;

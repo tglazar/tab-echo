@@ -17,6 +17,8 @@ import {
   Pin,
   PinOff,
   RotateCcw,
+  Rows2,
+  Rows3,
   Search,
   Settings,
   Shield,
@@ -99,7 +101,9 @@ export type IconName =
   | 'pin-off'
   | 'link'
   | 'file-text'
-  | 'check-square';
+  | 'check-square'
+  | 'density-comfortable'
+  | 'density-compact';
 
 const ICONS: Record<IconName, IconNode> = {
   search: Search,
@@ -131,6 +135,8 @@ const ICONS: Record<IconName, IconNode> = {
   link: Link,
   'file-text': FileText,
   'check-square': SquareCheck,
+  'density-comfortable': Rows2,
+  'density-compact': Rows3,
 };
 
 export function createIcon(name: IconName, size = 14): SVGElement {

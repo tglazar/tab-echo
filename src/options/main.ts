@@ -1,10 +1,21 @@
 import { loadSettings } from '../shared/settings';
-import type { TabEchoSettings, TabEchoSettingsPatch, ThemeMode } from '../shared/types';
+import type {
+  DensityMode,
+  TabEchoSettings,
+  TabEchoSettingsPatch,
+  ThemeMode,
+} from '../shared/types';
 import { createButton } from '../ui/components/button';
 import { createBrandAppIcon, el } from '../ui/components/dom';
 import { createToastController } from '../ui/components/toast';
 import { sendExtensionMessage } from '../ui/messaging';
-import { applyTheme, subscribeExternalThemeChanges, subscribeSystemScheme } from '../ui/theme';
+import {
+  applyDensity,
+  applyTheme,
+  subscribeExternalDensityChanges,
+  subscribeExternalThemeChanges,
+  subscribeSystemScheme,
+} from '../ui/theme';
 import {
   buildAppearanceCard,
   buildAutomationCard,
@@ -27,6 +38,7 @@ let currentSettingsState: TabEchoSettings | null = null;
 let whitelistDebounceTimer: number | undefined;
 let resetConfirmTimer: number | undefined;
 let syncThemeControls: ((mode: ThemeMode) => void) | null = null;
+let syncDensityControls: ((mode: DensityMode) => void) | null = null;
 let updateThemeHint: (() => void) | null = null;
 
 function getExtensionVersion(): string {
@@ -56,6 +68,7 @@ async function persistPatch(
 function renderOptions(settings: TabEchoSettings): void {
   currentSettingsState = settings;
   applyTheme(settings.theme);
+  applyDensity(settings.density);
   if (whitelistDebounceTimer !== undefined) {
     window.clearTimeout(whitelistDebounceTimer);
     whitelistDebounceTimer = undefined;
@@ -161,6 +174,12 @@ function renderOptions(settings: TabEchoSettings): void {
     setThemeLocal: (mode) => {
       if (currentSettingsState) currentSettingsState.theme = mode;
     },
+    setDensityLocal: (mode) => {
+      if (currentSettingsState) currentSettingsState.density = mode;
+    },
+    setSurfaceLocal: (mode) => {
+      if (currentSettingsState) currentSettingsState.openSurface = mode;
+    },
     persistPatch,
     toast,
     getWhitelistTimer: () => whitelistDebounceTimer,
@@ -171,6 +190,7 @@ function renderOptions(settings: TabEchoSettings): void {
 
   const appearance = buildAppearanceCard(ctx);
   syncThemeControls = appearance.syncThemeControls;
+  syncDensityControls = appearance.syncDensityControls;
   updateThemeHint = appearance.updateThemeHint;
 
   const footer = el('footer', { className: 'options-footer' }, [
@@ -200,10 +220,17 @@ subscribeExternalThemeChanges((theme) => {
   syncThemeControls?.(theme);
 });
 
+subscribeExternalDensityChanges((density) => {
+  applyDensity(density, false);
+  if (currentSettingsState) currentSettingsState.density = density;
+  syncDensityControls?.(density);
+});
+
 async function init(): Promise<void> {
   try {
     const settings = await loadSettings();
     applyTheme(settings.theme);
+    applyDensity(settings.density);
     renderOptions(settings);
   } catch (err) {
     toast.show(err instanceof Error ? err.message : 'Nie udało się wczytać ustawień.', 'error');

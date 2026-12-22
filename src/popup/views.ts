@@ -770,15 +770,17 @@ export function renderContent(
 
   const filteredMatches = getFilteredTabResults(ui);
   if (filteredMatches.length === 0) {
-    shell.contentPanel.replaceChildren(
-      renderEmptyState(
-        'Brak wyników',
-        `Nie znaleziono otwartych kart pasujących do frazy „${ui.query.trim()}”.`,
-        'neutral'
-      )
-    );
     ui.focusedRowIndex = -1;
-    renderBulkBar(shell, ui, data, effectiveGroups);
+    replaceContentNodes(shell, ui, [
+      renderEmptyState(
+        hasQuery ? 'Brak wyników' : 'Brak otwartych kart',
+        hasQuery
+          ? `Nie znaleziono otwartych kart pasujących do frazy „${ui.query.trim()}”.`
+          : 'W wybranym zakresie nie ma żadnych otwartych kart.',
+        'neutral'
+      ),
+    ]);
+    renderBulkBar(shell, ui, data, effectiveGroups, []);
     return;
   }
 

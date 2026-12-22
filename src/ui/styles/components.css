@@ -385,13 +385,13 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 10px 12px 10px 14px;
+  padding: 0 12px 0 14px;
   border-radius: 0;
   transition: background-color 100ms ease;
 }
 
 .tab-row--compact {
-  padding: 8px 12px 8px 14px;
+  padding: 0 12px 0 14px;
 }
 
 .tab-row:hover {
@@ -479,17 +479,23 @@
 .tab-row__main {
   flex: 1;
   min-width: 0;
+  align-self: stretch;
+  min-block-size: 24px;
   display: flex;
   align-items: center;
   gap: 11px;
   border: 0;
-  padding: 0;
+  padding: 10px 0;
   margin: 0;
   background: transparent;
   color: inherit;
   text-align: left;
   cursor: pointer;
   font-family: inherit;
+}
+
+.tab-row--compact .tab-row__main {
+  padding: 8px 0;
 }
 
 .tab-row__main:focus-visible {
@@ -1110,6 +1116,8 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+  flex: 0 1 auto;
   min-block-size: 24px;
   cursor: pointer;
   font-size: 12px;
@@ -1119,7 +1127,14 @@
 }
 
 .bulk-bar__count {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.bulk-bar__header > .btn {
+  flex-shrink: 0;
 }
 
 .bulk-bar__toolbar {
@@ -1176,5 +1191,116 @@
 
   .bulk-bar__sep {
     border-inline-start-color: ButtonText;
+  }
+}
+
+/* Compact density mode (preserves WCAG 2.5.8 >= 24×24px interactive targets) */
+html.density-compact .tab-row {
+  padding: 0 10px;
+  gap: 8px;
+}
+
+html.density-compact .tab-row--compact {
+  padding: 0 10px;
+}
+
+html.density-compact .tab-row:has(.tab-row__select) {
+  padding-left: 8px;
+}
+
+html.density-compact .tab-row__main {
+  gap: 8px;
+  padding: 6px 0;
+  min-block-size: 24px;
+}
+
+html.density-compact .tab-row--compact .tab-row__main {
+  padding: 5px 0;
+  min-block-size: 24px;
+}
+
+html.density-compact .tab-row__favicon-wrap {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+}
+
+html.density-compact .tab-row__favicon {
+  width: 14px;
+  height: 14px;
+}
+
+html.density-compact .tab-row__content {
+  gap: 1px;
+}
+
+html.density-compact .tab-row__title {
+  font-size: 12.5px;
+  line-height: 1.25;
+}
+
+html.density-compact .tab-row__url {
+  font-size: 11px;
+  line-height: 1.2;
+}
+
+html.density-compact .dup-card__header {
+  padding: 8px 10px 8px 12px;
+  gap: 8px;
+}
+
+html.density-compact .dup-card__lead {
+  gap: 8px;
+}
+
+html.density-compact .command-row__main {
+  padding: 6px 10px;
+  gap: 8px;
+  min-block-size: 28px;
+}
+
+html.density-compact .command-row__icon {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+}
+
+html.density-compact .command-row__title {
+  font-size: 12.5px;
+  line-height: 1.25;
+}
+
+html.density-compact .command-row__desc {
+  font-size: 11px;
+  line-height: 1.2;
+}
+
+html.density-compact .command-row + .command-row::before {
+  left: 40px;
+}
+
+html.density-compact .tabs-list-card .tab-row + .tab-row::before {
+  left: 40px;
+}
+
+html.density-compact .tabs-list-card .tab-row:has(.tab-row__select) + .tab-row::before {
+  left: 70px;
+}
+
+html.density-compact .dup-card__list .tab-row + .tab-row::before {
+  left: 40px;
+}
+
+html.density-compact .dup-card__list .tab-row:has(.tab-row__select) + .tab-row::before {
+  left: 70px;
+}
+
+@media (pointer: coarse) {
+  html.density-compact .tabs-list-card .tab-row:has(.tab-row__select) + .tab-row::before {
+    left: 78px;
+  }
+
+  html.density-compact .dup-card__list .tab-row:has(.tab-row__select) + .tab-row::before {
+    left: 78px;
   }
 }
