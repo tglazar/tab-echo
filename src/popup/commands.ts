@@ -20,6 +20,7 @@ import {
   type PopupStatePayload,
   type ThemeMode,
 } from '../shared/types';
+import { isOptionsPageUrl, isSavableTabUrl } from '../shared/url-normalizer';
 import type { IconName } from '../ui/components/dom';
 import type { ActiveView } from './state';
 
@@ -62,6 +63,8 @@ export interface CommandActions {
   onToggleSelectAllVisible: () => void;
   onClearSelection: () => void;
   onCloseSelected: () => void;
+  onSaveAndCloseSelected: () => void;
+  onSaveWindowSession: (windowId?: number) => void;
   onGroupSelected: () => void;
   onTogglePinSelected: () => void;
   onCopySelectedUrls: () => void;
@@ -118,6 +121,10 @@ export function buildCommands(ctx: CommandContext): CommandItem[] {
   const historyTabCount = data.undoBatches
     ? data.undoBatches.reduce((sum, batch) => sum + batch.tabs.length, 0)
     : 0;
+  const savedSessionCount = data.savedSessions?.length ?? 0;
+  const saveableWindowTabCount = windowTabs.filter(
+    (tab) => tab.incognito !== true && !isOptionsPageUrl(tab.url) && isSavableTabUrl(tab.url)
+  ).length;
   const autoEnabled = data.settings.autoDedup.enabled;
   const isPinnedSidePanel = isSidePanel && data.settings.openSurface === 'sidepanel';
   const selection = getSelectionSummary(ctx.selectedTabIds, ctx.visibleTabIds, data.allTabs);
@@ -275,6 +282,24 @@ export function buildCommands(ctx: CommandContext): CommandItem[] {
       badge: view === 'all' ? activeBadge : undefined,
       badgeTone: view === 'all' ? 'brand' : undefined,
       run: () => ctx.onSwitchView('all'),
+    },
+    {
+      id: 'view-saved',
+      label: t('cmd.viewSaved.label'),
+      description:
+        savedSessionCount > 0
+          ? t('cmd.viewSaved.desc', { count: tCount(savedSessionCount, 'savedSession') })
+          : t('cmd.viewSaved.empty'),
+      keywords: ['saved', 'sessions', 'bookmarks', 'later', 'zapisane', 'sesje', 'odlozone'],
+      icon: 'bookmark',
+      badge:
+        view === 'saved'
+          ? activeBadge
+          : savedSessionCount > 0
+            ? String(savedSessionCount)
+            : undefined,
+      badgeTone: view === 'saved' ? 'brand' : undefined,
+      run: () => ctx.onSwitchView('saved'),
     },
     {
       id: 'view-history',
@@ -483,6 +508,49 @@ export function buildCommands(ctx: CommandContext): CommandItem[] {
           ? noSelectionReason
           : t('toast.cannotGroupPinned'),
       run: () => ctx.onGroupSelected(),
+    },
+    {
+      id: 'save-close-selected',
+      label: t('cmd.saveCloseSelected.label'),
+      description: !hasSelection
+        ? noSelectionReason
+        : selection.saveableCount === 0
+          ? t('toast.incognitoCannotSave')
+          : t('cmd.saveCloseSelected.desc', {
+              count: tCount(selection.saveableCount, 'selectedTab'),
+            }),
+      keywords: [
+        'save',
+        'close',
+        'session',
+        'stash',
+        'zapisz',
+        'odloz',
+        'zamknij',
+        'sesja',
+        'zaznaczone',
+      ],
+      icon: 'bookmark-plus',
+      disabled: !hasSelection || selection.saveableCount === 0 || busy,
+      disabledReason: busy
+        ? busyReason
+        : !hasSelection
+          ? noSelectionReason
+          : t('toast.incognitoCannotSave'),
+      run: () => ctx.onSaveAndCloseSelected(),
+    },
+    {
+      id: 'save-window-session',
+      label: t('cmd.saveWindowSession.label'),
+      description:
+        saveableWindowTabCount > 0
+          ? t('cmd.saveWindowSession.desc', { count: tCount(saveableWindowTabCount, 'tab') })
+          : t('cmd.saveWindowSession.empty'),
+      keywords: ['save', 'window', 'session', 'snapshot', 'zapisz', 'okno', 'sesja'],
+      icon: 'bookmark-plus',
+      disabled: saveableWindowTabCount === 0 || busy,
+      disabledReason: busy ? busyReason : t('cmd.saveWindowSession.empty'),
+      run: () => ctx.onSaveWindowSession(targetWindowId),
     },
     {
       id: 'bulk-pin-selected',

@@ -9,12 +9,14 @@ export const MAX_CACHED_DATA_FAVICON_LEN = 2048;
 
 interface CachedPopupEntry {
   cachedAt: number;
-  payload: Omit<PopupStatePayload, 'undoBatches'>;
+  payload: Omit<PopupStatePayload, 'undoBatches' | 'savedSessions'>;
 }
 
 type PopupCacheMap = Record<string, CachedPopupEntry>;
 
-function isValidPayload(value: unknown): value is Omit<PopupStatePayload, 'undoBatches'> {
+function isValidPayload(
+  value: unknown
+): value is Omit<PopupStatePayload, 'undoBatches' | 'savedSessions'> {
   if (!isPlainObject(value)) return false;
   return (
     isPlainObject(value.settings) &&
@@ -65,8 +67,8 @@ function sanitizeTabForCache(tab: TabSnapshot): TabSnapshot {
 
 function sanitizePayloadForCache(
   payload: PopupStatePayload
-): Omit<PopupStatePayload, 'undoBatches'> {
-  const { undoBatches: _ignoredBatches, ...rest } = payload;
+): Omit<PopupStatePayload, 'undoBatches' | 'savedSessions'> {
+  const { undoBatches: _ignoredBatches, savedSessions: _ignoredSessions, ...rest } = payload;
   return {
     ...rest,
     allTabs: rest.allTabs.map(sanitizeTabForCache),
@@ -92,6 +94,7 @@ export function readValidCachedPayload(
     ...entry.payload,
     settings: mergeSettings(entry.payload.settings),
     undoBatches: undefined,
+    savedSessions: undefined,
   };
 }
 

@@ -123,6 +123,48 @@ export function isGroupableHttpUrl(rawUrl: string): boolean {
   }
 }
 
+const UNSAFE_PROTOCOLS = new Set<string>(['javascript:', 'data:', 'vbscript:', 'blob:']);
+const DESTRUCTIVE_INTERNAL_HOSTS = new Set<string>([
+  'quit',
+  'restart',
+  'crash',
+  'hang',
+  'kill',
+  'inducebrowsercrashforrealz',
+]);
+
+export function isSavableTabUrl(rawUrl: string): boolean {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return false;
+  if (IGNORED_URLS.has(trimmed.toLowerCase())) return false;
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return false;
+  }
+
+  const protocol = parsed.protocol.toLowerCase();
+  if (UNSAFE_PROTOCOLS.has(protocol)) return false;
+
+  if (protocol === 'chrome:' || protocol === 'edge:') {
+    const host = parsed.hostname.toLowerCase();
+    if (DESTRUCTIVE_INTERNAL_HOSTS.has(host)) return false;
+  }
+
+  return true;
+}
+
+export function isOptionsPageUrl(rawUrl: string): boolean {
+  try {
+    const optionsUrl = globalThis.chrome?.runtime?.getURL?.('options.html');
+    return Boolean(optionsUrl && rawUrl === optionsUrl);
+  } catch {
+    return false;
+  }
+}
+
 export function isDomainWhitelisted(rawUrl: string, whitelist: string[]): boolean {
   if (whitelist.length === 0) return false;
   const hostname = extractHostname(rawUrl);

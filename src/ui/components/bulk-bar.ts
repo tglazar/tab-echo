@@ -7,6 +7,7 @@ export interface BulkBarCallbacks {
   onToggleSelectAllVisible: () => void;
   onClearSelection: () => void;
   onCloseSelected: () => void;
+  onSaveAndCloseSelected: () => void;
   onGroupSelected: () => void;
   onTogglePinSelected: () => void;
   onCopySelectedUrls: () => void;
@@ -38,14 +39,20 @@ function createToolbarButton(options: {
   title: string;
   ariaLabel?: string;
   className?: string;
-  collapsibleLabel?: boolean;
+  collapsibleLabel?: 'default' | 'narrow';
   onClick: () => void;
 }): ToolbarButtonParts {
   const iconWrap = el('span', { className: 'btn__icon', attrs: { 'aria-hidden': 'true' } }, [
     createIcon(options.icon, 13),
   ]);
+  const labelClass =
+    options.collapsibleLabel === 'default'
+      ? 'bulk-bar__btn-label--collapsible'
+      : options.collapsibleLabel === 'narrow'
+        ? 'bulk-bar__btn-label--collapsible-sm'
+        : undefined;
   const labelEl = el('span', {
-    className: options.collapsibleLabel ? 'bulk-bar__btn-label--collapsible' : undefined,
+    className: labelClass,
     text: options.label,
   });
 
@@ -174,13 +181,23 @@ export function createBulkBar(callbacks: BulkBarCallbacks): BulkBarController {
     onClick: callbacks.onCloseSelected,
   });
 
+  const saveParts = createToolbarButton({
+    icon: 'bookmark-plus',
+    label: t('bulk.saveLabel'),
+    title: t('bulk.saveTitle'),
+    ariaLabel: t('bulk.saveAria'),
+    className: 'btn--bezeled',
+    collapsibleLabel: 'narrow',
+    onClick: callbacks.onSaveAndCloseSelected,
+  });
+
   const groupParts = createToolbarButton({
     icon: 'folder',
     label: t('bulk.groupLabel'),
     title: t('bulk.groupTitle'),
     ariaLabel: t('bulk.groupAria'),
     className: 'btn--secondary',
-    collapsibleLabel: true,
+    collapsibleLabel: 'default',
     onClick: callbacks.onGroupSelected,
   });
 
@@ -190,7 +207,7 @@ export function createBulkBar(callbacks: BulkBarCallbacks): BulkBarController {
     title: t('bulk.pinTitle'),
     ariaLabel: t('bulk.pinTitle'),
     className: 'btn--secondary',
-    collapsibleLabel: true,
+    collapsibleLabel: 'default',
     onClick: callbacks.onTogglePinSelected,
   });
 
@@ -218,7 +235,7 @@ export function createBulkBar(callbacks: BulkBarCallbacks): BulkBarController {
       className: 'bulk-bar__group',
       attrs: { role: 'group', 'aria-label': t('bulk.manageGroupAria') },
     },
-    [closeParts.button, groupParts.button, pinParts.button]
+    [closeParts.button, saveParts.button, groupParts.button, pinParts.button]
   );
 
   const separator = el('span', {
@@ -249,6 +266,7 @@ export function createBulkBar(callbacks: BulkBarCallbacks): BulkBarController {
 
   installRovingTabindex(toolbar, [
     closeParts.button,
+    saveParts.button,
     groupParts.button,
     pinParts.button,
     copyUrlsParts.button,
@@ -277,6 +295,9 @@ export function createBulkBar(callbacks: BulkBarCallbacks): BulkBarController {
     closeParts.labelEl.textContent = t('bulk.closeLabel');
     closeParts.button.title = t('bulk.closeTitle');
     closeParts.button.setAttribute('aria-label', t('bulk.closeAria'));
+    saveParts.labelEl.textContent = t('bulk.saveLabel');
+    saveParts.button.title = t('bulk.saveTitle');
+    saveParts.button.setAttribute('aria-label', t('bulk.saveAria'));
     groupParts.labelEl.textContent = t('bulk.groupLabel');
     groupParts.button.setAttribute('aria-label', t('bulk.groupAria'));
     copyUrlsParts.labelEl.textContent = t('bulk.copyUrlsLabel');
@@ -319,6 +340,13 @@ export function createBulkBar(callbacks: BulkBarCallbacks): BulkBarController {
 
       const hasSelection = summary.selectedCount > 0;
       setToolbarButtonAriaDisabled(closeParts.button, busy || !hasSelection);
+
+      const cannotSave = busy || summary.saveableCount === 0;
+      setToolbarButtonAriaDisabled(saveParts.button, cannotSave);
+      saveParts.button.title =
+        hasSelection && summary.saveableCount === 0
+          ? t('toast.incognitoCannotSave')
+          : t('bulk.saveTitle');
 
       const cannotGroup = busy || summary.groupableCount === 0;
       setToolbarButtonAriaDisabled(groupParts.button, cannotGroup);

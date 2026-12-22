@@ -15,11 +15,14 @@ import {
 } from '../shared/i18n';
 import { getOrderedSelectedTabs, pruneSelection } from '../shared/selection';
 import {
+  LOCAL_SAVED_SESSIONS_KEY,
+  MAX_TABS_PER_SESSION,
   SESSION_UNDO_KEY,
   WINDOW_ID_NONE,
   type CloseDuplicatesResult,
   type CloseTabResult,
   type DedupScope,
+  type DeleteSavedSessionResult,
   type DensityMode,
   type DuplicateGroup,
   type GroupByDomainResult,
@@ -28,6 +31,9 @@ import {
   type OpenSurface,
   type PopupStatePayload,
   type RestoreClosedTabsResult,
+  type RestoreSavedSessionResult,
+  type SaveSessionResult,
+  type SavedSession,
   type TabEchoSettings,
   type TabSnapshot,
   type ThemeMode,
@@ -139,6 +145,7 @@ const bulkActions = createBulkActionHandlers({
   toast,
   runAction,
   onRestoreBatch: handleRestoreBatch,
+  onViewSaved: () => switchView('saved', true),
 });
 
 const callbacks: PopupRenderCallbacks = {
@@ -157,6 +164,25 @@ const callbacks: PopupRenderCallbacks = {
   },
   onCancelClearHistory: () => cancelClearHistoryConfirm(true),
   onClearUndoHistory: () => void handleClearUndoHistory(),
+  onSaveWindowSession: (windowId) => void handleSaveWindowSession(windowId),
+  onRestoreSavedSession: (sessionId, options) => void handleRestoreSavedSession(sessionId, options),
+  onStartRenameSession: (sessionId) => {
+    const target = ui.data?.savedSessions?.find((session) => session.id === sessionId);
+    ui.editingSessionId = sessionId;
+    ui.editingSessionDraft = target?.title ?? '';
+    render();
+    const input = shell.contentPanel.querySelector<HTMLInputElement>(
+      `[data-rename-session-id="${CSS.escape(sessionId)}"]`
+    );
+    if (input) {
+      input.focus({ preventScroll: true });
+      input.select();
+    }
+  },
+  onCommitRenameSession: (sessionId, nextTitle) =>
+    void handleRenameSavedSession(sessionId, nextTitle),
+  onCancelRenameSession: () => cancelRenameSession(),
+  onDeleteSavedSession: (sessionId) => void handleDeleteSavedSession(sessionId),
   onExportTabs: (scope, format) => handleExportTabs(scope, format),
   onSidePanelAction: () => void handleSidePanelAction(),
   onOpenOptions: () => void chrome.runtime.openOptionsPage(),
@@ -252,7 +278,11 @@ async function refreshState(): Promise<void> {
   }
 }
 
-async function runAction<T>(fn: () => Promise<T>, onSuccess: (res: T) => void): Promise<void> {
+async function runAction<T>(
+  fn: () => Promise<T>,
+  onSuccess: (res: T) => void,
+  fallbackErrorMsg?: string
+): Promise<void> {
   if (ui.busy) return;
   ui.busy = true;
   // Invalidate any in-flight refreshState() started before this action.
@@ -266,11 +296,15 @@ async function runAction<T>(fn: () => Promise<T>, onSuccess: (res: T) => void): 
     const res = await fn();
     onSuccess(res);
   } catch (err) {
-    const message = err instanceof Error ? err.message : t('error.genericAction');
+    const message =
+      err instanceof Error && err.message
+        ? err.message
+        : (fallbackErrorMsg ?? t('error.genericAction'));
     toast.show(message, 'error');
   } finally {
     ui.busy = false;
     await refreshState();
+    flushPendingLiveRefresh();
   }
 }
 
@@ -324,6 +358,180 @@ async function handleClearUndoHistory(): Promise<void> {
       toast.show(t('toast.clearedHistory'), 'success', 2000);
     }
   );
+}
+
+function cancelRenameSession(): void {
+  const sessionId = ui.editingSessionId;
+  if (sessionId === null) return;
+  ui.editingSessionId = null;
+  ui.editingSessionDraft = '';
+  render();
+  shell.contentPanel
+    .querySelector<HTMLElement>(
+      `[data-saved-action="rename"][data-session-id="${CSS.escape(sessionId)}"]`
+    )
+    ?.focus({ preventScroll: true });
+  flushPendingLiveRefresh();
+}
+
+async function handleSaveWindowSession(windowId?: number): Promise<void> {
+  await runAction(
+    () =>
+      sendExtensionMessage<SaveSessionResult>({
+        type: 'SAVE_WINDOW_SESSION',
+        windowId: windowId ?? hostWindowId,
+        closeTabs: false,
+      }),
+    (res) => {
+      if (res.session) {
+        let message = t('toast.savedSession', { count: tCount(res.session.tabs.length, 'tabNom') });
+        if (res.skippedIncognitoCount > 0) {
+          message = t('toast.savedSkippedIncognito', {
+            base: message,
+            count: tCount(res.skippedIncognitoCount, 'tab'),
+          });
+        }
+        if (res.truncatedTabCount && res.truncatedTabCount > 0) {
+          message = t('toast.savedTruncatedSuffix', {
+            base: message,
+            max: MAX_TABS_PER_SESSION,
+          });
+        }
+        toast.show(message, 'success', {
+          durationMs: 4500,
+          action:
+            ui.view !== 'saved'
+              ? {
+                  label: t('toast.viewSaved'),
+                  icon: 'bookmark',
+                  restoreFocus: false,
+                  onClick: () => switchView('saved', true),
+                }
+              : undefined,
+        });
+      } else if (res.skippedIncognitoCount > 0) {
+        toast.show(t('toast.incognitoCannotSave'), 'info', 2800);
+      } else {
+        toast.show(t('toast.noTabsToSave'), 'info', 2200);
+      }
+    },
+    t('error.saveSession')
+  );
+}
+
+async function handleRestoreSavedSession(
+  sessionId: string,
+  options?: { tabIds?: string[]; openInNewWindow?: boolean }
+): Promise<void> {
+  await runAction(
+    () =>
+      sendExtensionMessage<RestoreSavedSessionResult>({
+        type: 'RESTORE_SAVED_SESSION',
+        sessionId,
+        tabIds: options?.tabIds,
+        openInNewWindow: options?.openInNewWindow,
+        windowId: hostWindowId,
+      }),
+    (res) => {
+      if (res.restoredCount > 0) {
+        toast.show(
+          t('toast.openedSavedTabs', { count: tCount(res.restoredCount, 'tab') }),
+          'success',
+          2200
+        );
+      } else {
+        toast.show(t('error.openSession'), 'info', 2200);
+      }
+    },
+    t('error.openSession')
+  );
+}
+
+async function handleRenameSavedSession(sessionId: string, nextTitle: string): Promise<void> {
+  ui.editingSessionId = null;
+  ui.editingSessionDraft = '';
+  await runAction(
+    () =>
+      sendExtensionMessage<SavedSession | null>({
+        type: 'RENAME_SAVED_SESSION',
+        sessionId,
+        title: nextTitle,
+      }),
+    (updated) => {
+      if (updated) {
+        toast.show(t('toast.renamedSession'), 'success', 1800);
+      } else {
+        toast.show(t('error.renameSession'), 'error', 2200);
+      }
+    },
+    t('error.renameSession')
+  );
+  shell.contentPanel
+    .querySelector<HTMLElement>(
+      `[data-saved-action="rename"][data-session-id="${CSS.escape(sessionId)}"]`
+    )
+    ?.focus({ preventScroll: true });
+}
+
+async function handleDeleteSavedSession(sessionId: string): Promise<void> {
+  if (ui.editingSessionId === sessionId) {
+    ui.editingSessionId = null;
+    ui.editingSessionDraft = '';
+  }
+  const sessionsBefore = ui.data?.savedSessions ?? [];
+  const deletedIdx = sessionsBefore.findIndex((item) => item.id === sessionId);
+  const neighborId =
+    deletedIdx >= 0
+      ? (sessionsBefore[deletedIdx + 1]?.id ?? sessionsBefore[deletedIdx - 1]?.id)
+      : undefined;
+
+  await animateRemoval(`[data-saved-session-id="${CSS.escape(sessionId)}"]`);
+  await runAction(
+    () =>
+      sendExtensionMessage<DeleteSavedSessionResult>({
+        type: 'DELETE_SAVED_SESSION',
+        sessionId,
+      }),
+    (res) => {
+      const deleted = res.deleted;
+      toast.show(t('toast.deletedSession'), 'info', {
+        durationMs: 6000,
+        action: deleted
+          ? {
+              label: t('common.undo'),
+              icon: 'undo',
+              onClick: () => {
+                void runAction(
+                  () =>
+                    sendExtensionMessage<SavedSession | null>({
+                      type: 'REINSERT_SAVED_SESSION',
+                      session: deleted,
+                    }),
+                  (reinserted) => {
+                    toast.show(
+                      reinserted ? t('toast.restoredDeletedSession') : t('error.saveSession'),
+                      reinserted ? 'success' : 'error',
+                      2000
+                    );
+                  },
+                  t('error.saveSession')
+                );
+              },
+            }
+          : undefined,
+      });
+    },
+    t('error.deleteSession')
+  );
+
+  const nextFocusTarget = neighborId
+    ? shell.contentPanel.querySelector<HTMLElement>(
+        `[data-saved-action="open"][data-session-id="${CSS.escape(neighborId)}"]`
+      )
+    : (shell.contentPanel.querySelector<HTMLElement>('.saved-empty__cta') ??
+      shell.contentPanel.querySelector<HTMLElement>('[data-saved-action="save-window"]') ??
+      shell.searchInput);
+  nextFocusTarget?.focus({ preventScroll: true });
 }
 
 function handleExportTabs(scope: TabExportScope, format: TabExportFormat): void {
@@ -782,7 +990,9 @@ function switchView(next: ActiveView, focusTabButton = false): void {
       ? shell.dupTabBtn
       : next === 'all'
         ? shell.allTabBtn
-        : shell.historyTabBtn;
+        : next === 'saved'
+          ? shell.savedTabBtn
+          : shell.historyTabBtn;
   if (ui.view === next) {
     if (focusTabButton) {
       focusTarget.focus();
@@ -791,16 +1001,20 @@ function switchView(next: ActiveView, focusTabButton = false): void {
   }
   ui.view = next;
   ui.focusedRowIndex = -1;
+  ui.editingSessionId = null;
+  ui.editingSessionDraft = '';
   resetClearHistoryConfirmTimer();
   ui.confirmClearHistory = false;
   render();
   if (focusTabButton) {
     focusTarget.focus();
   }
+  flushPendingLiveRefresh();
 }
 
 shell.dupTabBtn.addEventListener('click', () => switchView('duplicates'));
 shell.allTabBtn.addEventListener('click', () => switchView('all'));
+shell.savedTabBtn.addEventListener('click', () => switchView('saved'));
 shell.historyTabBtn.addEventListener('click', () => switchView('history'));
 shell.scopeSelect.addEventListener('change', () => {
   void handleSetScope(shell.scopeSelect.value as DedupScope);
@@ -809,6 +1023,8 @@ shell.scopeSelect.addEventListener('change', () => {
 shell.searchInput.addEventListener('input', () => {
   ui.query = shell.searchInput.value;
   ui.focusedRowIndex = -1;
+  ui.editingSessionId = null;
+  ui.editingSessionDraft = '';
   if (ui.confirmClearHistory) {
     resetClearHistoryConfirmTimer();
     ui.confirmClearHistory = false;
@@ -837,6 +1053,7 @@ bindKeyboardShortcuts({
   onOpenCommandPalette: openCommandPalette,
   onClearSearch: (focusInput) => clearSearch(focusInput ?? true, true),
   onCancelClearHistory: () => cancelClearHistoryConfirm(true),
+  onCancelRenameSession: () => cancelRenameSession(),
 });
 
 subscribeExternalLanguageChanges((language) => {
@@ -863,15 +1080,25 @@ subscribeExternalDensityChanges((density) => {
 });
 
 let liveRefreshTimer: number | undefined;
+let pendingLiveRefresh = false;
+
+function flushPendingLiveRefresh(): void {
+  if (!pendingLiveRefresh || ui.busy || ui.editingSessionId !== null) return;
+  pendingLiveRefresh = false;
+  void refreshState();
+}
+
 function scheduleLiveRefresh(): void {
   if (liveRefreshTimer !== undefined) {
     window.clearTimeout(liveRefreshTimer);
   }
   liveRefreshTimer = window.setTimeout(() => {
     liveRefreshTimer = undefined;
-    if (!ui.busy) {
-      void refreshState();
+    if (ui.busy || ui.editingSessionId !== null) {
+      pendingLiveRefresh = true;
+      return;
     }
+    void refreshState();
   }, 80);
 }
 
@@ -899,7 +1126,11 @@ if (chrome.tabs) {
 
 if (chrome.storage?.onChanged) {
   chrome.storage.onChanged.addListener((changes, areaName) => {
-    if (areaName === 'sync' || (areaName === 'session' && changes[SESSION_UNDO_KEY])) {
+    if (
+      areaName === 'sync' ||
+      (areaName === 'session' && changes[SESSION_UNDO_KEY]) ||
+      (areaName === 'local' && changes[LOCAL_SAVED_SESSIONS_KEY])
+    ) {
       scheduleLiveRefresh();
     }
   });

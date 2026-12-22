@@ -3,6 +3,7 @@ import {
   createInitialUiState,
   getEffectiveGroups,
   getFilteredGroupResults,
+  getFilteredSavedSessions,
   getFilteredUndoBatches,
   getRemainingMatchingTabs,
   getVisibleTabIds,
@@ -11,6 +12,7 @@ import { DEFAULT_SETTINGS } from '../src/shared/settings';
 import type {
   DuplicateGroup,
   PopupStatePayload,
+  SavedSession,
   TabSnapshot,
   UndoBatch,
 } from '../src/shared/types';
@@ -156,5 +158,44 @@ describe('popup state selection visibility', () => {
     expect(exact[0]!.records[0]!.titleIndices.length).toBeGreaterThan(0);
 
     expect(getFilteredUndoBatches(batches, '"nonexistent phrase"')).toEqual([]);
+  });
+
+  it('returns empty visible tab ids for saved view and filters sessions by title or tab', () => {
+    const ui = createInitialUiState();
+    ui.view = 'saved';
+    ui.data = {
+      settings: structuredClone(DEFAULT_SETTINGS),
+      currentWindowId: 1,
+      activeTabId: null,
+      groups: [],
+      totalDuplicateCount: 0,
+      allWindowsDuplicateCount: 0,
+      allTabs: [makeTab({ id: 1, url: 'https://a.example/' })],
+    };
+    expect(getVisibleTabIds(ui, [])).toEqual([]);
+
+    const sessions: SavedSession[] = [
+      {
+        id: 's1',
+        title: 'Vacation Planning',
+        createdAt: 1000,
+        updatedAt: 1000,
+        tabs: [
+          { id: 's1:0', url: 'https://booking.com/hotels', title: 'Hotels Rome', pinned: false },
+          { id: 's1:1', url: 'https://maps.google.com/', title: 'Maps', pinned: false },
+        ],
+      },
+    ];
+
+    const byTitle = getFilteredSavedSessions(sessions, 'vacation');
+    expect(byTitle).toHaveLength(1);
+    expect(byTitle[0]!.partialTabMatch).toBe(false);
+    expect(byTitle[0]!.tabs).toHaveLength(2);
+    expect(byTitle[0]!.titleIndices.length).toBeGreaterThan(0);
+
+    const byTab = getFilteredSavedSessions(sessions, 'rome');
+    expect(byTab).toHaveLength(1);
+    expect(byTab[0]!.partialTabMatch).toBe(true);
+    expect(byTab[0]!.tabs.map((t) => t.tab.id)).toEqual(['s1:0']);
   });
 });
