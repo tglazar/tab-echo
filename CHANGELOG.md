@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.5.0](https://github.com/tglazar/tab-echo/compare/v0.4.0...v0.5.0) (2026-12-22)
+
+
+### Features
+
+* add EN/PL localization and redesign options appearance card ([#16](https://github.com/tglazar/tab-echo/issues/16)) ([e9b2420](https://github.com/tglazar/tab-echo/commit/e9b242025a885ebabb0db4f16411fa0e8385d675))
+* add quoted exact-phrase search without fuzzy fallback ([#14](https://github.com/tglazar/tab-echo/issues/14)) ([c729b54](https://github.com/tglazar/tab-echo/commit/c729b547be1bc181f191f131ad9840f30a09325e))
+* add undo history with selective restore and local export/import ([#15](https://github.com/tglazar/tab-echo/issues/15)) ([f683fc4](https://github.com/tglazar/tab-echo/commit/f683fc4767f1aec62ba9b2677aab714f32babc9f))
+
+
+### Bug Fixes
+
+* guard chrome.alarms.onAlarm access in service worker ([#12](https://github.com/tglazar/tab-echo/issues/12)) ([b30c7a8](https://github.com/tglazar/tab-echo/commit/b30c7a83aa1d53931e17c1809f112d46ced44b3c))
+
 ## [0.4.0](https://github.com/tglazar/tab-echo/compare/v0.3.0...v0.4.0) (2026-12-22)
 
 
