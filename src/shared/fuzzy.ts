@@ -1,3 +1,4 @@
+import { t, type ResolvedLocale } from './i18n';
 import type { DuplicateGroup, TabSnapshot } from './types';
 import { extractHostname, formatDisplayUrl } from './url-normalizer';
 
@@ -95,8 +96,8 @@ export function foldText(text: string): string {
   return out;
 }
 
-export function getTabDisplayTitle(tab: TabSnapshot): string {
-  return tab.title.trim() || extractHostname(tab.url) || 'Bez tytułu';
+export function getTabDisplayTitle(tab: TabSnapshot, locale?: ResolvedLocale): string {
+  return tab.title.trim() || extractHostname(tab.url) || t('common.untitled', undefined, locale);
 }
 
 function getPreviousCodePointChar(text: string, origIndex: number): string {
@@ -459,11 +460,12 @@ export interface TabFieldsFuzzyMatch {
 export function fuzzyMatchTabFields(
   query: string | PreparedFuzzyQuery,
   item: { title?: string; url: string },
-  displayUrl?: string
+  displayUrl?: string,
+  locale?: ResolvedLocale
 ): TabFieldsFuzzyMatch | null {
   const prepared = toPreparedQuery(query);
   const host = extractHostname(item.url);
-  const displayTitle = item.title?.trim() || host || 'Bez tytułu';
+  const displayTitle = item.title?.trim() || host || t('common.untitled', undefined, locale);
   const visibleUrl = displayUrl ?? formatDisplayUrl(item.url, 60);
 
   if (prepared.tokens.length === 0) {
@@ -516,7 +518,7 @@ export function fuzzyMatchGroupDetailed(
 ): GroupFuzzyMatch | null {
   const prepared = toPreparedQuery(query);
   const keeperTab = group.tabs.find((tab) => tab.id === group.keeperId) ?? group.tabs[0];
-  const cardTitle = keeperTab ? getTabDisplayTitle(keeperTab) : group.hostname || 'Strona';
+  const cardTitle = keeperTab ? getTabDisplayTitle(keeperTab) : group.hostname || t('common.page');
   const cardDisplayUrl = formatDisplayUrl(group.displayUrl, 68);
 
   if (prepared.tokens.length === 0) {

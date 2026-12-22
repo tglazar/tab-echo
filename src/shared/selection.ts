@@ -1,4 +1,5 @@
 import { getTabDisplayTitle } from './fuzzy';
+import { t, type ResolvedLocale } from './i18n';
 import type { TabSnapshot } from './types';
 
 export interface SelectionUpdateResult {
@@ -153,8 +154,11 @@ export function escapeMarkdownUrl(url: string): string {
     .replace(/\s/g, '%20');
 }
 
-export function formatTabMarkdownLine(tab: Pick<TabSnapshot, 'title' | 'url'>): string {
-  const safeTitle = escapeMarkdownText(tab.title.trim() || 'Bez tytułu');
+export function formatTabMarkdownLine(
+  tab: Pick<TabSnapshot, 'title' | 'url'>,
+  locale?: ResolvedLocale
+): string {
+  const safeTitle = escapeMarkdownText(tab.title.trim() || t('common.untitled', undefined, locale));
   const safeUrl = escapeMarkdownUrl(tab.url);
   return `- [${safeTitle}](${safeUrl})`;
 }

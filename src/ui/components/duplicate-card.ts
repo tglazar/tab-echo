@@ -1,5 +1,5 @@
 import { getTabDisplayTitle, type TabFuzzyMatch } from '../../shared/fuzzy';
-import { countLabelPl } from '../../shared/pluralize';
+import { t, tCount } from '../../shared/i18n';
 import type { DuplicateGroup, TabSnapshot } from '../../shared/types';
 import { formatDisplayUrl } from '../../shared/url-normalizer';
 import { createButton } from './button';
@@ -35,7 +35,8 @@ export function createDuplicateCard(options: DuplicateCardOptions): HTMLElement 
 
   const keeperTab = group.tabs.find((tab) => tab.id === group.keeperId) ?? group.tabs[0];
   const cardTitle =
-    options.cardTitle ?? (keeperTab ? getTabDisplayTitle(keeperTab) : group.hostname || 'Strona');
+    options.cardTitle ??
+    (keeperTab ? getTabDisplayTitle(keeperTab) : group.hostname || t('common.page'));
   const cardDisplayUrl = options.cardDisplayUrl ?? formatDisplayUrl(group.displayUrl, 68);
 
   const titleEl = el('h2', { className: 'dup-card__title', title: cardTitle });
@@ -60,13 +61,13 @@ export function createDuplicateCard(options: DuplicateCardOptions): HTMLElement 
         el('span', {
           className: 'pill pill--danger',
           text: `${group.tabs.length}×`,
-          title: `Liczba kopii: ${group.tabs.length}`,
+          title: t('card.copyCountTitle', { count: group.tabs.length }),
         }),
         group.protectedIds.length > 0
           ? el('span', {
               className: 'pill pill--warning',
-              text: `${group.protectedIds.length} chron.`,
-              title: 'Karty przypięte lub odtwarzające dźwięk nie będą automatycznie zamknięte',
+              text: t('card.protectedPill', { count: group.protectedIds.length }),
+              title: t('card.protectedPillTitle'),
             })
           : null,
       ]),
@@ -81,30 +82,33 @@ export function createDuplicateCard(options: DuplicateCardOptions): HTMLElement 
       variant: 'bezeled',
       size: 'sm',
       className: 'btn--icon',
-      title: isMultiWindow
-        ? 'Podświetl duplikaty tej grupy we wszystkich oknach na paskach zakładek'
-        : 'Podświetl duplikaty na pasku zakładek Chrome',
-      ariaLabel: `Podświetl duplikaty: ${cardTitle}`,
+      title: isMultiWindow ? t('card.highlightMultiTitle') : t('card.highlightTitle'),
+      ariaLabel: t('card.highlightAria', { title: cardTitle }),
       onClick: () => options.onHighlight(group),
     }),
     createButton({
-      label: closableCount > 0 ? `Zamknij ${closableCount}` : 'Chronione',
+      label:
+        closableCount > 0
+          ? t('card.closeLabel', { count: closableCount })
+          : t('card.protectedLabel'),
       icon: closableCount > 0 ? 'trash' : 'shield',
       variant: closableCount > 0 ? 'danger' : 'ghost',
       size: 'sm',
       disabled: closableCount === 0,
       ariaLabel:
         closableCount > 0
-          ? `Zamknij ${countLabelPl(closableCount, ['duplikat', 'duplikaty', 'duplikatów'])} dla ${cardTitle}`
-          : `Wszystkie pozostałe kopie ${cardTitle} są chronione`,
+          ? t('card.closeAria', {
+              count: tCount(closableCount, 'duplicate'),
+              title: cardTitle,
+            })
+          : t('card.protectedAria', { title: cardTitle }),
       title:
         closableCount > 0
-          ? `Zamknij ${countLabelPl(closableCount, [
-              'nadmiarową kartę',
-              'nadmiarowe karty',
-              'nadmiarowych kart',
-            ])} i zachowaj jedną (${options.keeperReason})`
-          : 'Wszystkie pozostałe kopie są chronione (przypięte lub z dźwiękiem)',
+          ? t('card.closeTitle', {
+              count: tCount(closableCount, 'extraTab'),
+              reason: options.keeperReason,
+            })
+          : t('card.protectedTitle'),
       onClick: () => options.onCloseGroup(group),
     }),
   ]);

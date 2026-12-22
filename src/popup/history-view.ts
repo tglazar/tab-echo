@@ -1,15 +1,14 @@
-import { countLabelPl } from '../shared/pluralize';
+import { t, tCount } from '../shared/i18n';
 import type { UndoBatch, UndoBatchSource } from '../shared/types';
 import { createButton } from '../ui/components/button';
 import { createHighlightedText, createIcon, el } from '../ui/components/dom';
-import { formatExactDateTimePl, formatRelativeTimePl } from '../ui/time';
+import { formatExactDateTime, formatRelativeTime } from '../ui/time';
 import { getFilteredUndoBatches, type UiState } from './state';
 
-const SOURCE_LABELS: Record<UndoBatchSource, string> = {
-  duplicates: 'Duplikaty',
-  bulk: 'Zaznaczone',
-  single: 'Zamknięta karta',
-};
+function getSourceLabel(source?: UndoBatchSource): string {
+  if (!source) return t('history.source.fallback');
+  return t(`history.source.${source}`);
+}
 
 export interface RenderHistoryViewParams {
   ui: UiState;
@@ -42,22 +41,15 @@ export function renderHistoryView(params: RenderHistoryViewParams): Node[] {
   } = params;
 
   if (batches.length === 0) {
-    return [
-      renderEmptyState(
-        'Brak historii zamkniętych kart',
-        'Karty zamknięte przez TabEcho trafią tutaj na czas bieżącej sesji Chrome — przywrócisz je pojedynczo lub całymi partiami.',
-        'neutral',
-        'undo'
-      ),
-    ];
+    return [renderEmptyState(t('history.emptyTitle'), t('history.emptyDesc'), 'neutral', 'undo')];
   }
 
   const filtered = getFilteredUndoBatches(batches, ui.query);
   if (filtered.length === 0) {
     return [
       renderEmptyState(
-        'Brak pasujących kart w historii',
-        `Żadna ostatnio zamknięta karta nie pasuje do frazy „${ui.query.trim()}”.`,
+        t('history.emptySearchTitle'),
+        t('history.emptySearchDesc', { query: ui.query.trim() }),
         'neutral',
         'search'
       ),
@@ -70,7 +62,7 @@ export function renderHistoryView(params: RenderHistoryViewParams): Node[] {
     const summaryActions = (() => {
       if (ui.confirmClearHistory) {
         const cancelBtn = createButton({
-          label: 'Anuluj',
+          label: t('common.cancel'),
           variant: 'ghost',
           size: 'xs',
           disabled: ui.busy,
@@ -79,7 +71,7 @@ export function renderHistoryView(params: RenderHistoryViewParams): Node[] {
         cancelBtn.dataset.historyAction = 'cancel';
 
         const confirmBtn = createButton({
-          label: 'Potwierdź',
+          label: t('common.confirm'),
           variant: 'danger-solid',
           size: 'xs',
           disabled: ui.busy,
@@ -91,12 +83,12 @@ export function renderHistoryView(params: RenderHistoryViewParams): Node[] {
       }
 
       const clearBtn = createButton({
-        label: 'Wyczyść',
+        label: t('common.clear'),
         icon: 'trash',
         variant: 'ghost',
         size: 'xs',
         disabled: ui.busy,
-        ariaLabel: 'Wyczyść historię zamkniętych kart',
+        ariaLabel: t('history.clearAria'),
         onClick: onRequestClearHistory,
       });
       clearBtn.dataset.historyAction = 'clear';
@@ -106,7 +98,10 @@ export function renderHistoryView(params: RenderHistoryViewParams): Node[] {
     nodes.push(
       el('div', { className: 'summary-line history-summary' }, [
         el('span', {
-          text: `${countLabelPl(batches.length, ['partia', 'partie', 'partii'])} · ${countLabelPl(totalTabs, ['karta', 'karty', 'kart'])}`,
+          text: t('history.summary', {
+            batches: tCount(batches.length, 'batch'),
+            tabs: tCount(totalTabs, 'tabNom'),
+          }),
         }),
         summaryActions,
       ])
@@ -116,16 +111,16 @@ export function renderHistoryView(params: RenderHistoryViewParams): Node[] {
   for (const match of filtered) {
     const { batch, records } = match;
     const isPartialMatch = hasQuery && records.length < batch.tabs.length;
-    const sourceLabel = batch.source ? SOURCE_LABELS[batch.source] : 'Zamknięte';
-    const relativeTime = formatRelativeTimePl(batch.createdAt);
-    const exactTime = formatExactDateTimePl(batch.createdAt);
+    const sourceLabel = getSourceLabel(batch.source);
+    const relativeTime = formatRelativeTime(batch.createdAt);
+    const exactTime = formatExactDateTime(batch.createdAt);
     const isoTime = new Date(batch.createdAt).toISOString();
 
     const restoreLabel = isPartialMatch
-      ? `Przywróć pasujące (${records.length})`
+      ? t('history.restoreMatching', { count: records.length })
       : batch.tabs.length === 1
-        ? 'Przywróć'
-        : 'Przywróć wszystko';
+        ? t('history.restore')
+        : t('history.restoreAll');
 
     const header = el('div', { className: 'dup-card__header history-card__header' }, [
       el('div', { className: 'dup-card__meta history-card__meta' }, [
@@ -134,11 +129,7 @@ export function renderHistoryView(params: RenderHistoryViewParams): Node[] {
           el('span', {
             className: 'pill pill--neutral',
             text: batch.tabs.length > 1 ? `${batch.tabs.length}×` : '1',
-            title: countLabelPl(batch.tabs.length, [
-              'karta w partii',
-              'karty w partii',
-              'kart w partii',
-            ]),
+            title: tCount(batch.tabs.length, 'tabInBatch'),
           }),
         ]),
         el('time', {
@@ -155,7 +146,11 @@ export function renderHistoryView(params: RenderHistoryViewParams): Node[] {
           variant: 'bezeled',
           size: 'xs',
           disabled: ui.busy,
-          ariaLabel: `${restoreLabel} z partii ${sourceLabel} (${relativeTime})`,
+          ariaLabel: t('history.restoreAria', {
+            label: restoreLabel,
+            source: sourceLabel,
+            time: relativeTime,
+          }),
           onClick: () =>
             onRestoreUndo(
               batch.id,
@@ -168,8 +163,11 @@ export function renderHistoryView(params: RenderHistoryViewParams): Node[] {
           variant: 'icon',
           size: 'xs',
           disabled: ui.busy,
-          title: 'Usuń partię z historii',
-          ariaLabel: `Usuń partię ${sourceLabel} (${relativeTime}) z historii`,
+          title: t('history.deleteBatchTitle'),
+          ariaLabel: t('history.deleteBatchAria', {
+            source: sourceLabel,
+            time: relativeTime,
+          }),
           onClick: () => onDeleteUndoBatch(batch.id),
         }),
       ]),
@@ -199,7 +197,7 @@ export function renderHistoryView(params: RenderHistoryViewParams): Node[] {
           'button',
           {
             className: 'tab-row__main',
-            title: `Przywróć kartę: ${displayTitle}\n${record.url}`,
+            title: t('history.restoreTabTitle', { title: displayTitle, url: record.url }),
             attrs: { type: 'button', disabled: ui.busy },
           },
           [
@@ -208,7 +206,7 @@ export function renderHistoryView(params: RenderHistoryViewParams): Node[] {
             ]),
             el('span', { className: 'tab-row__content' }, [
               el('span', { className: 'tab-row__title-line' }, [
-                el('span', { className: 'visually-hidden', text: 'Przywróć kartę: ' }),
+                el('span', { className: 'visually-hidden', text: t('history.restoreTabSr') }),
                 titleEl,
               ]),
               urlEl,
@@ -232,7 +230,7 @@ export function renderHistoryView(params: RenderHistoryViewParams): Node[] {
         if (record.pinned) {
           row.append(
             el('div', { className: 'tab-row__pills' }, [
-              el('span', { className: 'pill pill--warning', text: 'Przypięta' }),
+              el('span', { className: 'pill pill--warning', text: t('tab.pinned') }),
             ])
           );
         }

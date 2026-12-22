@@ -17,6 +17,7 @@ describe('settings helpers', () => {
 
   it('merges partial and malformed settings safely', () => {
     const merged = mergeSettings({
+      language: 'pl',
       theme: 'dark',
       openSurface: 'sidepanel',
       matchMode: 'invalid' as never,
@@ -26,6 +27,7 @@ describe('settings helpers', () => {
       domainGrouping: { enabled: true, minTabsPerDomain: 42 },
     });
 
+    expect(merged.language).toBe('pl');
     expect(merged.theme).toBe('dark');
     expect(merged.openSurface).toBe('sidepanel');
     expect(merged.matchMode).toBe(DEFAULT_SETTINGS.matchMode);
@@ -40,10 +42,12 @@ describe('settings helpers', () => {
     });
 
     const invalidTheme = mergeSettings({
+      language: 'de' as never,
       theme: 'sepia' as never,
       density: 'ultra' as never,
       openSurface: 'floating' as never,
     });
+    expect(invalidTheme.language).toBe('system');
     expect(invalidTheme.theme).toBe('system');
     expect(invalidTheme.density).toBe('comfortable');
     expect(invalidTheme.openSurface).toBe('popup');

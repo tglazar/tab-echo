@@ -1,5 +1,5 @@
 import { countTotalExtras, findDuplicateGroups } from '../shared/dedup';
-import { countLabelPl } from '../shared/pluralize';
+import { resolveLocale, t, tCount } from '../shared/i18n';
 import { loadSettings } from '../shared/settings';
 import { getFocusedWindowId, queryTabSnapshots } from './snapshots';
 
@@ -31,6 +31,7 @@ async function runBadgeRefresh(force: boolean): Promise<void> {
     if (!force && (await isFlashActive())) return;
 
     const settings = await loadSettings();
+    const locale = resolveLocale(settings.language);
     const currentWindowId = await getFocusedWindowId();
     const allTabs = await queryTabSnapshots({});
     const groups = findDuplicateGroups(allTabs, settings, currentWindowId);
@@ -38,7 +39,7 @@ async function runBadgeRefresh(force: boolean): Promise<void> {
 
     if (extraCount === 0) {
       await chrome.action.setBadgeText({ text: '' });
-      await chrome.action.setTitle({ title: 'TabEcho — brak duplikatów' });
+      await chrome.action.setTitle({ title: t('badge.clean', undefined, locale) });
       return;
     }
 
@@ -57,12 +58,8 @@ async function runBadgeRefresh(force: boolean): Promise<void> {
     });
     await chrome.action.setTitle({
       title: activeHasDuplicate
-        ? `TabEcho — bieżąca karta ma duplikat (${countLabelPl(extraCount, [
-            'nadmiarowa',
-            'nadmiarowe',
-            'nadmiarowych',
-          ])})`
-        : `TabEcho — wykryto ${countLabelPl(extraCount, ['duplikat', 'duplikaty', 'duplikatów'])}`,
+        ? t('badge.activeDuplicate', { count: tCount(extraCount, 'extraCopy', locale) }, locale)
+        : t('badge.duplicatesDetected', { count: tCount(extraCount, 'duplicate', locale) }, locale),
     });
   } catch (err) {
     console.warn('[TabEcho] refreshBadge error:', err);

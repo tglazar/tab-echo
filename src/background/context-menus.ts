@@ -1,3 +1,4 @@
+import { resolveLocale, t } from '../shared/i18n';
 import { loadSettings } from '../shared/settings';
 import type { TabEchoSettings } from '../shared/types';
 
@@ -9,27 +10,28 @@ export const MENU_GROUP_DOMAIN = 'tabecho-group-domain';
 
 export async function registerContextMenus(settings?: TabEchoSettings): Promise<void> {
   const currentSettings = settings ?? (await loadSettings());
+  const locale = resolveLocale(currentSettings.language);
   await chrome.contextMenus.removeAll();
 
   const items: chrome.contextMenus.CreateProperties[] = [
     {
       id: MENU_OPEN_SIDE_PANEL,
-      title: 'Otwórz w panelu bocznym',
+      title: t('menu.openSidePanel', undefined, locale),
       contexts: ['action', 'page'],
     },
     {
       id: MENU_CLOSE_CURRENT,
-      title: 'Zamknij duplikaty tej karty',
+      title: t('menu.closeCurrent', undefined, locale),
       contexts: ['page', 'action'],
     },
     {
       id: MENU_HIGHLIGHT_CURRENT,
-      title: 'Podświetl duplikaty tej karty',
+      title: t('menu.highlightCurrent', undefined, locale),
       contexts: ['page', 'action'],
     },
     {
       id: MENU_CLOSE_ALL,
-      title: 'Zamknij wszystkie duplikaty',
+      title: t('menu.closeAll', undefined, locale),
       contexts: ['page', 'action'],
     },
   ];
@@ -37,7 +39,7 @@ export async function registerContextMenus(settings?: TabEchoSettings): Promise<
   if (currentSettings.domainGrouping.enabled) {
     items.push({
       id: MENU_GROUP_DOMAIN,
-      title: 'Grupuj karty wg domeny',
+      title: t('menu.groupDomain', undefined, locale),
       contexts: ['page', 'action'],
     });
   }

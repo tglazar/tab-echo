@@ -21,11 +21,14 @@ export interface DomainGroupingSettings {
 
 export type ThemeMode = 'system' | 'light' | 'dark';
 
+export type LanguageMode = 'system' | 'en' | 'pl';
+
 export type DensityMode = 'comfortable' | 'compact';
 
 export type OpenSurface = 'popup' | 'sidepanel';
 
 export interface TabEchoSettings {
+  language: LanguageMode;
   theme: ThemeMode;
   density: DensityMode;
   openSurface: OpenSurface;
@@ -40,6 +43,7 @@ export interface TabEchoSettings {
 }
 
 export interface TabEchoSettingsPatch {
+  language?: LanguageMode;
   theme?: ThemeMode;
   density?: DensityMode;
   openSurface?: OpenSurface;
@@ -181,32 +185,3 @@ export type ExtensionMessage =
   | { type: 'RESET_SETTINGS' };
 
 export type ExtensionResponse<T = unknown> = { ok: true; data: T } | { ok: false; error: string };
-
-export const THEME_MODE_LABELS: Record<ThemeMode, string> = {
-  system: 'Systemowy',
-  light: 'Jasny',
-  dark: 'Ciemny',
-};
-
-export const DENSITY_MODE_LABELS: Record<DensityMode, string> = {
-  comfortable: 'Wygodny',
-  compact: 'Kompaktowy',
-};
-
-export const OPEN_SURFACE_LABELS: Record<OpenSurface, string> = {
-  popup: 'Popup',
-  sidepanel: 'Panel boczny',
-};
-
-export const SCOPE_LABELS: Record<DedupScope, string> = {
-  window: 'Bieżące okno',
-  'tab-group': 'W obrębie grup kart',
-  'all-windows': 'Wszystkie okna',
-};
-
-export const KEEP_STRATEGY_LABELS: Record<KeepStrategy, string> = {
-  'active-or-oldest': 'Aktywna lub najstarsza (z lewej)',
-  'active-or-newest': 'Aktywna lub najnowsza (z prawej)',
-  oldest: 'Najstarsza (z lewej)',
-  newest: 'Najnowsza (z prawej)',
-};

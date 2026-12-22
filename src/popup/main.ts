@@ -4,14 +4,18 @@ import {
   type TabExportFormat,
   type TabExportScope,
 } from '../shared/export-import';
-import { countLabelPl } from '../shared/pluralize';
+import {
+  getDensityModeLabel,
+  getLanguageModeLabel,
+  getOpenSurfaceLabel,
+  getScopeLabel,
+  getThemeModeLabel,
+  t,
+  tCount,
+} from '../shared/i18n';
 import { getOrderedSelectedTabs, pruneSelection } from '../shared/selection';
 import {
-  DENSITY_MODE_LABELS,
-  OPEN_SURFACE_LABELS,
-  SCOPE_LABELS,
   SESSION_UNDO_KEY,
-  THEME_MODE_LABELS,
   WINDOW_ID_NONE,
   type CloseDuplicatesResult,
   type CloseTabResult,
@@ -20,6 +24,7 @@ import {
   type DuplicateGroup,
   type GroupByDomainResult,
   type HighlightTabsResult,
+  type LanguageMode,
   type OpenSurface,
   type PopupStatePayload,
   type RestoreClosedTabsResult,
@@ -30,6 +35,11 @@ import {
 } from '../shared/types';
 import { createToastController } from '../ui/components/toast';
 import { downloadTextFile } from '../ui/download';
+import {
+  applyLanguage,
+  initLanguageFromLocalStorage,
+  subscribeExternalLanguageChanges,
+} from '../ui/locale';
 import { sendExtensionMessage } from '../ui/messaging';
 import {
   applyDensity,
@@ -61,10 +71,16 @@ import {
 
 const root = document.getElementById('app');
 if (!root) {
-  throw new Error('Brak kontenera #app w popup.html');
+  throw new Error('Missing #app container in popup.html');
 }
 
 const isSidePanel = document.documentElement.classList.contains('is-sidepanel');
+initLanguageFromLocalStorage();
+
+function syncDocumentTitle(): void {
+  document.title = isSidePanel ? t('common.sidePanelTitle') : t('common.appName');
+}
+syncDocumentTitle();
 let hostWindowId: number | undefined;
 let isHostWindowIncognito = false;
 let canUsePopupCache = false;
@@ -155,6 +171,7 @@ const callbacks: PopupRenderCallbacks = {
     render();
   },
   onSetScope: (scope) => void handleSetScope(scope),
+  onSetLanguage: (language) => void handleSetLanguage(language),
   onSetTheme: (theme) => void handleSetTheme(theme),
   onSetDensity: (density) => void handleSetDensity(density),
   onSwitchView: (view) => switchView(view),
@@ -212,6 +229,8 @@ async function refreshState(): Promise<void> {
     }
     hasLiveState = true;
     ui.data = nextData;
+    applyLanguage(nextData.settings.language);
+    syncDocumentTitle();
     applyTheme(nextData.settings.theme);
     applyDensity(nextData.settings.density);
     pruneKeeperOverrides(nextData, ui.keeperOverrides);
@@ -228,7 +247,7 @@ async function refreshState(): Promise<void> {
     }
   } catch (err) {
     if (seq !== refreshSeq) return;
-    const message = err instanceof Error ? err.message : 'Nie udało się pobrać listy kart.';
+    const message = err instanceof Error ? err.message : t('error.loadTabs');
     toast.show(message, 'error');
   }
 }
@@ -247,7 +266,7 @@ async function runAction<T>(fn: () => Promise<T>, onSuccess: (res: T) => void): 
     const res = await fn();
     onSuccess(res);
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Wystąpił błąd podczas wykonywania akcji.';
+    const message = err instanceof Error ? err.message : t('error.genericAction');
     toast.show(message, 'error');
   } finally {
     ui.busy = false;
@@ -267,12 +286,12 @@ async function handleRestoreBatch(batchId: string, recordIds?: string[]): Promis
     (res) => {
       if (res.restoredCount > 0) {
         toast.show(
-          `Przywrócono ${countLabelPl(res.restoredCount, ['kartę', 'karty', 'kart'])}`,
+          t('toast.restoredTabs', { count: tCount(res.restoredCount, 'tab') }),
           'success',
           2400
         );
       } else {
-        toast.show('Nie udało się przywrócić kart', 'info', 2200);
+        toast.show(t('toast.restoreFailed'), 'info', 2200);
       }
     }
   );
@@ -287,7 +306,7 @@ async function handleDeleteUndoBatch(batchId: string): Promise<void> {
         windowId: hostWindowId,
       }),
     () => {
-      toast.show('Usunięto partię z historii', 'info', 1800);
+      toast.show(t('toast.deletedBatch'), 'info', 1800);
     }
   );
 }
@@ -302,7 +321,7 @@ async function handleClearUndoHistory(): Promise<void> {
         windowId: hostWindowId,
       }),
     () => {
-      toast.show('Wyczyszczono historię zamkniętych kart', 'success', 2000);
+      toast.show(t('toast.clearedHistory'), 'success', 2000);
     }
   );
 }
@@ -336,7 +355,7 @@ function handleExportTabs(scope: TabExportScope, format: TabExportFormat): void 
   });
 
   if (exported.count === 0) {
-    toast.show('Brak kart do wyeksportowania', 'info', 2000);
+    toast.show(t('toast.noTabsToExport'), 'info', 2000);
     return;
   }
 
@@ -346,8 +365,8 @@ function handleExportTabs(scope: TabExportScope, format: TabExportFormat): void 
   const ok = downloadTextFile(filename, exported.content, exported.mimeType);
   toast.show(
     ok
-      ? `Wyeksportowano ${countLabelPl(exported.count, ['kartę', 'karty', 'kart'])} (${filename})`
-      : 'Nie udało się pobrać pliku eksportu',
+      ? t('toast.exportedTabs', { count: tCount(exported.count, 'tab'), filename })
+      : t('error.downloadExport'),
     ok ? 'success' : 'error',
     2600
   );
@@ -369,20 +388,20 @@ async function handleCloseAll(): Promise<void> {
       ui.keeperOverrides.clear();
       if (res.closedCount > 0) {
         toast.show(
-          `Zamknięto ${countLabelPl(res.closedCount, ['duplikat', 'duplikaty', 'duplikatów'])}`,
+          t('toast.closedDuplicates', { count: tCount(res.closedCount, 'duplicate') }),
           'success',
           {
             durationMs: 6000,
             action: res.undoBatchId
               ? {
-                  label: 'Cofnij',
+                  label: t('common.undo'),
                   onClick: () => handleRestoreBatch(res.undoBatchId!),
                 }
               : undefined,
           }
         );
       } else {
-        toast.show('Brak duplikatów do zamknięcia', 'info');
+        toast.show(t('toast.noDuplicatesToClose'), 'info');
       }
     }
   );
@@ -403,21 +422,17 @@ async function handleCloseGroup(group: DuplicateGroup): Promise<void> {
     (res) => {
       ui.keeperOverrides.delete(group.key);
       if (res.closedCount > 0) {
-        toast.show(
-          `Zamknięto ${countLabelPl(res.closedCount, ['kopię', 'kopie', 'kopii'])}`,
-          'success',
-          {
-            durationMs: 6000,
-            action: res.undoBatchId
-              ? {
-                  label: 'Cofnij',
-                  onClick: () => handleRestoreBatch(res.undoBatchId!),
-                }
-              : undefined,
-          }
-        );
+        toast.show(t('toast.closedCopies', { count: tCount(res.closedCount, 'copy') }), 'success', {
+          durationMs: 6000,
+          action: res.undoBatchId
+            ? {
+                label: t('common.undo'),
+                onClick: () => handleRestoreBatch(res.undoBatchId!),
+              }
+            : undefined,
+        });
       } else {
-        toast.show('Wszystkie pozostałe kopie są chronione', 'info');
+        toast.show(t('toast.allRemainingProtected'), 'info');
       }
     }
   );
@@ -442,14 +457,14 @@ async function handleHighlightGroup(group: DuplicateGroup, currentWindowId: numb
       targets,
       focusWindowId: currentWindowId,
     });
-    const highlighted = countLabelPl(res.highlightedCount, ['kartę', 'karty', 'kart']);
+    const highlighted = tCount(res.highlightedCount, 'tab');
     const message =
       res.windowCount && res.windowCount > 1
-        ? `Podświetlono ${highlighted} w ${res.windowCount} oknach`
-        : `Podświetlono ${highlighted} na pasku`;
+        ? t('toast.highlightedMulti', { count: highlighted, windows: res.windowCount })
+        : t('toast.highlightedSingle', { count: highlighted });
     toast.show(message, 'info');
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Nie udało się podświetlić kart.';
+    const message = err instanceof Error ? err.message : t('error.highlightTabs');
     toast.show(message, 'error');
   }
 }
@@ -465,7 +480,7 @@ async function handleSwitchTab(tab: TabSnapshot): Promise<void> {
       window.close();
     }
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Nie udało się przełączyć karty.';
+    const message = err instanceof Error ? err.message : t('error.switchTab');
     toast.show(message, 'error');
   }
 }
@@ -478,7 +493,7 @@ async function handleSidePanelAction(): Promise<void> {
       targetWindowId === WINDOW_ID_NONE ||
       !chrome.sidePanel?.open
     ) {
-      toast.show('Panel boczny nie jest dostępny w tym oknie.', 'error');
+      toast.show(t('error.sidePanelUnavailable'), 'error');
       return;
     }
     try {
@@ -486,8 +501,7 @@ async function handleSidePanelAction(): Promise<void> {
       await chrome.sidePanel.open({ windowId: targetWindowId });
       window.close();
     } catch (err) {
-      const message =
-        err instanceof Error ? err.message : 'Nie udało się otworzyć panelu bocznego.';
+      const message = err instanceof Error ? err.message : t('error.sidePanelOpen');
       toast.show(message, 'error');
     }
     return;
@@ -509,12 +523,13 @@ async function handleSidePanelAction(): Promise<void> {
       getEffectiveGroups(ui.data, ui.keeperOverrides),
       callbacks
     );
-    toast.show(`Domyślny widok: ${OPEN_SURFACE_LABELS[nextSurface]}`, 'info', 2000);
-  } catch (err) {
     toast.show(
-      err instanceof Error ? err.message : 'Nie udało się zmienić domyślnego widoku.',
-      'error'
+      t('toast.defaultViewChanged', { surface: getOpenSurfaceLabel(nextSurface) }),
+      'info',
+      2000
     );
+  } catch (err) {
+    toast.show(err instanceof Error ? err.message : t('error.surfaceChange'), 'error');
   }
 }
 
@@ -526,14 +541,14 @@ async function handleCloseTab(tab: TabSnapshot): Promise<void> {
     () => sendExtensionMessage<CloseTabResult>({ type: 'CLOSE_TAB', tabId: tab.id }),
     (res) => {
       if (res.closedCount === 0) {
-        toast.show('Ta karta została już zamknięta', 'info', 2000);
+        toast.show(t('toast.tabAlreadyClosed'), 'info', 2000);
         return;
       }
-      toast.show('Zamknięto kartę', 'info', {
+      toast.show(t('toast.tabClosed'), 'info', {
         durationMs: 6000,
         action: res.undoBatchId
           ? {
-              label: 'Cofnij',
+              label: t('common.undo'),
               onClick: () => handleRestoreBatch(res.undoBatchId!),
             }
           : undefined,
@@ -548,14 +563,14 @@ async function handleGroupByDomain(windowId?: number): Promise<void> {
     (res) => {
       if (res.groupCount > 0) {
         toast.show(
-          `Utworzono ${countLabelPl(res.groupCount, ['grupę', 'grupy', 'grup'])} (${countLabelPl(
-            res.tabCount,
-            ['karta', 'karty', 'kart']
-          )})`,
+          t('toast.groupsCreated', {
+            groups: tCount(res.groupCount, 'groupAcc'),
+            tabs: tCount(res.tabCount, 'tabNom'),
+          }),
           'success'
         );
       } else {
-        toast.show('Brak domen spełniających próg grupowania', 'info');
+        toast.show(t('toast.noDomainsForThreshold'), 'info');
       }
     }
   );
@@ -567,8 +582,8 @@ async function handleUngroupAll(windowId?: number): Promise<void> {
     (res) => {
       toast.show(
         res.ungroupedCount > 0
-          ? `Rozgrupowano ${countLabelPl(res.ungroupedCount, ['kartę', 'karty', 'kart'])}`
-          : 'Brak kart w grupach',
+          ? t('toast.ungroupedTabs', { count: tCount(res.ungroupedCount, 'tab') })
+          : t('toast.noGroupedTabs'),
         res.ungroupedCount > 0 ? 'success' : 'info'
       );
     }
@@ -586,12 +601,12 @@ async function handleToggleAutoDedup(enabled: boolean): Promise<void> {
       ui.data.settings = updated;
     }
     toast.show(
-      enabled ? 'Włączono auto-zamykanie' : 'Wyłączono auto-zamykanie',
+      enabled ? t('toast.autoDedupEnabled') : t('toast.autoDedupDisabled'),
       enabled ? 'success' : 'info',
       2000
     );
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Nie udało się zapisać ustawienia.';
+    const message = err instanceof Error ? err.message : t('error.saveSettingGeneric');
     toast.show(message, 'error');
     shell.autoDedupToggle.setChecked(!enabled);
   }
@@ -613,7 +628,7 @@ function clearSearch(focusInput = true, shouldRender = true): void {
 
 async function handleHighlightActiveDuplicates(): Promise<void> {
   if (!ui.data || ui.data.activeTabId === null) {
-    toast.show('Bieżąca karta nie ma duplikatów', 'info');
+    toast.show(t('toast.activeNoDuplicates'), 'info');
     return;
   }
   const effectiveGroups = getEffectiveGroups(ui.data, ui.keeperOverrides);
@@ -621,10 +636,41 @@ async function handleHighlightActiveDuplicates(): Promise<void> {
     item.tabs.some((tab) => tab.id === ui.data!.activeTabId)
   );
   if (!group) {
-    toast.show('Bieżąca karta nie ma duplikatów', 'info');
+    toast.show(t('toast.activeNoDuplicates'), 'info');
     return;
   }
   await handleHighlightGroup(group, ui.data.currentWindowId);
+}
+
+async function handleSetLanguage(language: LanguageMode): Promise<void> {
+  const previous = ui.data?.settings.language;
+  if (previous === language) return;
+  applyLanguage(language);
+  syncDocumentTitle();
+  if (ui.data) ui.data.settings.language = language;
+  render();
+  try {
+    const updated = await sendExtensionMessage<TabEchoSettings>({
+      type: 'UPDATE_SETTINGS',
+      patch: { language },
+    });
+    if (ui.data) {
+      ui.data.settings = updated;
+    }
+    toast.show(
+      t('toast.languageChanged', { language: getLanguageModeLabel(language) }),
+      'info',
+      1800
+    );
+  } catch (err) {
+    if (previous) {
+      applyLanguage(previous);
+      syncDocumentTitle();
+      if (ui.data) ui.data.settings.language = previous;
+      render();
+    }
+    toast.show(err instanceof Error ? err.message : t('error.languageChange'), 'error');
+  }
 }
 
 async function handleSetTheme(theme: ThemeMode): Promise<void> {
@@ -640,13 +686,13 @@ async function handleSetTheme(theme: ThemeMode): Promise<void> {
     if (ui.data) {
       ui.data.settings = updated;
     }
-    toast.show(`Motyw: ${THEME_MODE_LABELS[theme]}`, 'info', 1800);
+    toast.show(t('toast.themeChanged', { theme: getThemeModeLabel(theme) }), 'info', 1800);
   } catch (err) {
     if (previous) {
       applyTheme(previous);
       if (ui.data) ui.data.settings.theme = previous;
     }
-    toast.show(err instanceof Error ? err.message : 'Nie udało się zmienić motywu.', 'error');
+    toast.show(err instanceof Error ? err.message : t('error.themeChange'), 'error');
   }
 }
 
@@ -663,19 +709,19 @@ async function handleSetDensity(density: DensityMode): Promise<void> {
     if (ui.data) {
       ui.data.settings = updated;
     }
-    toast.show(`Gęstość: ${DENSITY_MODE_LABELS[density]}`, 'info', 1800);
+    toast.show(t('toast.densityChanged', { density: getDensityModeLabel(density) }), 'info', 1800);
   } catch (err) {
     if (previous) {
       applyDensity(previous);
       if (ui.data) ui.data.settings.density = previous;
     }
-    toast.show(err instanceof Error ? err.message : 'Nie udało się zmienić gęstości.', 'error');
+    toast.show(err instanceof Error ? err.message : t('error.densityChange'), 'error');
   }
 }
 
 function handleExecuteCommand(command: CommandItem): void {
   if (command.disabled) {
-    toast.show(command.disabledReason ?? 'Ta komenda jest teraz niedostępna', 'info', 2200);
+    toast.show(command.disabledReason ?? t('toast.commandUnavailable'), 'info', 2200);
     shell.searchInput.focus();
     return;
   }
@@ -723,10 +769,10 @@ async function handleSetScope(next: DedupScope): Promise<void> {
       patch: { scope: next },
     });
     await refreshState();
-    toast.show(`Zakres: ${SCOPE_LABELS[next]}`, 'info', 1800);
+    toast.show(t('toast.scopeChanged', { scope: getScopeLabel(next) }), 'info', 1800);
   } catch (err) {
     shell.scopeSelect.value = previous;
-    toast.show(err instanceof Error ? err.message : 'Nie udało się zmienić zakresu.', 'error');
+    toast.show(err instanceof Error ? err.message : t('error.scopeChange'), 'error');
   }
 }
 
@@ -791,6 +837,15 @@ bindKeyboardShortcuts({
   onOpenCommandPalette: openCommandPalette,
   onClearSearch: (focusInput) => clearSearch(focusInput ?? true, true),
   onCancelClearHistory: () => cancelClearHistoryConfirm(true),
+});
+
+subscribeExternalLanguageChanges((language) => {
+  applyLanguage(language, false);
+  syncDocumentTitle();
+  if (ui.data) {
+    ui.data.settings.language = language;
+    render();
+  }
 });
 
 subscribeExternalThemeChanges((theme) => {

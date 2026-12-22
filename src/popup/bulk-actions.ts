@@ -1,4 +1,4 @@
-import { countLabelPl } from '../shared/pluralize';
+import { t, tCount } from '../shared/i18n';
 import {
   formatSelectedTabs,
   getOrderedSelectedTabs,
@@ -83,20 +83,20 @@ export function createBulkActionHandlers(deps: BulkActionDeps): BulkActionHandle
         ui.selectionAnchorId = null;
         if (res.closedCount > 0) {
           toast.show(
-            `Zamknięto ${countLabelPl(res.closedCount, ['kartę', 'karty', 'kart'])}`,
+            t('toast.closedSelected', { count: tCount(res.closedCount, 'tab') }),
             'success',
             {
               durationMs: 6000,
               action: res.undoBatchId
                 ? {
-                    label: 'Cofnij',
+                    label: t('common.undo'),
                     onClick: () => onRestoreBatch(res.undoBatchId!),
                   }
                 : undefined,
             }
           );
         } else {
-          toast.show('Brak zaznaczonych kart do zamknięcia', 'info');
+          toast.show(t('toast.noSelectedToClose'), 'info');
         }
       }
     );
@@ -114,25 +114,24 @@ export function createBulkActionHandlers(deps: BulkActionDeps): BulkActionHandle
           ui.selectionAnchorId = null;
           const base =
             res.groupCount > 1
-              ? `Utworzono ${countLabelPl(res.groupCount, ['grupę', 'grupy', 'grup'])} (${countLabelPl(
-                  res.tabCount,
-                  ['karta', 'karty', 'kart']
-                )})`
-              : `Zgrupowano ${countLabelPl(res.tabCount, ['kartę', 'karty', 'kart'])}`;
+              ? t('toast.groupsCreated', {
+                  groups: tCount(res.groupCount, 'groupAcc'),
+                  tabs: tCount(res.tabCount, 'tabNom'),
+                })
+              : t('toast.groupedSelected', { count: tCount(res.tabCount, 'tab') });
           const message =
             res.skippedPinnedCount > 0
-              ? `${base} (pominięto ${countLabelPl(res.skippedPinnedCount, [
-                  'przypiętą',
-                  'przypięte',
-                  'przypiętych',
-                ])})`
+              ? t('toast.skippedPinnedSuffix', {
+                  base,
+                  count: tCount(res.skippedPinnedCount, 'pinnedSkipped'),
+                })
               : base;
           toast.show(message, 'success');
         } else {
           toast.show(
             res.skippedPinnedCount > 0
-              ? 'Przypiętych kart nie można grupować w Chrome'
-              : 'Nie udało się zgrupować zaznaczonych kart w tym oknie',
+              ? t('toast.cannotGroupPinned')
+              : t('toast.couldNotGroupSelected'),
             'info'
           );
         }
@@ -160,17 +159,12 @@ export function createBulkActionHandlers(deps: BulkActionDeps): BulkActionHandle
         if (res.updatedCount > 0) {
           toast.show(
             res.pinned
-              ? `Przypięto ${countLabelPl(res.updatedCount, ['kartę', 'karty', 'kart'])}`
-              : `Odpięto ${countLabelPl(res.updatedCount, ['kartę', 'karty', 'kart'])}`,
+              ? t('toast.pinnedSelected', { count: tCount(res.updatedCount, 'tab') })
+              : t('toast.unpinnedSelected', { count: tCount(res.updatedCount, 'tab') }),
             'success'
           );
         } else {
-          toast.show(
-            targetPinned
-              ? 'Zaznaczone karty są już przypięte'
-              : 'Zaznaczone karty nie są przypięte',
-            'info'
-          );
+          toast.show(targetPinned ? t('toast.alreadyPinned') : t('toast.alreadyUnpinned'), 'info');
         }
       }
     );
@@ -184,20 +178,14 @@ export function createBulkActionHandlers(deps: BulkActionDeps): BulkActionHandle
     const { text, count } = formatSelectedTabs(orderedTabs, format);
 
     if (count === 0) {
-      toast.show(
-        format === 'urls' ? 'Brak adresów URL do skopiowania' : 'Brak kart do skopiowania',
-        'info'
-      );
+      toast.show(format === 'urls' ? t('toast.noUrlsToCopy') : t('toast.noTabsToCopy'), 'info');
       return;
     }
 
     const ok = await copyTextToClipboard(text);
-    const label =
-      format === 'urls'
-        ? countLabelPl(count, ['adres URL', 'adresy URL', 'adresów URL'])
-        : countLabelPl(count, ['link Markdown', 'linki Markdown', 'linków Markdown']);
+    const label = format === 'urls' ? tCount(count, 'url') : tCount(count, 'markdownLink');
     toast.show(
-      ok ? `Skopiowano ${label}` : 'Nie udało się skopiować do schowka',
+      ok ? t('toast.copiedItems', { count: label }) : t('error.copyClipboard'),
       ok ? 'success' : 'error',
       2200
     );

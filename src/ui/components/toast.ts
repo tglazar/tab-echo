@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n';
 import { createIcon, el } from './dom';
 
 export type ToastTone = 'info' | 'success' | 'error';
@@ -23,7 +24,7 @@ type DocumentWithAriaNotify = Document & {
 export function createToastController(parent: HTMLElement): ToastController {
   const container = el('div', {
     className: 'toast-container',
-    attrs: { role: 'region', 'aria-label': 'Powiadomienia' },
+    attrs: { role: 'region', 'aria-label': t('toast.regionLabel') },
   });
   const liveFallback = el('div', {
     className: 'visually-hidden',
@@ -48,7 +49,7 @@ export function createToastController(parent: HTMLElement): ToastController {
   };
 
   const announce = (message: string, hasAction: boolean) => {
-    let text = hasAction ? `${message}. Dostępne akcje.` : message;
+    let text = hasAction ? t('toast.actionsAvailable', { message }) : message;
     // VoiceOver skips identical consecutive announcements from the same live region.
     if (text === lastAnnounced) {
       text += '\u00A0';
@@ -122,6 +123,7 @@ export function createToastController(parent: HTMLElement): ToastController {
 
   return {
     show(message: string, tone: ToastTone = 'info', options?: number | ToastShowOptions) {
+      container.setAttribute('aria-label', t('toast.regionLabel'));
       if (activeToast) {
         dismissToast(activeToast, false);
       }
@@ -163,8 +165,8 @@ export function createToastController(parent: HTMLElement): ToastController {
         'button',
         {
           className: 'toast__close',
-          title: 'Zamknij powiadomienie',
-          attrs: { type: 'button', 'aria-label': 'Zamknij powiadomienie' },
+          title: t('toast.close'),
+          attrs: { type: 'button', 'aria-label': t('toast.close') },
         },
         [createIcon('x', 13)]
       );

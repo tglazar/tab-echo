@@ -1,4 +1,5 @@
 import { getTabDisplayTitle } from '../../shared/fuzzy';
+import { t } from '../../shared/i18n';
 import type { TabSnapshot } from '../../shared/types';
 import { extractHostname, formatDisplayUrl } from '../../shared/url-normalizer';
 import { createButton } from './button';
@@ -54,10 +55,14 @@ function createIndexMarker(tab: TabSnapshot, isKeeper?: boolean): HTMLElement {
   if (isKeeper) cls.push('tab-row__index--keeper');
   else if (tab.active) cls.push('tab-row__index--active');
 
-  return el('span', { className: cls.join(' '), title: `Pozycja na pasku: ${tab.index + 1}` }, [
-    el('span', { className: 'tab-row__index-dot', attrs: { 'aria-hidden': 'true' } }),
-    el('span', { text: `${tab.index + 1}` }),
-  ]);
+  return el(
+    'span',
+    { className: cls.join(' '), title: t('tab.indexTitle', { index: tab.index + 1 }) },
+    [
+      el('span', { className: 'tab-row__index-dot', attrs: { 'aria-hidden': 'true' } }),
+      el('span', { text: `${tab.index + 1}` }),
+    ]
+  );
 }
 
 export function createTabRow(options: TabRowOptions): HTMLElement {
@@ -67,34 +72,34 @@ export function createTabRow(options: TabRowOptions): HTMLElement {
 
   const pills: HTMLElement[] = [];
   if (tab.active) {
-    pills.push(el('span', { className: 'pill pill--brand', text: 'Aktywna' }));
+    pills.push(el('span', { className: 'pill pill--brand', text: t('tab.active') }));
   }
   if (options.isKeeper) {
     pills.push(
       el('span', {
         className: 'pill pill--success',
-        text: 'Zachowaj',
+        text: t('tab.keep'),
         title: options.keeperReason
-          ? `Zostanie zachowana (${options.keeperReason})`
-          : 'Ta karta pozostanie otwarta',
+          ? t('tab.keepTitleWithReason', { reason: options.keeperReason })
+          : t('tab.keepTitleDefault'),
       })
     );
   }
   if (tab.pinned) {
-    pills.push(el('span', { className: 'pill pill--warning', text: 'Przypięta' }));
+    pills.push(el('span', { className: 'pill pill--warning', text: t('tab.pinned') }));
   }
   if (tab.audible) {
-    pills.push(el('span', { className: 'pill pill--warning', text: 'Dźwięk' }));
+    pills.push(el('span', { className: 'pill pill--warning', text: t('tab.audible') }));
   }
   if (options.isProtected && !tab.pinned && !tab.audible) {
-    pills.push(el('span', { className: 'pill pill--neutral', text: 'Chroniona' }));
+    pills.push(el('span', { className: 'pill pill--neutral', text: t('tab.protected') }));
   }
   if (options.duplicateCount && options.duplicateCount > 1) {
     pills.push(
       el('span', {
         className: 'pill pill--danger',
         text: `×${options.duplicateCount}`,
-        title: `Liczba identycznych kart: ${options.duplicateCount}`,
+        title: t('tab.dupCountTitle', { count: options.duplicateCount }),
       })
     );
   }
@@ -130,7 +135,7 @@ export function createTabRow(options: TabRowOptions): HTMLElement {
   const selectedSr = options.onToggleSelect
     ? el('span', {
         className: 'visually-hidden tab-row__selected-sr',
-        text: options.selected ? ', zaznaczona' : '',
+        text: options.selected ? t('tab.selectedSr') : '',
       })
     : null;
 
@@ -138,7 +143,7 @@ export function createTabRow(options: TabRowOptions): HTMLElement {
     'button',
     {
       className: 'tab-row__main',
-      title: `Przejdź do: ${titleText}\n${tab.url}`,
+      title: t('tab.switchTitle', { title: titleText, url: tab.url }),
       attrs: { type: 'button' },
     },
     [
@@ -166,8 +171,8 @@ export function createTabRow(options: TabRowOptions): HTMLElement {
         variant: 'icon',
         size: 'xs',
         className: 'tab-row__action-subtle tab-row__action-keep',
-        title: 'Zachowaj tę kopię zamiast pozostałych',
-        ariaLabel: `Zachowaj kartę ${titleText}`,
+        title: t('tab.makeKeeperTitle'),
+        ariaLabel: t('tab.makeKeeperAria', { title: titleText }),
         onClick: (event) => {
           event.stopPropagation();
           options.onMakeKeeper?.(tab);
@@ -183,8 +188,8 @@ export function createTabRow(options: TabRowOptions): HTMLElement {
       variant: 'icon',
       size: 'xs',
       className: 'tab-row__action-subtle tab-row__action-close',
-      title: 'Zamknij kartę',
-      ariaLabel: `Zamknij kartę ${titleText}`,
+      title: t('tab.closeTitle'),
+      ariaLabel: t('tab.closeAria', { title: titleText }),
       onClick: (event) => {
         event.stopPropagation();
         options.onClose(tab);
@@ -203,7 +208,7 @@ export function createTabRow(options: TabRowOptions): HTMLElement {
       className: 'checkbox-input tab-row__checkbox',
       attrs: {
         type: 'checkbox',
-        'aria-label': `Zaznacz kartę: ${titleText}`,
+        'aria-label': t('tab.selectAria', { title: titleText }),
       },
     });
     checkbox.checked = Boolean(options.selected);
@@ -217,7 +222,7 @@ export function createTabRow(options: TabRowOptions): HTMLElement {
       'label',
       {
         className: 'tab-row__select',
-        title: 'Zaznacz kartę (Shift+klik — zakres, ⌘/Ctrl+klik na wierszu)',
+        title: t('tab.selectWrapTitle'),
       },
       [checkbox]
     );

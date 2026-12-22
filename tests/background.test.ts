@@ -10,6 +10,7 @@ import {
   setTabsPinned,
 } from '../src/background/actions';
 import { refreshBadge, scheduleBadgeRefresh } from '../src/background/badge';
+import { registerContextMenus } from '../src/background/context-menus';
 import { syncActionSurface } from '../src/background/side-panel';
 import { toTabSnapshot } from '../src/background/snapshots';
 import {
@@ -188,6 +189,13 @@ function setupMockChrome(initialSettings: TabEchoSettings = DEFAULT_SETTINGS) {
     },
     alarms: {
       create: vi.fn(async () => {}),
+    },
+    contextMenus: {
+      removeAll: vi.fn(async () => {}),
+      create: vi.fn((_props: chrome.contextMenus.CreateProperties, cb?: () => void) => cb?.()),
+    },
+    i18n: {
+      getUILanguage: vi.fn(() => 'en-US'),
     },
   };
 
@@ -764,5 +772,39 @@ describe('background actions and concurrency', () => {
     ]);
     expect(normalized).toHaveLength(1);
     expect(normalized[0]!.tabs[0]!.id).toBe('legacy-1:0');
+  });
+
+  it('localizes context menus and badge tooltips according to settings.language and system locale', async () => {
+    const { state, mockChrome } = setupMockChrome({ ...DEFAULT_SETTINGS, language: 'system' });
+    mockChrome.i18n.getUILanguage.mockReturnValue('en-US');
+
+    await registerContextMenus();
+    const enTitles = mockChrome.contextMenus.create.mock.calls.map(([item]) => item.title);
+    expect(enTitles).toContain('Open in Side Panel');
+    expect(enTitles).toContain('Close all duplicates');
+
+    await refreshBadge(true);
+    expect(mockChrome.action.setTitle).toHaveBeenLastCalledWith({
+      title: 'TabEcho — no duplicates',
+    });
+
+    mockChrome.contextMenus.create.mockClear();
+    state.sync[STORAGE_KEY] = { ...DEFAULT_SETTINGS, language: 'pl' };
+    await registerContextMenus();
+    const plTitles = mockChrome.contextMenus.create.mock.calls.map(([item]) => item.title);
+    expect(plTitles).toContain('Otwórz w panelu bocznym');
+    expect(plTitles).toContain('Zamknij wszystkie duplikaty');
+
+    await refreshBadge(true);
+    expect(mockChrome.action.setTitle).toHaveBeenLastCalledWith({
+      title: 'TabEcho — brak duplikatów',
+    });
+
+    mockChrome.contextMenus.create.mockClear();
+    mockChrome.i18n.getUILanguage.mockReturnValue('pl-PL');
+    state.sync[STORAGE_KEY] = { ...DEFAULT_SETTINGS, language: 'system' };
+    await registerContextMenus();
+    const sysPlTitles = mockChrome.contextMenus.create.mock.calls.map(([item]) => item.title);
+    expect(sysPlTitles).toContain('Otwórz w panelu bocznym');
   });
 });

@@ -1,3 +1,4 @@
+import { t, type ResolvedLocale } from './i18n';
 import type { DuplicateGroup, TabEchoSettings, TabSnapshot } from './types';
 import { extractHostname, isDomainWhitelisted, normalizeTabUrl } from './url-normalizer';
 
@@ -238,29 +239,31 @@ export function applyKeeperOverride(
 export function getKeeperReasonLabel(
   group: DuplicateGroup,
   settings: TabEchoSettings,
-  isManualOverride = false
+  isManualOverride = false,
+  locale?: ResolvedLocale
 ): string {
-  if (isManualOverride) return 'Wybrana';
+  if (isManualOverride) return t('keeper.selected', undefined, locale);
 
   const keeper = group.tabs.find((tab) => tab.id === group.keeperId);
   if (
     keeper?.active &&
     (settings.keepStrategy === 'active-or-oldest' || settings.keepStrategy === 'active-or-newest')
   ) {
-    return 'Aktywna';
+    return t('keeper.active', undefined, locale);
   }
   if (settings.protectPinned && keeper?.pinned) {
-    return 'Przypięta';
+    return t('keeper.pinned', undefined, locale);
   }
   if (settings.keepStrategy === 'newest' || settings.keepStrategy === 'active-or-newest') {
-    return 'Najnowsza';
+    return t('keeper.newest', undefined, locale);
   }
-  return 'Najstarsza';
+  return t('keeper.oldest', undefined, locale);
 }
 
 export function buildWindowLabelMap(
   tabs: TabSnapshot[],
-  currentWindowId: number
+  currentWindowId: number,
+  locale?: ResolvedLocale
 ): Map<number, string> {
   const uniqueIds = Array.from(new Set(tabs.map((tab) => tab.windowId))).sort((a, b) => a - b);
   const map = new Map<number, string>();
@@ -269,9 +272,9 @@ export function buildWindowLabelMap(
   let nextNumber = hasCurrent ? 2 : 1;
   for (const id of uniqueIds) {
     if (hasCurrent && id === currentWindowId) {
-      map.set(id, 'Bieżące');
+      map.set(id, t('window.current', undefined, locale));
     } else {
-      map.set(id, `Okno ${nextNumber}`);
+      map.set(id, t('window.numbered', { index: nextNumber }, locale));
       nextNumber += 1;
     }
   }

@@ -1,6 +1,8 @@
+import { t } from '../shared/i18n';
 import { loadSettings } from '../shared/settings';
 import type {
   DensityMode,
+  LanguageMode,
   TabEchoSettings,
   TabEchoSettingsPatch,
   ThemeMode,
@@ -8,13 +10,17 @@ import type {
 import { createButton } from '../ui/components/button';
 import { createBrandAppIcon, el } from '../ui/components/dom';
 import { createToastController } from '../ui/components/toast';
+import {
+  applyLanguage,
+  initLanguageFromLocalStorage,
+  subscribeExternalLanguageChanges,
+} from '../ui/locale';
 import { sendExtensionMessage } from '../ui/messaging';
 import {
   applyDensity,
   applyTheme,
   subscribeExternalDensityChanges,
   subscribeExternalThemeChanges,
-  subscribeSystemScheme,
 } from '../ui/theme';
 import {
   buildAppearanceCard,
@@ -29,9 +35,12 @@ import {
 
 const root = document.getElementById('app');
 if (!root) {
-  throw new Error('Brak kontenera #app w options.html');
+  throw new Error('Missing #app container in options.html');
 }
 const appRoot: HTMLElement = root;
+
+initLanguageFromLocalStorage();
+document.title = t('options.pageTitle');
 
 const toast = createToastController(document.body);
 
@@ -40,7 +49,7 @@ let whitelistDebounceTimer: number | undefined;
 let resetConfirmTimer: number | undefined;
 let syncThemeControls: ((mode: ThemeMode) => void) | null = null;
 let syncDensityControls: ((mode: DensityMode) => void) | null = null;
-let updateThemeHint: (() => void) | null = null;
+let syncLanguageControls: ((mode: LanguageMode) => void) | null = null;
 
 function getExtensionVersion(): string {
   try {
@@ -52,7 +61,7 @@ function getExtensionVersion(): string {
 
 async function persistPatch(
   patch: TabEchoSettingsPatch,
-  successMsg = 'Zapisano ustawienia',
+  successMsg = t('options.saved'),
   showToast = true
 ): Promise<TabEchoSettings> {
   const updated = await sendExtensionMessage<TabEchoSettings>({
@@ -66,8 +75,19 @@ async function persistPatch(
   return updated;
 }
 
-function renderOptions(settings: TabEchoSettings): void {
+interface RenderOptionsArgs {
+  focusSelector?: string;
+  anchorSelector?: string;
+}
+
+function renderOptions(settings: TabEchoSettings, options?: RenderOptionsArgs): void {
+  const anchorBeforeTop = options?.anchorSelector
+    ? appRoot.querySelector<HTMLElement>(options.anchorSelector)?.getBoundingClientRect().top
+    : undefined;
+
   currentSettingsState = settings;
+  applyLanguage(settings.language);
+  document.title = t('options.pageTitle');
   applyTheme(settings.theme);
   applyDensity(settings.density);
   if (whitelistDebounceTimer !== undefined) {
@@ -88,7 +108,7 @@ function renderOptions(settings: TabEchoSettings): void {
     }
     resetContainer.replaceChildren(
       createButton({
-        label: 'Resetuj domyślne',
+        label: t('options.resetButton'),
         variant: 'secondary',
         size: 'sm',
         onClick: renderResetConfirm,
@@ -102,13 +122,13 @@ function renderOptions(settings: TabEchoSettings): void {
     }
     resetContainer.replaceChildren(
       createButton({
-        label: 'Anuluj',
+        label: t('common.cancel'),
         variant: 'ghost',
         size: 'sm',
         onClick: renderResetIdle,
       }),
       createButton({
-        label: 'Potwierdź reset',
+        label: t('options.resetConfirm'),
         variant: 'danger-solid',
         size: 'sm',
         onClick: async () => {
@@ -116,23 +136,23 @@ function renderOptions(settings: TabEchoSettings): void {
           try {
             const reset = await sendExtensionMessage<TabEchoSettings>({ type: 'RESET_SETTINGS' });
             renderOptions(reset);
-            toast.show('Przywrócono ustawienia domyślne', 'info', {
+            toast.show(t('options.resetDone'), 'info', {
               durationMs: 6000,
               action: previous
                 ? {
-                    label: 'Cofnij',
+                    label: t('common.undo'),
                     onClick: async () => {
                       try {
                         const restored = await persistPatch(
                           previous,
-                          'Przywrócono poprzednie ustawienia',
+                          t('options.resetUndone'),
                           false
                         );
                         renderOptions(restored);
-                        toast.show('Przywrócono poprzednie ustawienia', 'success', 2000);
+                        toast.show(t('options.resetUndone'), 'success', 2000);
                       } catch (err) {
                         toast.show(
-                          err instanceof Error ? err.message : 'Nie udało się cofnąć resetu.',
+                          err instanceof Error ? err.message : t('error.undoReset'),
                           'error'
                         );
                       }
@@ -141,10 +161,7 @@ function renderOptions(settings: TabEchoSettings): void {
                 : undefined,
             });
           } catch (err) {
-            toast.show(
-              err instanceof Error ? err.message : 'Nie udało się zresetować ustawień.',
-              'error'
-            );
+            toast.show(err instanceof Error ? err.message : t('error.resetSettings'), 'error');
             renderResetIdle();
           }
         },
@@ -158,11 +175,11 @@ function renderOptions(settings: TabEchoSettings): void {
   const header = el('header', { className: 'options-header' }, [
     el('div', { className: 'options-brand' }, [
       createBrandAppIcon(38, 'options-brand__icon'),
-      el('div', {}, [
-        el('h1', { className: 'options-brand__title', text: 'TabEcho — Ustawienia' }),
+      el('div', { className: 'options-brand__text' }, [
+        el('h1', { className: 'options-brand__title', text: t('options.pageTitle') }),
         el('p', {
           className: 'options-brand__subtitle',
-          text: 'Zmiany zapisują się automatycznie i synchronizują przez konto Chrome.',
+          text: t('options.subtitle'),
         }),
       ]),
     ]),
@@ -172,6 +189,9 @@ function renderOptions(settings: TabEchoSettings): void {
   const ctx: CardContext = {
     settings,
     getSettings: () => currentSettingsState,
+    setLanguageLocal: (mode) => {
+      if (currentSettingsState) currentSettingsState.language = mode;
+    },
     setThemeLocal: (mode) => {
       if (currentSettingsState) currentSettingsState.theme = mode;
     },
@@ -191,13 +211,13 @@ function renderOptions(settings: TabEchoSettings): void {
   };
 
   const appearance = buildAppearanceCard(ctx);
+  syncLanguageControls = appearance.syncLanguageControls;
   syncThemeControls = appearance.syncThemeControls;
   syncDensityControls = appearance.syncDensityControls;
-  updateThemeHint = appearance.updateThemeHint;
 
   const footer = el('footer', { className: 'options-footer' }, [
-    el('span', { text: `TabEcho v${getExtensionVersion()} · Manifest V3` }),
-    el('span', { text: 'Brak telemetrii · Wszystkie dane pozostają lokalnie w Chrome.' }),
+    el('span', { text: t('options.footerMeta', { version: getExtensionVersion() }) }),
+    el('span', { text: t('options.footerPrivacy') }),
   ]);
 
   appRoot.replaceChildren(
@@ -211,10 +231,29 @@ function renderOptions(settings: TabEchoSettings): void {
     buildShortcutsCard(),
     footer
   );
+
+  if (anchorBeforeTop !== undefined && options?.anchorSelector) {
+    const anchorAfterTop = appRoot
+      .querySelector<HTMLElement>(options.anchorSelector)
+      ?.getBoundingClientRect().top;
+    if (anchorAfterTop !== undefined && Math.abs(anchorAfterTop - anchorBeforeTop) > 0.5) {
+      window.scrollBy(0, anchorAfterTop - anchorBeforeTop);
+    }
+  }
+
+  if (options?.focusSelector) {
+    appRoot.querySelector<HTMLElement>(options.focusSelector)?.focus({ preventScroll: true });
+  }
 }
 
-subscribeSystemScheme(() => {
-  updateThemeHint?.();
+subscribeExternalLanguageChanges((language) => {
+  applyLanguage(language, false);
+  if (currentSettingsState) {
+    currentSettingsState.language = language;
+    renderOptions(currentSettingsState, { anchorSelector: '#language-select' });
+  } else {
+    syncLanguageControls?.(language);
+  }
 });
 
 subscribeExternalThemeChanges((theme) => {
@@ -232,11 +271,13 @@ subscribeExternalDensityChanges((density) => {
 async function init(): Promise<void> {
   try {
     const settings = await loadSettings();
+    applyLanguage(settings.language);
+    document.title = t('options.pageTitle');
     applyTheme(settings.theme);
     applyDensity(settings.density);
     renderOptions(settings);
   } catch (err) {
-    toast.show(err instanceof Error ? err.message : 'Nie udało się wczytać ustawień.', 'error');
+    toast.show(err instanceof Error ? err.message : t('error.loadSettings'), 'error');
   }
 }
 
