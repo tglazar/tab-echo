@@ -1,6 +1,6 @@
 {
   "name": "tab-echo",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "description": "Detect, highlight, and close duplicate tabs with smart URL matching, one-click undo, Side Panel mode, and domain grouping.",
   "license": "GPL-3.0-only",

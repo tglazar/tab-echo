@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/tglazar/tab-echo/compare/v0.3.0...v0.4.0) (2026-12-22)
+
+
+### Features
+
+* add view density mode, zero-latency popup cache, and UX polish ([#10](https://github.com/tglazar/tab-echo/issues/10)) ([82486cf](https://github.com/tglazar/tab-echo/commit/82486cf90c85be7a551c3f6028922027fa65d4b2))
+
 ## [0.3.0](https://github.com/tglazar/tab-echo/compare/v0.2.0...v0.3.0) (2026-12-22)
 
 
