@@ -1,5 +1,10 @@
 import { t, type ResolvedLocale } from './i18n';
-import type { DuplicateGroup, TabEchoSettings, TabSnapshot } from './types';
+import {
+  SPLIT_VIEW_ID_NONE,
+  type DuplicateGroup,
+  type TabEchoSettings,
+  type TabSnapshot,
+} from './types';
 import { extractHostname, isDomainWhitelisted, normalizeTabUrl } from './url-normalizer';
 
 function compareTabsDeterministic(a: TabSnapshot, b: TabSnapshot): number {
@@ -8,8 +13,25 @@ function compareTabsDeterministic(a: TabSnapshot, b: TabSnapshot): number {
   return a.id - b.id;
 }
 
+export function isInSplitView(tab: Pick<TabSnapshot, 'splitViewId'>): boolean {
+  return (
+    typeof tab.splitViewId === 'number' &&
+    Number.isFinite(tab.splitViewId) &&
+    tab.splitViewId !== SPLIT_VIEW_ID_NONE &&
+    tab.splitViewId >= 0
+  );
+}
+
 function isProtectedTab(tab: TabSnapshot, settings: TabEchoSettings): boolean {
-  return (settings.protectPinned && tab.pinned) || (settings.protectAudible && tab.audible);
+  return (
+    (settings.protectPinned && tab.pinned) ||
+    (settings.protectAudible && tab.audible) ||
+    (settings.protectSplitView && isInSplitView(tab))
+  );
+}
+
+function hasValidLastAccessed(tab: TabSnapshot): tab is TabSnapshot & { lastAccessed: number } {
+  return typeof tab.lastAccessed === 'number' && Number.isFinite(tab.lastAccessed);
 }
 
 function chooseKeeper(
@@ -33,11 +55,51 @@ function chooseKeeper(
     return preferNewest ? sortedTabs[sortedTabs.length - 1] : sortedTabs[0];
   };
 
+  const pickByLastAccessed = (): TabSnapshot => {
+    const pinnedTabs = settings.protectPinned ? sortedTabs.filter((tab) => tab.pinned) : [];
+    const candidates = pinnedTabs.length > 0 ? pinnedTabs : sortedTabs;
+    const withTimestamp = candidates.filter(hasValidLastAccessed);
+    if (withTimestamp.length > 0) {
+      let best = withTimestamp[0];
+      for (const candidate of withTimestamp.slice(1)) {
+        if (candidate.lastAccessed > best.lastAccessed) {
+          best = candidate;
+        } else if (candidate.lastAccessed === best.lastAccessed) {
+          const candidateCurrentActive =
+            currentWindowId !== undefined &&
+            candidate.active &&
+            candidate.windowId === currentWindowId;
+          const bestCurrentActive =
+            currentWindowId !== undefined && best.active && best.windowId === currentWindowId;
+          if (candidateCurrentActive && !bestCurrentActive) {
+            best = candidate;
+          } else if (
+            candidateCurrentActive === bestCurrentActive &&
+            candidate.active &&
+            !best.active
+          ) {
+            best = candidate;
+          }
+        }
+      }
+      return best;
+    }
+
+    const candidateActive =
+      currentWindowId !== undefined
+        ? (candidates.find((tab) => tab.active && tab.windowId === currentWindowId) ??
+          candidates.find((tab) => tab.active))
+        : candidates.find((tab) => tab.active);
+    return candidateActive ?? candidates[0];
+  };
+
   switch (settings.keepStrategy) {
     case 'active-or-oldest':
       return activeCandidate ?? pickByPosition(false);
     case 'active-or-newest':
       return activeCandidate ?? pickByPosition(true);
+    case 'last-accessed':
+      return pickByLastAccessed();
     case 'oldest':
       return pickByPosition(false);
     case 'newest':
@@ -177,6 +239,7 @@ export function findExistingDuplicateForNewTab(
 ): TabSnapshot | null {
   if (settings.protectPinned && newTab.pinned) return null;
   if (settings.protectAudible && newTab.audible) return null;
+  if (settings.protectSplitView && isInSplitView(newTab)) return null;
 
   const normalizedUrl = normalizeTabUrl(newTab.url, settings.matchMode);
   if (!normalizedUrl) return null;
@@ -191,9 +254,17 @@ export function findExistingDuplicateForNewTab(
       return buildGroupKey(tab, candidateNormalized, settings) === targetKey;
     })
     .sort((a, b) => {
-      // Prefer keeping an active or pinned existing tab, then oldest
+      // Prefer keeping an active or pinned existing tab, then last-accessed (when configured) or oldest
       if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
       if (a.active !== b.active) return a.active ? -1 : 1;
+      if (settings.keepStrategy === 'last-accessed') {
+        const aHas = hasValidLastAccessed(a);
+        const bHas = hasValidLastAccessed(b);
+        if (aHas && bHas && a.lastAccessed !== b.lastAccessed) {
+          return b.lastAccessed - a.lastAccessed;
+        }
+        if (aHas !== bHas) return aHas ? -1 : 1;
+      }
       return compareTabsDeterministic(a, b);
     });
 
@@ -253,6 +324,9 @@ export function getKeeperReasonLabel(
   }
   if (settings.protectPinned && keeper?.pinned) {
     return t('keeper.pinned', undefined, locale);
+  }
+  if (settings.keepStrategy === 'last-accessed') {
+    return t('keeper.lastAccessed', undefined, locale);
   }
   if (settings.keepStrategy === 'newest' || settings.keepStrategy === 'active-or-newest') {
     return t('keeper.newest', undefined, locale);

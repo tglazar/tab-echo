@@ -33,6 +33,7 @@ describe('settings helpers', () => {
     expect(merged.matchMode).toBe(DEFAULT_SETTINGS.matchMode);
     expect(merged.scope).toBe('all-windows');
     expect(merged.protectPinned).toBe(true);
+    expect(merged.protectSplitView).toBe(true);
     expect(merged.whitelistDomains).toEqual(['example.com', 'localhost']);
     expect(merged.autoDedup).toEqual({ enabled: true, focusExisting: true });
     expect(merged.domainGrouping).toEqual({
@@ -54,6 +55,19 @@ describe('settings helpers', () => {
 
     const compact = mergeSettings({ density: 'compact' });
     expect(compact.density).toBe('compact');
+
+    expect(DEFAULT_SETTINGS.protectSplitView).toBe(true);
+    const customKeepAndSplit = mergeSettings({
+      keepStrategy: 'last-accessed',
+      protectSplitView: false,
+    });
+    expect(customKeepAndSplit.keepStrategy).toBe('last-accessed');
+    expect(customKeepAndSplit.protectSplitView).toBe(false);
+
+    const invalidSplit = mergeSettings({
+      protectSplitView: 'yes' as never,
+    });
+    expect(invalidSplit.protectSplitView).toBe(true);
   });
 
   it('parses whitelist input separated by newlines, commas, or spaces', () => {

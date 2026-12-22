@@ -71,6 +71,7 @@ export const PL_MESSAGES: Record<keyof typeof EN_MESSAGES, string> = {
   'label.scope.all-windows': 'Wszystkie okna',
   'label.keep.active-or-oldest': 'Aktywna lub najstarsza (z lewej)',
   'label.keep.active-or-newest': 'Aktywna lub najnowsza (z prawej)',
+  'label.keep.last-accessed': 'Ostatnio używana',
   'label.keep.oldest': 'Najstarsza (z lewej)',
   'label.keep.newest': 'Najnowsza (z prawej)',
 
@@ -78,6 +79,7 @@ export const PL_MESSAGES: Record<keyof typeof EN_MESSAGES, string> = {
   'keeper.selected': 'Wybrana',
   'keeper.active': 'Aktywna',
   'keeper.pinned': 'Przypięta',
+  'keeper.lastAccessed': 'Ostatnio używana',
   'keeper.newest': 'Najnowsza',
   'keeper.oldest': 'Najstarsza',
   'window.current': 'Bieżące',
@@ -131,6 +133,7 @@ export const PL_MESSAGES: Record<keyof typeof EN_MESSAGES, string> = {
   'tab.keepTitleDefault': 'Ta karta pozostanie otwarta',
   'tab.pinned': 'Przypięta',
   'tab.audible': 'Dźwięk',
+  'tab.splitView': 'Split View',
   'tab.protected': 'Chroniona',
   'tab.dupCountTitle': 'Liczba identycznych kart: {count}',
   'tab.indexTitle': 'Pozycja na pasku: {index}',
@@ -147,7 +150,7 @@ export const PL_MESSAGES: Record<keyof typeof EN_MESSAGES, string> = {
   'card.copyCountTitle': 'Liczba kopii: {count}',
   'card.protectedPill': '{count} chron.',
   'card.protectedPillTitle':
-    'Karty przypięte lub odtwarzające dźwięk nie będą automatycznie zamknięte',
+    'Karty przypięte, odtwarzające dźwięk lub w Split View nie będą automatycznie zamknięte',
   'card.highlightMultiTitle':
     'Podświetl duplikaty tej grupy we wszystkich oknach na paskach zakładek',
   'card.highlightTitle': 'Podświetl duplikaty na pasku zakładek Chrome',
@@ -157,7 +160,8 @@ export const PL_MESSAGES: Record<keyof typeof EN_MESSAGES, string> = {
   'card.closeAria': 'Zamknij {count} dla {title}',
   'card.protectedAria': 'Wszystkie pozostałe kopie {title} są chronione',
   'card.closeTitle': 'Zamknij {count} i zachowaj jedną ({reason})',
-  'card.protectedTitle': 'Wszystkie pozostałe kopie są chronione (przypięte lub z dźwiękiem)',
+  'card.protectedTitle':
+    'Wszystkie pozostałe kopie są chronione (przypięte, z dźwiękiem lub w Split View)',
 
   // Bulk bar
   'bulk.selectAllAria': 'Zaznacz lub odznacz wszystkie widoczne karty',
@@ -507,6 +511,9 @@ export const PL_MESSAGES: Record<keyof typeof EN_MESSAGES, string> = {
   'options.protection.pinnedDesc': 'Nigdy nie zamykaj automatycznie kart przypiętych do paska.',
   'options.protection.audibleLabel': 'Chroń karty odtwarzające dźwięk',
   'options.protection.audibleDesc': 'Nie zamykaj kart, które aktualnie grają audio lub wideo.',
+  'options.protection.splitViewLabel': 'Chroń karty w Split View',
+  'options.protection.splitViewDesc':
+    'Nie zamykaj automatycznie kart otwartych obok siebie w Chrome Split View (Chrome 140+).',
   'options.protection.whitelistLabel': 'Biała lista domen (ignoruj duplikaty)',
   'options.protection.whitelistHint':
     'Jedna domena na linię. Dopasowanie obejmuje również subdomeny.',

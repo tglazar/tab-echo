@@ -329,7 +329,8 @@ chrome.tabs.onUpdated.addListener((_tabId, changeInfo, tab) => {
     changeInfo.status === 'complete' ||
     changeInfo.pinned !== undefined ||
     changeInfo.audible !== undefined ||
-    changeInfo.groupId !== undefined
+    changeInfo.groupId !== undefined ||
+    changeInfo.splitViewId !== undefined
   ) {
     scheduleBadgeRefresh();
   }

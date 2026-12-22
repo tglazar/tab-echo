@@ -8,6 +8,7 @@ import {
   findDuplicatesForTab,
   findExistingDuplicateForNewTab,
   getKeeperReasonLabel,
+  isInSplitView,
 } from '../src/shared/dedup';
 import { DEFAULT_SETTINGS, mergeSettings } from '../src/shared/settings';
 import type { TabSnapshot } from '../src/shared/types';
@@ -111,6 +112,88 @@ describe('findDuplicateGroups', () => {
     const settings = mergeSettings({ whitelistDomains: ['localhost'] });
     expect(findDuplicateGroups(tabs, settings, 1)).toEqual([]);
   });
+
+  it('selects most recently used tab when keepStrategy is last-accessed', () => {
+    const lastAccessedSettings = mergeSettings({ keepStrategy: 'last-accessed' });
+
+    const tabs = [
+      makeTab({ id: 1, index: 0, lastAccessed: 1000, url: 'https://a.com' }),
+      makeTab({ id: 2, index: 1, lastAccessed: 5000, url: 'https://a.com' }),
+      makeTab({ id: 3, index: 2, lastAccessed: 3000, url: 'https://a.com' }),
+    ];
+    expect(findDuplicateGroups(tabs, lastAccessedSettings, 1)[0].keeperId).toBe(2);
+
+    // Respects protectPinned when pinned tabs exist
+    const withPinned = [
+      makeTab({ id: 1, index: 0, pinned: true, lastAccessed: 1000, url: 'https://a.com' }),
+      makeTab({ id: 2, index: 1, pinned: true, lastAccessed: 2000, url: 'https://a.com' }),
+      makeTab({ id: 3, index: 2, lastAccessed: 9000, url: 'https://a.com' }),
+    ];
+    expect(findDuplicateGroups(withPinned, lastAccessedSettings, 1)[0].keeperId).toBe(2);
+
+    // Falls back to active in current window (or leftmost) when lastAccessed is missing
+    const noTimestamps = [
+      makeTab({ id: 1, index: 0, url: 'https://a.com' }),
+      makeTab({ id: 2, index: 1, active: true, url: 'https://a.com' }),
+    ];
+    expect(findDuplicateGroups(noTimestamps, lastAccessedSettings, 1)[0].keeperId).toBe(2);
+
+    const noTimestampsNoActive = [
+      makeTab({ id: 1, index: 0, url: 'https://a.com' }),
+      makeTab({ id: 2, index: 1, url: 'https://a.com' }),
+    ];
+    expect(findDuplicateGroups(noTimestampsNoActive, lastAccessedSettings, 1)[0].keeperId).toBe(1);
+
+    // Exact timestamp ties prefer active tab in current window, then deterministic order
+    const tied = [
+      makeTab({ id: 1, index: 0, windowId: 1, lastAccessed: 4000, url: 'https://a.com' }),
+      makeTab({
+        id: 2,
+        index: 1,
+        windowId: 1,
+        active: true,
+        lastAccessed: 4000,
+        url: 'https://a.com',
+      }),
+    ];
+    expect(findDuplicateGroups(tied, lastAccessedSettings, 1)[0].keeperId).toBe(2);
+  });
+
+  it('protects Split View tabs by default and allows closing when disabled', () => {
+    expect(isInSplitView({ splitViewId: 0 })).toBe(true);
+    expect(isInSplitView({ splitViewId: 42 })).toBe(true);
+    expect(isInSplitView({ splitViewId: -1 })).toBe(false);
+    expect(isInSplitView({ splitViewId: undefined })).toBe(false);
+    expect(isInSplitView({ splitViewId: Number.NaN })).toBe(false);
+
+    const twoSplitTabs = [
+      makeTab({ id: 1, index: 0, splitViewId: 7, url: 'https://a.com' }),
+      makeTab({ id: 2, index: 1, splitViewId: 7, url: 'https://a.com' }),
+    ];
+    const defaultGroup = findDuplicateGroups(twoSplitTabs, DEFAULT_SETTINGS, 1)[0];
+    expect(defaultGroup.closableIds).toEqual([]);
+    expect(defaultGroup.protectedIds).toEqual([2]);
+
+    const mixedTabs = [
+      makeTab({ id: 1, index: 0, splitViewId: 7, url: 'https://a.com' }),
+      makeTab({ id: 2, index: 1, splitViewId: 7, url: 'https://a.com' }),
+      makeTab({ id: 3, index: 2, url: 'https://a.com' }),
+    ];
+    const mixedGroup = findDuplicateGroups(mixedTabs, DEFAULT_SETTINGS, 1)[0];
+    expect(mixedGroup.keeperId).toBe(1);
+    expect(mixedGroup.protectedIds).toEqual([2]);
+    expect(mixedGroup.closableIds).toEqual([3]);
+
+    const overridden = applyKeeperOverride(mixedGroup, 3, DEFAULT_SETTINGS);
+    expect(overridden.keeperId).toBe(3);
+    expect(overridden.protectedIds).toEqual([1, 2]);
+    expect(overridden.closableIds).toEqual([]);
+
+    const disabledSettings = mergeSettings({ protectSplitView: false });
+    const disabledGroup = findDuplicateGroups(twoSplitTabs, disabledSettings, 1)[0];
+    expect(disabledGroup.closableIds).toEqual([2]);
+    expect(disabledGroup.protectedIds).toEqual([]);
+  });
 });
 
 describe('findDuplicatesForTab', () => {
@@ -159,6 +242,42 @@ describe('findExistingDuplicateForNewTab', () => {
     expect(
       findExistingDuplicateForNewTab([existing, normalNew], normalNew, whitelisted)
     ).toBeNull();
+  });
+
+  it('respects protectSplitView and prefers lastAccessed existing tab when configured', () => {
+    const existing = makeTab({ id: 1, url: 'https://example.com' });
+    const splitNew = makeTab({ id: 2, splitViewId: 5, url: 'https://example.com' });
+    expect(
+      findExistingDuplicateForNewTab([existing, splitNew], splitNew, DEFAULT_SETTINGS)
+    ).toBeNull();
+    expect(
+      findExistingDuplicateForNewTab(
+        [existing, splitNew],
+        splitNew,
+        mergeSettings({ protectSplitView: false })
+      )?.id
+    ).toBe(1);
+
+    const olderExisting = makeTab({
+      id: 10,
+      index: 0,
+      lastAccessed: 1000,
+      url: 'https://example.com',
+    });
+    const newerExisting = makeTab({
+      id: 11,
+      index: 1,
+      lastAccessed: 9000,
+      url: 'https://example.com',
+    });
+    const newTab = makeTab({ id: 12, index: 2, url: 'https://example.com' });
+    expect(
+      findExistingDuplicateForNewTab(
+        [olderExisting, newerExisting, newTab],
+        newTab,
+        mergeSettings({ keepStrategy: 'last-accessed' })
+      )?.id
+    ).toBe(11);
   });
 });
 
@@ -245,6 +364,45 @@ describe('getKeeperReasonLabel', () => {
         'en'
       )
     ).toBe('Newest');
+
+    const lastAccessedSettings = mergeSettings({ keepStrategy: 'last-accessed' });
+    const lastAccessedTabs = [
+      makeTab({ id: 1, index: 0, lastAccessed: 1000, url: 'https://a.com' }),
+      makeTab({ id: 2, index: 1, lastAccessed: 5000, url: 'https://a.com' }),
+    ];
+    expect(
+      getKeeperReasonLabel(
+        findDuplicateGroups(lastAccessedTabs, lastAccessedSettings, 1)[0],
+        lastAccessedSettings,
+        false,
+        'en'
+      )
+    ).toBe('Last used');
+    expect(
+      getKeeperReasonLabel(
+        findDuplicateGroups(lastAccessedTabs, lastAccessedSettings, 1)[0],
+        lastAccessedSettings,
+        false,
+        'pl'
+      )
+    ).toBe('Ostatnio używana');
+
+    expect(
+      getKeeperReasonLabel(
+        findDuplicateGroups(pinnedTabs, lastAccessedSettings, 1)[0],
+        lastAccessedSettings,
+        false,
+        'en'
+      )
+    ).toBe('Pinned');
+    expect(
+      getKeeperReasonLabel(
+        findDuplicateGroups(pinnedTabs, lastAccessedSettings, 1)[0],
+        lastAccessedSettings,
+        false,
+        'pl'
+      )
+    ).toBe('Przypięta');
   });
 });
 

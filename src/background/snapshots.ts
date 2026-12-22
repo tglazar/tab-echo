@@ -1,7 +1,15 @@
-import type { TabSnapshot } from '../shared/types';
+import { SPLIT_VIEW_ID_NONE, type TabSnapshot } from '../shared/types';
 
 export function toTabSnapshot(tab: chrome.tabs.Tab): TabSnapshot | null {
   if (tab.id === undefined || tab.windowId === undefined) return null;
+  const splitViewNone = globalThis.chrome?.tabs?.SPLIT_VIEW_ID_NONE ?? SPLIT_VIEW_ID_NONE;
+  const splitViewId =
+    typeof tab.splitViewId === 'number' &&
+    Number.isFinite(tab.splitViewId) &&
+    tab.splitViewId !== splitViewNone &&
+    tab.splitViewId >= 0
+      ? tab.splitViewId
+      : undefined;
   return {
     id: tab.id,
     windowId: tab.windowId,
@@ -14,6 +22,7 @@ export function toTabSnapshot(tab: chrome.tabs.Tab): TabSnapshot | null {
     audible: Boolean(tab.audible),
     incognito: Boolean(tab.incognito),
     groupId: tab.groupId ?? chrome.tabGroups?.TAB_GROUP_ID_NONE ?? -1,
+    ...(splitViewId !== undefined ? { splitViewId } : {}),
     lastAccessed: tab.lastAccessed,
   };
 }

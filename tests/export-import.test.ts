@@ -33,6 +33,8 @@ describe('settings backup serialization & parsing', () => {
       theme: 'dark',
       density: 'compact',
       matchMode: 'strip-tracking',
+      keepStrategy: 'last-accessed',
+      protectSplitView: false,
       whitelistDomains: ['mail.google.com', 'localhost'],
       domainGrouping: {
         enabled: true,
@@ -88,6 +90,7 @@ describe('settings backup serialization & parsing', () => {
     expect(parseSettingsBackup(JSON.stringify({ name: 'PWA', scope: '/' })).ok).toBe(false);
     expect(parseSettingsBackup(JSON.stringify({ theme: { colors: {} } })).ok).toBe(false);
     expect(parseSettingsBackup(JSON.stringify({ language: 'de' })).ok).toBe(false);
+    expect(parseSettingsBackup(JSON.stringify({ protectSplitView: 'nope' })).ok).toBe(false);
     expect(parseSettingsBackup(' '.repeat(MAX_IMPORT_FILE_BYTES + 1)).ok).toBe(false);
     expect(parseSettingsBackup('', 'en')).toEqual({ ok: false, error: 'Backup file is empty' });
     expect(parseSettingsBackup('', 'pl')).toEqual({

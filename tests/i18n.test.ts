@@ -115,6 +115,8 @@ describe('locale detection, interpolation, and pluralization', () => {
     expect(getScopeLabel('all-windows', 'pl')).toBe('Wszystkie okna');
     expect(getKeepStrategyLabel('oldest', 'en')).toBe('Oldest (leftmost)');
     expect(getKeepStrategyLabel('oldest', 'pl')).toBe('Najstarsza (z lewej)');
+    expect(getKeepStrategyLabel('last-accessed', 'en')).toBe('Most recently used');
+    expect(getKeepStrategyLabel('last-accessed', 'pl')).toBe('Ostatnio używana');
   });
 });
 

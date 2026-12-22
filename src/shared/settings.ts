@@ -22,6 +22,7 @@ export const DEFAULT_SETTINGS: TabEchoSettings = {
   keepStrategy: 'active-or-oldest',
   protectPinned: true,
   protectAudible: true,
+  protectSplitView: true,
   whitelistDomains: [],
   autoDedup: {
     enabled: false,
@@ -54,6 +55,7 @@ const VALID_SCOPES = new Set<DedupScope>(['window', 'tab-group', 'all-windows'])
 const VALID_KEEP_STRATEGIES = new Set<KeepStrategy>([
   'active-or-oldest',
   'active-or-newest',
+  'last-accessed',
   'oldest',
   'newest',
 ]);
@@ -171,6 +173,10 @@ export function mergeSettings(
       typeof record.protectPinned === 'boolean' ? record.protectPinned : base.protectPinned,
     protectAudible:
       typeof record.protectAudible === 'boolean' ? record.protectAudible : base.protectAudible,
+    protectSplitView:
+      typeof record.protectSplitView === 'boolean'
+        ? record.protectSplitView
+        : base.protectSplitView,
     whitelistDomains: whitelist,
     autoDedup: {
       enabled: typeof rawAuto.enabled === 'boolean' ? rawAuto.enabled : base.autoDedup.enabled,
