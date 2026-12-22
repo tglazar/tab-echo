@@ -50,7 +50,7 @@
 
 ### Productivity & Interface
 
-- **Fuzzy search & command palette (`⌘K` / `>` / `⌘⇧P`)** — diacritic-aware fuzzy matching (including Polish `ą ć ę ł ń ó ś ź ż`) with highlighted matches across tab title, hostname, and URL, plus a built-in command palette triggered with `>` or `⌘⇧P` / `Ctrl+Shift+P`.
+- **Fuzzy search & command palette (`⌘K` / `>` / `⌘⇧P`)** — diacritic-aware fuzzy matching (including Polish `ą ć ę ł ń ó ś ź ż`) with highlighted matches across tab title, hostname, and URL, exact quoted phrase search (`"exact phrase"` without fuzzy fallback), plus a built-in command palette triggered with `>` or `⌘⇧P` / `Ctrl+Shift+P`.
 - **Multi-select & bulk actions** — select multiple tabs with checkboxes, `Shift+Click`, `Space`, or `⌘A`/`Ctrl+A` in both views, then close (with one-click Undo), create a Chrome tab group, pin/unpin, or copy as a URL list or Markdown.
 - **Popup & Chrome Side Panel (`chrome.sidePanel`)** — switch to the Side Panel in one click from the popup header or context menu, or set it as the default toolbar action.
 - **Auto-dedup (optional)** — automatically close newly opened duplicate tabs and optionally focus the existing tab.
@@ -73,16 +73,16 @@
 
 ### Popup & Side Panel Shortcuts
 
-| Shortcut                                           | Action                                                  |
-| :------------------------------------------------- | :------------------------------------------------------ |
-| `⌘K` / `Ctrl+K`                                    | Focus fuzzy tab search                                  |
-| `⌘⇧P` / `Ctrl+Shift+P`                             | Open command palette (or type `>`)                      |
-| `↑` / `↓`                                          | Navigate tabs or commands                               |
-| `Space` / `Shift+Click` / `⌘+Click` / `Ctrl+Click` | Toggle tab selection / select contiguous range          |
-| `⌘A` / `Ctrl+A`                                    | Select or deselect all visible tabs                     |
-| `Enter`                                            | Switch to selected tab or run selected command          |
-| `Del` / `Backspace`                                | Close selected tabs (or focused tab when none selected) |
-| `Esc`                                              | Clear search / exit command palette / clear selection   |
+| Shortcut                                           | Action                                                   |
+| :------------------------------------------------- | :------------------------------------------------------- |
+| `⌘K` / `Ctrl+K`                                    | Focus fuzzy tab search (wrap `"phrase"` for exact match) |
+| `⌘⇧P` / `Ctrl+Shift+P`                             | Open command palette (or type `>`)                       |
+| `↑` / `↓`                                          | Navigate tabs or commands                                |
+| `Space` / `Shift+Click` / `⌘+Click` / `Ctrl+Click` | Toggle tab selection / select contiguous range           |
+| `⌘A` / `Ctrl+A`                                    | Select or deselect all visible tabs                      |
+| `Enter`                                            | Switch to selected tab or run selected command           |
+| `Del` / `Backspace`                                | Close selected tabs (or focused tab when none selected)  |
+| `Esc`                                              | Clear search / exit command palette / clear selection    |
 
 ---
 

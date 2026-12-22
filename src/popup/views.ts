@@ -77,6 +77,7 @@ export function createPopupShell(
   const searchInput = el('input', {
     id: 'tab-search',
     className: 'popup-search__input',
+    title: 'Użyj "frazy" dla dokładnego dopasowania',
     attrs: {
       type: 'search',
       placeholder: 'Szukaj kart lub wpisz > komendę...',

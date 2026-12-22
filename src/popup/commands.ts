@@ -451,7 +451,8 @@ export function buildCommands(ctx: CommandContext): CommandItem[] {
 }
 
 export function filterCommands(commands: CommandItem[], rawQuery: string): FilteredCommandItem[] {
-  const query = extractCommandQuery(rawQuery);
+  const trimmedStart = rawQuery.trimStart();
+  const query = trimmedStart.startsWith('>') ? trimmedStart.slice(1).trimStart() : trimmedStart;
   const prepared = prepareFuzzyQuery(query);
 
   if (prepared.tokens.length === 0) {

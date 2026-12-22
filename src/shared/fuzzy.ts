@@ -6,9 +6,14 @@ export interface FuzzyMatch {
   indices: number[];
 }
 
+export interface FuzzyQueryToken {
+  value: string;
+  exact: boolean;
+}
+
 export interface PreparedFuzzyQuery {
   raw: string;
-  tokens: string[];
+  tokens: FuzzyQueryToken[];
 }
 
 export interface WeightedField {
@@ -44,6 +49,7 @@ export interface GroupFuzzyMatch {
 }
 
 const COMBINING_MARKS_RE = /[\u0300-\u036f]/g;
+const COMBINING_MARK_RE = /\p{M}/u;
 const NON_WORD_CHAR_RE = /[^\p{L}\p{N}]/u;
 const LOWER_OR_DIGIT_RE = /[\p{Ll}\p{Nd}]/u;
 const UPPER_CHAR_RE = /\p{Lu}/u;
@@ -56,6 +62,7 @@ interface FoldedText {
 
 function foldChar(ch: string): string {
   if (ch === 'ł' || ch === 'Ł') return 'l';
+  if (/\s/.test(ch)) return ' ';
   return ch.normalize('NFD').replace(COMBINING_MARKS_RE, '').toLowerCase();
 }
 
@@ -93,15 +100,23 @@ export function getTabDisplayTitle(tab: TabSnapshot): string {
 }
 
 function getPreviousCodePointChar(text: string, origIndex: number): string {
-  if (origIndex <= 0) return '';
-  const prevUnit = text.charCodeAt(origIndex - 1);
-  if (prevUnit >= 0xdc00 && prevUnit <= 0xdfff && origIndex >= 2) {
-    const highUnit = text.charCodeAt(origIndex - 2);
-    if (highUnit >= 0xd800 && highUnit <= 0xdbff) {
-      return text.slice(origIndex - 2, origIndex);
+  let cursor = origIndex;
+  while (cursor > 0) {
+    let charStart = cursor - 1;
+    const prevUnit = text.charCodeAt(charStart);
+    if (prevUnit >= 0xdc00 && prevUnit <= 0xdfff && cursor >= 2) {
+      const highUnit = text.charCodeAt(cursor - 2);
+      if (highUnit >= 0xd800 && highUnit <= 0xdbff) {
+        charStart = cursor - 2;
+      }
     }
+    const ch = text.slice(charStart, cursor);
+    if (!COMBINING_MARK_RE.test(ch)) {
+      return ch;
+    }
+    cursor = charStart;
   }
-  return text[origIndex - 1] ?? '';
+  return '';
 }
 
 function isBoundaryPosition(original: string, origIndex: number): boolean {
@@ -201,21 +216,22 @@ function matchSubsequence(token: string, target: FoldedText): FuzzyMatch | null 
   };
 }
 
-function matchToken(token: string, target: FoldedText): FuzzyMatch | null {
-  if (!token) return { score: 0, indices: [] };
+function matchToken(token: FuzzyQueryToken, target: FoldedText): FuzzyMatch | null {
+  const { value, exact } = token;
+  if (!value) return { score: 0, indices: [] };
   const { folded, original, indexMap } = target;
 
   let bestStart = -1;
   let bestBonus = -Infinity;
   let cursor = 0;
-  while (cursor <= folded.length - token.length) {
-    const idx = folded.indexOf(token, cursor);
+  while (cursor <= folded.length - value.length) {
+    const idx = folded.indexOf(value, cursor);
     if (idx === -1) break;
     const origIdx = indexMap[idx] ?? idx;
     let bonus = 0;
     if (idx === 0) bonus += 40;
     else if (isBoundaryPosition(original, origIdx)) bonus += 24;
-    if (idx === 0 && token.length === folded.length) bonus += 35;
+    if (idx === 0 && value.length === folded.length) bonus += 35;
     bonus -= Math.min(idx, 60) * 0.3;
 
     if (bonus > bestBonus) {
@@ -228,16 +244,17 @@ function matchToken(token: string, target: FoldedText): FuzzyMatch | null {
 
   if (bestStart !== -1) {
     const indices: number[] = [];
-    for (let i = 0; i < token.length; i += 1) {
+    for (let i = 0; i < value.length; i += 1) {
       const origIdx = indexMap[bestStart + i];
       if (origIdx !== undefined) indices.push(origIdx);
     }
     const score =
-      60 + token.length * 10 + bestBonus - Math.max(0, folded.length - token.length) * 0.05;
+      60 + value.length * 10 + bestBonus - Math.max(0, folded.length - value.length) * 0.05;
     return { score, indices };
   }
 
-  return matchSubsequence(token, target);
+  if (exact) return null;
+  return matchSubsequence(value, target);
 }
 
 function dedupeSorted(indices: number[]): number[] {
@@ -253,11 +270,36 @@ function dedupeSorted(indices: number[]): number[] {
 }
 
 export function prepareFuzzyQuery(raw: string): PreparedFuzzyQuery {
-  const folded = foldText(raw.trim());
-  return {
-    raw,
-    tokens: folded ? folded.split(/\s+/).filter(Boolean) : [],
+  const tokens: FuzzyQueryToken[] = [];
+  let inQuotes = false;
+  let buffer = '';
+
+  const flush = (exact: boolean): void => {
+    if (buffer.length === 0) return;
+    const folded = foldText(buffer);
+    buffer = '';
+    if (folded.trim().length > 0) {
+      tokens.push({ value: folded, exact });
+    }
   };
+
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw[i]!;
+    if (ch === '"') {
+      flush(inQuotes);
+      inQuotes = !inQuotes;
+      continue;
+    }
+    if (!inQuotes && /\s/.test(ch)) {
+      flush(false);
+      continue;
+    }
+    buffer += ch;
+  }
+
+  flush(inQuotes);
+
+  return { raw, tokens };
 }
 
 export function hasFuzzyTokens(raw: string): boolean {
@@ -268,7 +310,7 @@ function toPreparedQuery(query: string | PreparedFuzzyQuery): PreparedFuzzyQuery
   return typeof query === 'string' ? prepareFuzzyQuery(query) : query;
 }
 
-function matchAllTokens(tokens: string[], target: FoldedText): FuzzyMatch | null {
+function matchAllTokens(tokens: FuzzyQueryToken[], target: FoldedText): FuzzyMatch | null {
   if (tokens.length === 0) return { score: 0, indices: [] };
   if (!target.original) return null;
 
@@ -365,10 +407,26 @@ export function buildHighlightSegments(text: string, indices?: number[]): Highli
   const validSet = new Set<number>();
   for (const idx of indices) {
     if (idx >= 0 && idx < text.length) {
-      validSet.add(idx);
+      let end = idx + 1;
       const code = text.charCodeAt(idx);
-      if (code >= 0xd800 && code <= 0xdbff && idx + 1 < text.length) {
-        validSet.add(idx + 1);
+      if (code >= 0xd800 && code <= 0xdbff && end < text.length) {
+        const low = text.charCodeAt(end);
+        if (low >= 0xdc00 && low <= 0xdfff) {
+          end += 1;
+        }
+      }
+      for (let i = idx; i < end; i += 1) {
+        validSet.add(i);
+      }
+      while (end < text.length) {
+        const cp = text.codePointAt(end);
+        if (cp === undefined) break;
+        const ch = String.fromCodePoint(cp);
+        if (!COMBINING_MARK_RE.test(ch)) break;
+        for (let i = end; i < end + ch.length; i += 1) {
+          validSet.add(i);
+        }
+        end += ch.length;
       }
     }
   }
