@@ -89,6 +89,7 @@ describe('command query parsing', () => {
   it('accepts only > prefix and leaves URL path searches alone', () => {
     expect(isCommandQuery('>')).toBe(true);
     expect(isCommandQuery('  >zamknij')).toBe(true);
+    expect(isCommandQuery('">foo"')).toBe(false);
     expect(isCommandQuery('/pulls')).toBe(false);
     expect(isCommandQuery('/settings')).toBe(false);
     expect(isCommandQuery('  /api')).toBe(false);
@@ -237,6 +238,41 @@ describe('filterCommands', () => {
     expect(crossField[0]?.command.id).toBe('theme-dark');
     const labelText = crossField[0]!.command.label;
     expect(crossField[0]!.labelIndices.map((i) => labelText[i]).join('')).toBe('MotywCiemny');
+  });
+
+  it('supports quoted exact-phrase matching without fuzzy fallback in command palette', () => {
+    const commands = buildCommands(makeContext());
+
+    const exactPhrase = filterCommands(commands, '>"wszystkie duplikaty"');
+    expect(exactPhrase[0]?.command.id).toBe('close-duplicates');
+    const closeLabel = exactPhrase[0]!.command.label;
+    expect(exactPhrase[0]!.labelIndices.map((i) => closeLabel[i]).join('')).toBe(
+      'wszystkie duplikaty'
+    );
+
+    expect(filterCommands(commands, '>"zmknj"')).toEqual([]);
+    expect(filterCommands(commands, '>"')).toHaveLength(commands.length);
+    expect(filterCommands(commands, '>""')).toHaveLength(commands.length);
+
+    const custom = [
+      {
+        id: 'no-space',
+        label: 'wszystkox',
+        description: '',
+        keywords: [],
+        icon: 'copy' as const,
+        run: vi.fn(),
+      },
+      {
+        id: 'with-space',
+        label: 'wszystko y',
+        description: '',
+        keywords: [],
+        icon: 'copy' as const,
+        run: vi.fn(),
+      },
+    ];
+    expect(filterCommands(custom, '>"wszystko ').map((r) => r.command.id)).toEqual(['with-space']);
   });
 });
 

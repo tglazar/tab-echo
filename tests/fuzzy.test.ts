@@ -7,6 +7,7 @@ import {
   fuzzyMatchTab,
   getTabDisplayTitle,
   hasFuzzyTokens,
+  prepareFuzzyQuery,
 } from '../src/shared/fuzzy';
 import type { DuplicateGroup, TabSnapshot } from '../src/shared/types';
 import { formatDisplayUrl } from '../src/shared/url-normalizer';
@@ -218,5 +219,185 @@ describe('fuzzyMatchGroupDetailed', () => {
 
     expect(fuzzyMatchGroup('docs', group)).not.toBeNull();
     expect(fuzzyMatchGroup('nonexistent', group)).toBeNull();
+  });
+
+  it('does not match an exact quoted phrase split across title and URL', () => {
+    const tab = makeTab({
+      id: 1,
+      title: 'Pull',
+      url: 'https://example.com/requests',
+    });
+    const group: DuplicateGroup = {
+      key: 'https://example.com/requests',
+      displayUrl: 'https://example.com/requests',
+      hostname: 'example.com',
+      tabs: [tab],
+      keeperId: 1,
+      closableIds: [],
+      protectedIds: [],
+      windowIds: [1],
+    };
+
+    expect(fuzzyMatchTab('"pull requests"', tab)).toBeNull();
+    expect(fuzzyMatchGroupDetailed('"pull requests"', group)).toBeNull();
+  });
+
+  it('matches exact quoted phrases inside duplicate groups with continuous highlights', () => {
+    const tab = makeTab({
+      id: 1,
+      title: 'Pull Requests — TabEcho',
+      url: 'https://github.com/tglazar/tab-echo/pulls',
+    });
+    const group: DuplicateGroup = {
+      key: 'https://github.com/tglazar/tab-echo/pulls',
+      displayUrl: 'https://github.com/tglazar/tab-echo/pulls',
+      hostname: 'github.com',
+      tabs: [tab],
+      keeperId: 1,
+      closableIds: [],
+      protectedIds: [],
+      windowIds: [1],
+    };
+
+    const res = fuzzyMatchGroupDetailed('"pull requests"', group);
+    expect(res).not.toBeNull();
+    expect(res!.cardTitleIndices.map((i) => res!.cardTitle[i]).join('')).toBe('Pull Requests');
+    expect(
+      res!.tabMatches
+        .get(1)
+        ?.titleIndices.map((i) => tab.title[i])
+        .join('')
+    ).toBe('Pull Requests');
+  });
+});
+
+describe('quoted exact phrase search', () => {
+  it('parses quoted, unclosed, mixed, adjacent, and empty quote tokens', () => {
+    expect(prepareFuzzyQuery('""').tokens).toEqual([]);
+    expect(prepareFuzzyQuery('"   "').tokens).toEqual([]);
+    expect(prepareFuzzyQuery('"').tokens).toEqual([]);
+    expect(prepareFuzzyQuery('"\u0301"').tokens).toEqual([]);
+    expect(prepareFuzzyQuery('"   \u0301   "').tokens).toEqual([]);
+    expect(hasFuzzyTokens('""')).toBe(false);
+    expect(hasFuzzyTokens('"   "')).toBe(false);
+    expect(hasFuzzyTokens('"')).toBe(false);
+    expect(hasFuzzyTokens('"\u0301"')).toBe(false);
+    expect(hasFuzzyTokens('"   \u0301   "')).toBe(false);
+
+    expect(prepareFuzzyQuery('"foo bar"').tokens).toEqual([{ value: 'foo bar', exact: true }]);
+    expect(prepareFuzzyQuery('"pull req').tokens).toEqual([{ value: 'pull req', exact: true }]);
+    expect(prepareFuzzyQuery('"a b" "c d"').tokens).toEqual([
+      { value: 'a b', exact: true },
+      { value: 'c d', exact: true },
+    ]);
+    expect(prepareFuzzyQuery('gh "pull requests" draft').tokens).toEqual([
+      { value: 'gh', exact: false },
+      { value: 'pull requests', exact: true },
+      { value: 'draft', exact: false },
+    ]);
+    expect(prepareFuzzyQuery('foo"bar"').tokens).toEqual([
+      { value: 'foo', exact: false },
+      { value: 'bar', exact: true },
+    ]);
+    expect(prepareFuzzyQuery('"foo"bar').tokens).toEqual([
+      { value: 'foo', exact: true },
+      { value: 'bar', exact: false },
+    ]);
+  });
+
+  it('matches contiguous phrases literally without subsequence fallback', () => {
+    expect(fuzzyMatch('"foo bar"', 'Prefix Foo Bar suffix')).not.toBeNull();
+    expect(fuzzyMatch('"foo bar"', 'foo baz bar')).toBeNull();
+    expect(fuzzyMatch('"foo bar"', 'f o o b a r')).toBeNull();
+
+    expect(fuzzyMatch('"ep"', 'epoch')).not.toBeNull();
+    expect(fuzzyMatch('"ep"', 'report')).not.toBeNull();
+    expect(fuzzyMatch('"ep"', 'Echo Panel')).toBeNull();
+
+    expect(fuzzyMatch('gh "pull requests"', 'GitHub — Pull Requests')).not.toBeNull();
+    expect(fuzzyMatch('gh "pull requests"', 'GitHub — Pull Open Requests')).toBeNull();
+
+    expect(fuzzyMatch('"pull req', 'Pull Requests')).not.toBeNull();
+    expect(fuzzyMatch('"pull req', 'Pull Open Requests')).toBeNull();
+  });
+
+  it('preserves boundary spaces, normalizes non-breaking spaces, and supports literal >', () => {
+    expect(fuzzyMatch('" foo "', 'my foo bar')).not.toBeNull();
+    expect(fuzzyMatch('" foo "', 'my foobar')).toBeNull();
+    expect(fuzzyMatch('">foo"', 'a >foo b')).not.toBeNull();
+    expect(fuzzyMatch('">foo"', 'a foo b')).toBeNull();
+
+    const nbspTitle = 'Praca w\u00a0IT';
+    const nbspMatch = fuzzyMatch('"praca w it"', nbspTitle);
+    expect(nbspMatch).not.toBeNull();
+    expect(buildHighlightSegments(nbspTitle, nbspMatch!.indices)).toEqual([
+      { text: 'Praca w\u00a0IT', match: true },
+    ]);
+    expect(fuzzyMatch('"praca\u00a0w\u00a0it"', 'Praca w IT')).not.toBeNull();
+  });
+
+  it('prefers word-boundary occurrence when exact phrase appears multiple times', () => {
+    const match = fuzzyMatch('"foo"', 'barfoo — foo');
+    expect(match).not.toBeNull();
+    expect(match!.indices).toEqual([9, 10, 11]);
+  });
+
+  it('keeps NFD combining marks intact during highlighting and word-boundary scoring', () => {
+    const nfdText = '🚀 Zażółć gęślą jaźń'.normalize('NFD');
+    const nfdMatch = fuzzyMatch('"zazolc gesla"', nfdText);
+    expect(nfdMatch).not.toBeNull();
+    expect(buildHighlightSegments(nfdText, nfdMatch!.indices)).toEqual([
+      { text: '🚀 ', match: false },
+      { text: 'Zażółć gęślą'.normalize('NFD'), match: true },
+      { text: ' jaźń'.normalize('NFD'), match: false },
+    ]);
+
+    const midNfd = fuzzyMatch('o', 'z\u0307o');
+    const boundaryNfd = fuzzyMatch('o', 'z\u0307 o');
+    expect(midNfd).not.toBeNull();
+    expect(boundaryNfd).not.toBeNull();
+    expect(boundaryNfd!.score).toBeGreaterThan(midNfd!.score);
+  });
+
+  it('highlights exact phrases across Polish diacritics and emoji surrogate pairs', () => {
+    const text = '🚀 Zażółć gęślą jaźń';
+    const diacriticMatch = fuzzyMatch('"zażółć gęślą"', text);
+    expect(diacriticMatch).not.toBeNull();
+    expect(buildHighlightSegments(text, diacriticMatch!.indices)).toEqual([
+      { text: '🚀 ', match: false },
+      { text: 'Zażółć gęślą', match: true },
+      { text: ' jaźń', match: false },
+    ]);
+
+    const foldedMatch = fuzzyMatch('"zazolc gesla"', text);
+    expect(foldedMatch).not.toBeNull();
+    expect(buildHighlightSegments(text, foldedMatch!.indices)).toEqual([
+      { text: '🚀 ', match: false },
+      { text: 'Zażółć gęślą', match: true },
+      { text: ' jaźń', match: false },
+    ]);
+
+    expect(fuzzyMatch('"🚀 ł"', text)).toBeNull();
+
+    const emojiTitle = '🚀 Łąka';
+    const emojiPolishMatch = fuzzyMatch('"🚀 ł"', emojiTitle);
+    expect(emojiPolishMatch).not.toBeNull();
+    expect(buildHighlightSegments(emojiTitle, emojiPolishMatch!.indices)).toEqual([
+      { text: '🚀 Ł', match: true },
+      { text: 'ąka', match: false },
+    ]);
+  });
+
+  it('supports mixed fuzzy and exact tokens across tab title and URL', () => {
+    const tab = makeTab({
+      id: 1,
+      title: 'Pull Requests',
+      url: 'https://github.com/tglazar/tab-echo/pulls',
+    });
+
+    const match = fuzzyMatchTab('github "pull requests"', tab);
+    expect(match).not.toBeNull();
+    expect(match!.titleIndices.map((i) => tab.title[i]).join('')).toBe('Pull Requests');
+    expect(match!.urlIndices.length).toBeGreaterThan(0);
   });
 });
