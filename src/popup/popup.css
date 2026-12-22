@@ -181,6 +181,64 @@ html.is-sidepanel body,
   border-color: var(--brand);
 }
 
+.popup-search--filtered .popup-search__icon {
+  color: var(--brand-ink);
+}
+
+/* Active search filter chips */
+.search-filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: -4px;
+}
+
+.search-filter-chips[hidden] {
+  display: none;
+}
+
+.search-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 7px 0 8px;
+  border: 1px solid color-mix(in srgb, var(--brand) 28%, var(--border));
+  border-radius: var(--radius-pill);
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease;
+}
+
+.search-filter-chip:hover {
+  background: var(--brand-soft-hover);
+  border-color: var(--brand);
+}
+
+.search-filter-chip:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+}
+
+.search-filter-chip--negated {
+  border-color: color-mix(in srgb, var(--danger) 30%, var(--border));
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.search-filter-chip--negated:hover {
+  background: color-mix(in srgb, var(--danger) 18%, var(--surface));
+  border-color: var(--danger);
+}
+
 /* View tabs (4 tabs fit cleanly at 460px popup and stack count-above-label on narrow sidebars) */
 .view-tabs .segmented-control__item {
   flex: 1 0 auto;

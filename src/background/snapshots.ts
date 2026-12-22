@@ -20,6 +20,8 @@ export function toTabSnapshot(tab: chrome.tabs.Tab): TabSnapshot | null {
     active: Boolean(tab.active),
     pinned: Boolean(tab.pinned),
     audible: Boolean(tab.audible),
+    discarded: Boolean(tab.discarded),
+    frozen: Boolean(tab.frozen),
     incognito: Boolean(tab.incognito),
     groupId: tab.groupId ?? chrome.tabGroups?.TAB_GROUP_ID_NONE ?? -1,
     ...(splitViewId !== undefined ? { splitViewId } : {}),

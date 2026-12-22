@@ -4,6 +4,7 @@ import {
   getEffectiveGroups,
   getFilteredGroupResults,
   getFilteredSavedSessions,
+  getFilteredTabResults,
   getFilteredUndoBatches,
   getRemainingMatchingTabs,
   getVisibleTabIds,
@@ -197,5 +198,206 @@ describe('popup state selection visibility', () => {
     expect(byTab).toHaveLength(1);
     expect(byTab[0]!.partialTabMatch).toBe(true);
     expect(byTab[0]!.tabs.map((t) => t.tab.id)).toEqual(['s1:0']);
+  });
+});
+
+describe('search filter tokens integration in popup state', () => {
+  const NOW = 1_700_000_000_000;
+  const DAY_MS = 86_400_000;
+
+  it('filters All Tabs with filter-only queries in original order and ranks mixed queries by score', () => {
+    const tabs = [
+      makeTab({
+        id: 1,
+        url: 'https://reddit.com/r/chrome',
+        title: 'Chrome Sub',
+        lastAccessed: NOW - 20 * DAY_MS,
+        pinned: true,
+      }),
+      makeTab({
+        id: 2,
+        url: 'https://old.reddit.com/r/extensions',
+        title: 'Extensions Guide',
+        lastAccessed: NOW - 15 * DAY_MS,
+        discarded: true,
+        frozen: true,
+      }),
+      makeTab({
+        id: 3,
+        url: 'https://github.com/tglazar/tab-echo',
+        title: 'TabEcho',
+        audible: true,
+        groupId: 7,
+        lastAccessed: NOW - 1 * DAY_MS,
+      }),
+      makeTab({
+        id: 4,
+        url: 'https://github.com/tglazar/tab-echo',
+        title: 'TabEcho Copy',
+        lastAccessed: NOW - 1 * DAY_MS,
+      }),
+    ];
+    const dupGroup: DuplicateGroup = {
+      key: 'w:1|https://github.com/tglazar/tab-echo',
+      displayUrl: 'https://github.com/tglazar/tab-echo',
+      hostname: 'github.com',
+      tabs: [tabs[2]!, tabs[3]!],
+      keeperId: 3,
+      closableIds: [4],
+      protectedIds: [],
+      windowIds: [1],
+    };
+
+    const ui = makeUi(tabs, [dupGroup]);
+    ui.view = 'all';
+
+    ui.query = 'older:14d site:reddit.com';
+    expect(getFilteredTabResults(ui, NOW).map((m) => m.tab.id)).toEqual([1, 2]);
+
+    ui.query = 'is:pinned';
+    expect(getFilteredTabResults(ui, NOW).map((m) => m.tab.id)).toEqual([1]);
+
+    ui.query = 'is:discarded is:frozen';
+    expect(getFilteredTabResults(ui, NOW).map((m) => m.tab.id)).toEqual([2]);
+
+    ui.query = 'is:audible in:group';
+    expect(getFilteredTabResults(ui, NOW).map((m) => m.tab.id)).toEqual([3]);
+
+    ui.query = 'is:dup';
+    expect(getFilteredTabResults(ui, NOW).map((m) => m.tab.id)).toEqual([3, 4]);
+
+    ui.query = '-is:dup';
+    expect(getFilteredTabResults(ui, NOW).map((m) => m.tab.id)).toEqual([1, 2]);
+
+    ui.query = 'site:reddit.com extensions';
+    const mixed = getFilteredTabResults(ui, NOW);
+    expect(mixed.map((m) => m.tab.id)).toEqual([2]);
+    expect(mixed[0]!.score).toBeGreaterThan(0);
+    expect(mixed[0]!.titleIndices.length).toBeGreaterThan(0);
+  });
+
+  it('filters duplicate groups and updates getVisibleTabIds for filter-only queries', () => {
+    const tabs = [
+      makeTab({
+        id: 1,
+        url: 'https://github.com/a',
+        title: 'Repo A',
+        pinned: true,
+        lastAccessed: NOW - 10 * DAY_MS,
+      }),
+      makeTab({
+        id: 2,
+        url: 'https://github.com/a',
+        title: 'Repo A Copy',
+        lastAccessed: NOW - 10 * DAY_MS,
+      }),
+      makeTab({
+        id: 3,
+        url: 'https://reddit.com/old',
+        title: 'Old Reddit Post',
+        lastAccessed: NOW - 20 * DAY_MS,
+      }),
+    ];
+    const group: DuplicateGroup = {
+      key: 'w:1|https://github.com/a',
+      displayUrl: 'https://github.com/a',
+      hostname: 'github.com',
+      tabs: [tabs[0]!, tabs[1]!],
+      keeperId: 1,
+      closableIds: [2],
+      protectedIds: [1],
+      windowIds: [1],
+    };
+
+    const ui = makeUi(tabs, [group]);
+    ui.view = 'duplicates';
+
+    ui.query = 'is:pinned';
+    expect(getFilteredGroupResults([group], ui.query, NOW)).toHaveLength(1);
+    expect(getVisibleTabIds(ui, [group], NOW)).toEqual([1, 2]);
+
+    ui.query = 'older:14d site:reddit.com';
+    expect(getFilteredGroupResults([group], ui.query, NOW)).toHaveLength(0);
+    expect(getVisibleTabIds(ui, [group], NOW)).toEqual([3]);
+
+    ui.query = '-is:dup';
+    expect(getFilteredGroupResults([group], ui.query, NOW)).toHaveLength(0);
+    expect(getVisibleTabIds(ui, [group], NOW)).toEqual([3]);
+
+    // When keeper is filtered out by is:pinned=false, header match must not pull group in for keeper-only text.
+    const mixedGroup: DuplicateGroup = {
+      ...group,
+      tabs: [
+        makeTab({ id: 1, url: 'https://github.com/a', title: 'AlphaKeeper', pinned: true }),
+        makeTab({ id: 2, url: 'https://github.com/a', title: 'BetaCopy', pinned: false }),
+      ],
+      keeperId: 1,
+    };
+    expect(getFilteredGroupResults([mixedGroup], '-is:pinned alphakeeper', NOW)).toHaveLength(0);
+    expect(getFilteredGroupResults([mixedGroup], '-is:pinned betacopy', NOW)).toHaveLength(1);
+  });
+
+  it('filters saved sessions and undo history without leaking non-matching tabs via session title', () => {
+    const sessions: SavedSession[] = [
+      {
+        id: 's1',
+        title: 'GitHub Research',
+        createdAt: NOW - 10 * DAY_MS,
+        updatedAt: NOW - 10 * DAY_MS,
+        tabs: [
+          { id: 's1:0', url: 'https://github.com/a', title: 'Repo', pinned: true },
+          { id: 's1:1', url: 'https://docs.example.com/', title: 'Docs', pinned: false },
+        ],
+      },
+      {
+        id: 's2',
+        title: 'Fresh Session',
+        createdAt: NOW - 1 * DAY_MS,
+        updatedAt: NOW - 1 * DAY_MS,
+        tabs: [{ id: 's2:0', url: 'https://news.ycombinator.com/', title: 'HN', pinned: false }],
+      },
+    ];
+
+    const bySite = getFilteredSavedSessions(sessions, 'site:github.com', NOW);
+    expect(bySite).toHaveLength(1);
+    expect(bySite[0]!.partialTabMatch).toBe(true);
+    expect(bySite[0]!.tabs.map((t) => t.tab.id)).toEqual(['s1:0']);
+
+    expect(getFilteredSavedSessions(sessions, 'site:nonexistent.org github', NOW)).toEqual([]);
+    expect(
+      getFilteredSavedSessions(sessions, 'older:7d is:pinned', NOW).map((m) => m.session.id)
+    ).toEqual(['s1']);
+
+    const batches: UndoBatch[] = [
+      {
+        id: 'b1',
+        createdAt: NOW - 10 * DAY_MS,
+        source: 'duplicates',
+        tabs: [
+          {
+            id: 'b1:0',
+            url: 'https://github.com/a',
+            title: 'Repo',
+            windowId: 1,
+            index: 0,
+            pinned: true,
+            groupId: -1,
+          },
+          {
+            id: 'b1:1',
+            url: 'https://reddit.com/r/chrome',
+            title: 'Reddit',
+            windowId: 1,
+            index: 1,
+            pinned: false,
+            groupId: -1,
+          },
+        ],
+      },
+    ];
+
+    const filteredBatches = getFilteredUndoBatches(batches, 'is:dup older:7d site:reddit.com', NOW);
+    expect(filteredBatches).toHaveLength(1);
+    expect(filteredBatches[0]!.records.map((r) => r.record.id)).toEqual(['b1:1']);
   });
 });

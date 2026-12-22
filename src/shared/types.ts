@@ -78,6 +78,8 @@ export interface TabSnapshot {
   active: boolean;
   pinned: boolean;
   audible: boolean;
+  discarded?: boolean;
+  frozen?: boolean;
   incognito?: boolean;
   groupId: number;
   splitViewId?: number;

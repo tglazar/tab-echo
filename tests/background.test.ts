@@ -596,9 +596,17 @@ describe('background actions and concurrency', () => {
 
   it('preserves incognito flag in toTabSnapshot and only skips restored URL within grace window', async () => {
     const incognitoSnap = toTabSnapshot(
-      makeChromeTab({ id: 7, url: 'https://secret.example/', incognito: true })
+      makeChromeTab({
+        id: 7,
+        url: 'https://secret.example/',
+        incognito: true,
+        discarded: true,
+        frozen: true,
+      })
     );
     expect(incognitoSnap?.incognito).toBe(true);
+    expect(incognitoSnap?.discarded).toBe(true);
+    expect(incognitoSnap?.frozen).toBe(true);
 
     const settings: TabEchoSettings = {
       ...DEFAULT_SETTINGS,

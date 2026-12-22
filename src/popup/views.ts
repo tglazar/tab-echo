@@ -1,7 +1,7 @@
 import { buildWindowLabelMap, countTotalClosable, getKeeperReasonLabel } from '../shared/dedup';
 import { planDomainGroups } from '../shared/domain-grouping';
-import { hasFuzzyTokens } from '../shared/fuzzy';
 import { getLocale, getScopeLabel, t, tCount, type ResolvedLocale } from '../shared/i18n';
+import { hasSearchQuery, parseSearchQuery, type SearchFilterToken } from '../shared/search-query';
 import { getSelectionSummary } from '../shared/selection';
 import {
   WINDOW_ID_NONE,
@@ -48,6 +48,8 @@ export interface PopupShell {
   searchInput: HTMLInputElement;
   searchKbd: HTMLElement;
   searchClearBtn: HTMLButtonElement;
+  searchFilterChips: HTMLElement;
+  onRemoveFilter: (filter: SearchFilterToken) => void;
   tabsBar: HTMLElement;
   dupTabBtn: HTMLButtonElement;
   allTabBtn: HTMLButtonElement;
@@ -100,7 +102,8 @@ export function createPopupShell(
   isSidePanel: boolean,
   onToggleAutoDedup: (checked: boolean) => void,
   onOpenOptions: () => void,
-  bulkBarCallbacks: BulkBarCallbacks
+  bulkBarCallbacks: BulkBarCallbacks,
+  onRemoveFilter: (filter: SearchFilterToken) => void
 ): PopupShell {
   const headerRight = el('div', { className: 'popup-header__right' });
 
@@ -294,6 +297,15 @@ export function createPopupShell(
     searchClearBtn,
   ]);
 
+  const searchFilterChips = el('div', {
+    className: 'search-filter-chips',
+    attrs: {
+      role: 'list',
+      'aria-label': t('popup.filterChipsAria'),
+      hidden: true,
+    },
+  });
+
   const tabsBar = el(
     'div',
     {
@@ -303,7 +315,11 @@ export function createPopupShell(
     [dupTabBtn, allTabBtn, savedTabBtn, historyTabBtn]
   );
 
-  const controlsStrip = el('div', { className: 'popup-controls' }, [searchWrap, tabsBar]);
+  const controlsStrip = el('div', { className: 'popup-controls' }, [
+    searchWrap,
+    searchFilterChips,
+    tabsBar,
+  ]);
 
   const settingsBtn = createButton({
     icon: 'settings',
@@ -348,6 +364,8 @@ export function createPopupShell(
     searchInput,
     searchKbd,
     searchClearBtn,
+    searchFilterChips,
+    onRemoveFilter,
     tabsBar,
     dupTabBtn,
     allTabBtn,
@@ -385,6 +403,15 @@ export function syncPopupShellLocale(shell: PopupShell): void {
   shell.searchInput.title = t('popup.searchTitle');
   shell.searchClearBtn.title = t('popup.searchClearTitle');
   shell.searchClearBtn.setAttribute('aria-label', t('popup.searchClearAria'));
+  shell.searchFilterChips.setAttribute('aria-label', t('popup.filterChipsAria'));
+  for (const chip of shell.searchFilterChips.querySelectorAll<HTMLButtonElement>(
+    '.search-filter-chip[data-filter-raw]'
+  )) {
+    const raw = chip.dataset.filterRaw ?? '';
+    const label = t('popup.removeFilterAria', { filter: raw });
+    chip.title = label;
+    chip.setAttribute('aria-label', label);
+  }
   shell.tabsBar.setAttribute('aria-label', t('popup.tabListAria'));
   shell.dupTabLabel.textContent = t('popup.tabDuplicates');
   shell.allTabBtn.title = t('popup.tabAllTitle');
@@ -429,6 +456,47 @@ export function syncSearchDecorations(shell: PopupShell, query: string): void {
     shell.searchIconWrap.dataset.mode = nextMode;
     shell.searchIconWrap.replaceChildren(createIcon(commandMode ? 'terminal' : 'search', 13));
   }
+
+  if (commandMode) {
+    shell.searchWrap.classList.remove('popup-search--filtered');
+    shell.searchFilterChips.replaceChildren();
+    shell.searchFilterChips.hidden = true;
+    return;
+  }
+
+  const parsed = parseSearchQuery(query);
+  const hasFilters = parsed.filters.length > 0;
+  shell.searchWrap.classList.toggle('popup-search--filtered', hasFilters);
+  if (!hasFilters) {
+    shell.searchFilterChips.replaceChildren();
+    shell.searchFilterChips.hidden = true;
+    return;
+  }
+
+  const chips = parsed.filters.map((filter) => {
+    const removeLabel = t('popup.removeFilterAria', { filter: filter.raw });
+    const chip = el(
+      'button',
+      {
+        className: filter.negated
+          ? 'search-filter-chip search-filter-chip--negated'
+          : 'search-filter-chip',
+        title: removeLabel,
+        attrs: {
+          type: 'button',
+          role: 'listitem',
+          'aria-label': removeLabel,
+          'data-filter-raw': filter.raw,
+        },
+      },
+      [el('span', { text: filter.raw }), createIcon('x', 11)]
+    );
+    chip.addEventListener('click', () => shell.onRemoveFilter(filter));
+    return chip;
+  });
+
+  shell.searchFilterChips.replaceChildren(...chips);
+  shell.searchFilterChips.hidden = false;
 }
 
 export function getRenderedRows(shell: PopupShell): HTMLElement[] {
@@ -879,7 +947,7 @@ export function renderContent(
 
   const showWindowBadge = data.settings.scope === 'all-windows';
   const windowLabels = buildWindowLabelMap(data.allTabs, data.currentWindowId);
-  const hasQuery = hasFuzzyTokens(ui.query);
+  const hasQuery = hasSearchQuery(ui.query);
   const dupCountMap = buildDuplicateCountByTabId(effectiveGroups);
 
   if (ui.view === 'saved') {

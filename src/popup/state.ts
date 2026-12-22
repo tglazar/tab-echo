@@ -4,11 +4,18 @@ import {
   fuzzyMatchGroupDetailed,
   fuzzyMatchTab,
   fuzzyMatchTabFields,
-  hasFuzzyTokens,
+  getTabDisplayTitle,
   prepareFuzzyQuery,
   type GroupFuzzyMatch,
   type TabFuzzyMatch,
 } from '../shared/fuzzy';
+import { t } from '../shared/i18n';
+import {
+  hasSearchQuery,
+  matchesSearchFilters,
+  parseSearchQuery,
+  requiresDuplicateLookup,
+} from '../shared/search-query';
 import type {
   ClosedTabRecord,
   DuplicateGroup,
@@ -111,11 +118,13 @@ export function getTabSearchQuery(rawQuery: string): string {
   return isCommandQuery(rawQuery) ? '' : rawQuery;
 }
 
-export function getFilteredTabResults(ui: UiState): TabFuzzyMatch[] {
+export function getFilteredTabResults(ui: UiState, now = Date.now()): TabFuzzyMatch[] {
   const data = ui.data;
   if (!data) return [];
-  const prepared = prepareFuzzyQuery(getTabSearchQuery(ui.query));
-  if (prepared.tokens.length === 0) {
+  const parsed = parseSearchQuery(getTabSearchQuery(ui.query));
+  const hasFilters = parsed.filters.length > 0;
+  const hasText = parsed.textQuery.tokens.length > 0;
+  if (!hasFilters && !hasText) {
     return data.allTabs.map((tab) => ({
       tab,
       score: 0,
@@ -124,39 +133,144 @@ export function getFilteredTabResults(ui: UiState): TabFuzzyMatch[] {
     }));
   }
 
+  const duplicateTabIds =
+    hasFilters && requiresDuplicateLookup(parsed.filters)
+      ? new Set(data.groups.flatMap((group) => group.tabs.map((tab) => tab.id)))
+      : null;
+
   const results: TabFuzzyMatch[] = [];
   for (const tab of data.allTabs) {
-    const match = fuzzyMatchTab(prepared, tab, formatDisplayUrl(tab.url, 60));
+    if (
+      hasFilters &&
+      !matchesSearchFilters(
+        parsed.filters,
+        { ...tab, isDuplicate: duplicateTabIds?.has(tab.id) ?? false },
+        now
+      )
+    ) {
+      continue;
+    }
+
+    if (!hasText) {
+      results.push({
+        tab,
+        score: 0,
+        titleIndices: [],
+        urlIndices: [],
+      });
+      continue;
+    }
+
+    const match = fuzzyMatchTab(parsed.textQuery, tab, formatDisplayUrl(tab.url, 60));
     if (match) results.push(match);
   }
 
-  results.sort((a, b) => {
-    if (b.score !== a.score) return b.score - a.score;
-    if (a.tab.active !== b.tab.active) return a.tab.active ? -1 : 1;
-    if (a.tab.windowId !== b.tab.windowId) return a.tab.windowId - b.tab.windowId;
-    return a.tab.index - b.tab.index;
-  });
+  if (hasText) {
+    results.sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      if (a.tab.active !== b.tab.active) return a.tab.active ? -1 : 1;
+      if (a.tab.windowId !== b.tab.windowId) return a.tab.windowId - b.tab.windowId;
+      return a.tab.index - b.tab.index;
+    });
+  }
 
   return results;
 }
 
 export function getFilteredGroupResults(
   groups: DuplicateGroup[],
-  query: string
+  query: string,
+  now = Date.now()
 ): GroupFuzzyMatch[] {
-  const prepared = prepareFuzzyQuery(query);
-  if (prepared.tokens.length === 0) {
-    return groups.map((group) => fuzzyMatchGroupDetailed(prepared, group)!);
+  const parsed = parseSearchQuery(getTabSearchQuery(query));
+  const hasFilters = parsed.filters.length > 0;
+  const hasText = parsed.textQuery.tokens.length > 0;
+
+  if (!hasFilters) {
+    if (!hasText) {
+      return groups.map((group) => fuzzyMatchGroupDetailed(parsed.textQuery, group)!);
+    }
+
+    const scored: GroupFuzzyMatch[] = [];
+    for (const group of groups) {
+      const match = fuzzyMatchGroupDetailed(parsed.textQuery, group);
+      if (match) scored.push(match);
+    }
+
+    scored.sort((a, b) => b.score - a.score);
+    return scored;
   }
 
-  const scored: GroupFuzzyMatch[] = [];
+  const results: GroupFuzzyMatch[] = [];
   for (const group of groups) {
-    const match = fuzzyMatchGroupDetailed(prepared, group);
-    if (match) scored.push(match);
+    const filterMatchedTabs = group.tabs.filter((tab) =>
+      matchesSearchFilters(parsed.filters, { ...tab, isDuplicate: true }, now)
+    );
+    if (filterMatchedTabs.length === 0) continue;
+
+    const keeperTab = group.tabs.find((tab) => tab.id === group.keeperId) ?? group.tabs[0];
+    const cardTitle = keeperTab
+      ? getTabDisplayTitle(keeperTab)
+      : group.hostname || t('common.page');
+    const cardDisplayUrl = formatDisplayUrl(group.displayUrl, 68);
+
+    if (!hasText) {
+      results.push({
+        group,
+        score: 0,
+        cardTitle,
+        cardDisplayUrl,
+        cardTitleIndices: [],
+        cardUrlIndices: [],
+        tabMatches: new Map(),
+      });
+      continue;
+    }
+
+    const allSameUrl = group.tabs.every((tab) => tab.url === group.tabs[0]?.url);
+    const keeperMatchedFilter = keeperTab
+      ? filterMatchedTabs.some((tab) => tab.id === keeperTab.id)
+      : false;
+    const headerMatch = keeperMatchedFilter
+      ? fuzzyMatchFields(parsed.textQuery, [
+          { text: cardTitle, weight: 1.25 },
+          { text: group.hostname, weight: 1.15 },
+          { text: cardDisplayUrl, weight: 1.05 },
+          { text: group.displayUrl, weight: 1.0 },
+        ])
+      : null;
+
+    let bestScore: number | null = headerMatch ? headerMatch.score : null;
+    const tabMatches = new Map<number, TabFuzzyMatch>();
+
+    for (const tab of filterMatchedTabs) {
+      const visibleTabUrl = allSameUrl ? cardDisplayUrl : formatDisplayUrl(tab.url, 60);
+      const tabMatch = fuzzyMatchTab(parsed.textQuery, tab, visibleTabUrl);
+      if (tabMatch) {
+        tabMatches.set(tab.id, tabMatch);
+        if (bestScore === null || tabMatch.score > bestScore) {
+          bestScore = tabMatch.score;
+        }
+      }
+    }
+
+    if (bestScore === null) continue;
+
+    results.push({
+      group,
+      score: bestScore,
+      cardTitle,
+      cardDisplayUrl,
+      cardTitleIndices: headerMatch?.fieldIndices[0] ?? [],
+      cardUrlIndices: headerMatch?.fieldIndices[2] ?? [],
+      tabMatches,
+    });
   }
 
-  scored.sort((a, b) => b.score - a.score);
-  return scored;
+  if (hasText) {
+    results.sort((a, b) => b.score - a.score);
+  }
+  return results;
 }
 
 export function buildDuplicateCountByTabId(groups: DuplicateGroup[]): Map<number, number> {
@@ -198,23 +312,45 @@ export function groupMatchesByWindow(
 
 export function getRemainingMatchingTabs(
   ui: UiState,
-  groupResults: GroupFuzzyMatch[]
+  groupResults: GroupFuzzyMatch[],
+  now = Date.now()
 ): TabFuzzyMatch[] {
   const groupTabIds = new Set(groupResults.flatMap((result) => result.group.tabs.map((t) => t.id)));
-  return getFilteredTabResults(ui).filter((match) => !groupTabIds.has(match.tab.id));
+  return getFilteredTabResults(ui, now).filter((match) => !groupTabIds.has(match.tab.id));
 }
 
 export function getFilteredUndoBatches(
   batches: readonly UndoBatch[],
-  query: string
+  query: string,
+  now = Date.now()
 ): HistoryBatchMatch[] {
-  const prepared = prepareFuzzyQuery(getTabSearchQuery(query));
+  const parsed = parseSearchQuery(getTabSearchQuery(query));
+  const hasFilters = parsed.filters.length > 0;
   const results: HistoryBatchMatch[] = [];
 
   for (const batch of batches) {
     const records: HistoryRecordMatch[] = [];
     for (const record of batch.tabs) {
-      const match = fuzzyMatchTabFields(prepared, record, formatDisplayUrl(record.url, 60));
+      if (
+        hasFilters &&
+        !matchesSearchFilters(
+          parsed.filters,
+          {
+            url: record.url,
+            pinned: record.pinned,
+            groupId: record.groupId,
+            splitViewId: record.splitViewId,
+            incognito: record.incognito,
+            lastAccessed: batch.createdAt,
+            isDuplicate: batch.source === 'duplicates',
+          },
+          now
+        )
+      ) {
+        continue;
+      }
+
+      const match = fuzzyMatchTabFields(parsed.textQuery, record, formatDisplayUrl(record.url, 60));
       if (!match) continue;
 
       records.push({
@@ -236,20 +372,40 @@ export function getFilteredUndoBatches(
 
 export function getFilteredSavedSessions(
   sessions: readonly SavedSession[],
-  query: string
+  query: string,
+  now = Date.now()
 ): SavedSessionMatch[] {
-  const prepared = prepareFuzzyQuery(getTabSearchQuery(query));
-  const hasTokens = prepared.tokens.length > 0;
+  const parsed = parseSearchQuery(getTabSearchQuery(query));
+  const hasFilters = parsed.filters.length > 0;
+  const hasTokens = parsed.textQuery.tokens.length > 0;
   const results: SavedSessionMatch[] = [];
 
   for (const session of sessions) {
+    const filterMatchedTabs = hasFilters
+      ? session.tabs.filter((tab) =>
+          matchesSearchFilters(
+            parsed.filters,
+            {
+              url: tab.url,
+              pinned: tab.pinned,
+              lastAccessed: session.createdAt,
+            },
+            now
+          )
+        )
+      : session.tabs;
+
+    if (hasFilters && filterMatchedTabs.length === 0) {
+      continue;
+    }
+
     const titleMatch = hasTokens
-      ? fuzzyMatchFields(prepared, [{ text: session.title, weight: 1.3 }])
+      ? fuzzyMatchFields(parsed.textQuery, [{ text: session.title, weight: 1.3 }])
       : null;
 
     const matchedTabs: SavedSessionTabMatch[] = [];
-    for (const tab of session.tabs) {
-      const match = fuzzyMatchTabFields(prepared, tab, formatDisplayUrl(tab.url, 60));
+    for (const tab of filterMatchedTabs) {
+      const match = fuzzyMatchTabFields(parsed.textQuery, tab, formatDisplayUrl(tab.url, 60));
       if (!match) continue;
       matchedTabs.push({
         tab,
@@ -265,7 +421,7 @@ export function getFilteredSavedSessions(
         session,
         titleIndices: [],
         tabs: matchedTabs,
-        partialTabMatch: false,
+        partialTabMatch: filterMatchedTabs.length < session.tabs.length,
       });
       continue;
     }
@@ -278,7 +434,7 @@ export function getFilteredSavedSessions(
         partialTabMatch: matchedTabs.length < session.tabs.length,
       });
     } else if (titleMatch) {
-      const allTabs: SavedSessionTabMatch[] = session.tabs.map((tab) => {
+      const allTabs: SavedSessionTabMatch[] = filterMatchedTabs.map((tab) => {
         const match = fuzzyMatchTabFields(
           prepareFuzzyQuery(''),
           tab,
@@ -296,7 +452,7 @@ export function getFilteredSavedSessions(
         session,
         titleIndices: titleMatch.fieldIndices[0] ?? [],
         tabs: allTabs,
-        partialTabMatch: false,
+        partialTabMatch: filterMatchedTabs.length < session.tabs.length,
       });
     }
   }
@@ -304,7 +460,11 @@ export function getFilteredSavedSessions(
   return results;
 }
 
-export function getVisibleTabIds(ui: UiState, effectiveGroups: DuplicateGroup[]): number[] {
+export function getVisibleTabIds(
+  ui: UiState,
+  effectiveGroups: DuplicateGroup[],
+  now = Date.now()
+): number[] {
   const data = ui.data;
   if (!data || ui.view === 'history' || ui.view === 'saved') return [];
 
@@ -312,21 +472,21 @@ export function getVisibleTabIds(ui: UiState, effectiveGroups: DuplicateGroup[])
 
   if (ui.view === 'duplicates') {
     const ids: number[] = [];
-    const groupResults = getFilteredGroupResults(effectiveGroups, searchQuery);
+    const groupResults = getFilteredGroupResults(effectiveGroups, searchQuery, now);
     for (const result of groupResults) {
       for (const tab of result.group.tabs) {
         ids.push(tab.id);
       }
     }
-    if (hasFuzzyTokens(searchQuery)) {
-      for (const match of getRemainingMatchingTabs(ui, groupResults)) {
+    if (hasSearchQuery(searchQuery)) {
+      for (const match of getRemainingMatchingTabs(ui, groupResults, now)) {
         ids.push(match.tab.id);
       }
     }
     return ids;
   }
 
-  const matches = getFilteredTabResults(ui);
+  const matches = getFilteredTabResults(ui, now);
   const distinctWindowIds = new Set(matches.map((m) => m.tab.windowId));
   if (data.settings.scope === 'all-windows' && distinctWindowIds.size > 1) {
     return groupMatchesByWindow(matches, data.currentWindowId).flatMap((entry) =>

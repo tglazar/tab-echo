@@ -10,6 +10,7 @@ import {
   t,
   tCount,
 } from '../shared/i18n';
+import { STALE_TAB_THRESHOLD_MS } from '../shared/search-query';
 import { getSelectionSummary } from '../shared/selection';
 import {
   WINDOW_ID_NONE,
@@ -55,6 +56,7 @@ export interface CommandActions {
   onToggleAutoDedup: (enabled: boolean) => void;
   onSetScope: (scope: DedupScope) => void;
   onSwitchView: (view: ActiveView) => void;
+  onApplySearchFilter: (filterQuery: string) => void;
   onSidePanelAction: () => void;
   onSetLanguage: (language: LanguageMode) => void;
   onSetTheme: (theme: ThemeMode) => void;
@@ -125,6 +127,23 @@ export function buildCommands(ctx: CommandContext): CommandItem[] {
   const saveableWindowTabCount = windowTabs.filter(
     (tab) => tab.incognito !== true && !isOptionsPageUrl(tab.url) && isSavableTabUrl(tab.url)
   ).length;
+  const now = Date.now();
+  let pinnedCount = 0;
+  let audibleCount = 0;
+  let discardedCount = 0;
+  let staleCount = 0;
+  for (const tab of data.allTabs) {
+    if (tab.pinned) pinnedCount += 1;
+    if (tab.audible) audibleCount += 1;
+    if (tab.discarded) discardedCount += 1;
+    if (
+      typeof tab.lastAccessed === 'number' &&
+      Number.isFinite(tab.lastAccessed) &&
+      now - tab.lastAccessed >= STALE_TAB_THRESHOLD_MS
+    ) {
+      staleCount += 1;
+    }
+  }
   const autoEnabled = data.settings.autoDedup.enabled;
   const isPinnedSidePanel = isSidePanel && data.settings.openSurface === 'sidepanel';
   const selection = getSelectionSummary(ctx.selectedTabIds, ctx.visibleTabIds, data.allTabs);
@@ -318,6 +337,62 @@ export function buildCommands(ctx: CommandContext): CommandItem[] {
             : undefined,
       badgeTone: view === 'history' ? 'brand' : undefined,
       run: () => ctx.onSwitchView('history'),
+    },
+    {
+      id: 'filter-pinned',
+      label: t('cmd.filterPinned.label'),
+      description:
+        pinnedCount > 0
+          ? t('cmd.filterPinned.desc', { count: tCount(pinnedCount, 'tab') })
+          : t('cmd.filterPinned.empty'),
+      keywords: ['filter', 'is:pinned', 'pinned', 'pin', 'filtr', 'przypiete', 'szukaj'],
+      icon: 'pin',
+      badge: pinnedCount > 0 ? String(pinnedCount) : undefined,
+      disabled: pinnedCount === 0,
+      disabledReason: t('cmd.filterPinned.empty'),
+      run: () => ctx.onApplySearchFilter('is:pinned'),
+    },
+    {
+      id: 'filter-audible',
+      label: t('cmd.filterAudible.label'),
+      description:
+        audibleCount > 0
+          ? t('cmd.filterAudible.desc', { count: tCount(audibleCount, 'tab') })
+          : t('cmd.filterAudible.empty'),
+      keywords: ['filter', 'is:audible', 'audio', 'sound', 'music', 'filtr', 'dzwiek', 'muzyka'],
+      icon: 'volume',
+      badge: audibleCount > 0 ? String(audibleCount) : undefined,
+      disabled: audibleCount === 0,
+      disabledReason: t('cmd.filterAudible.empty'),
+      run: () => ctx.onApplySearchFilter('is:audible'),
+    },
+    {
+      id: 'filter-discarded',
+      label: t('cmd.filterDiscarded.label'),
+      description:
+        discardedCount > 0
+          ? t('cmd.filterDiscarded.desc', { count: tCount(discardedCount, 'tab') })
+          : t('cmd.filterDiscarded.empty'),
+      keywords: ['filter', 'is:discarded', 'sleeping', 'discarded', 'ram', 'filtr', 'uspione'],
+      icon: 'moon',
+      badge: discardedCount > 0 ? String(discardedCount) : undefined,
+      disabled: discardedCount === 0,
+      disabledReason: t('cmd.filterDiscarded.empty'),
+      run: () => ctx.onApplySearchFilter('is:discarded'),
+    },
+    {
+      id: 'filter-stale',
+      label: t('cmd.filterStale.label'),
+      description:
+        staleCount > 0
+          ? t('cmd.filterStale.desc', { count: tCount(staleCount, 'tab') })
+          : t('cmd.filterStale.empty'),
+      keywords: ['filter', 'older:7d', 'older', 'stale', 'inactive', 'old', 'filtr', 'nieaktywne'],
+      icon: 'clock',
+      badge: staleCount > 0 ? String(staleCount) : undefined,
+      disabled: staleCount === 0,
+      disabledReason: t('cmd.filterStale.empty'),
+      run: () => ctx.onApplySearchFilter('older:7d'),
     },
     {
       id: 'clear-undo-history',
