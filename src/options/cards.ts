@@ -758,7 +758,7 @@ export function buildBackupCard(ctx: CardContext): HTMLElement {
     { id: 'export-scope-select', className: 'field__select', attrs: { name: 'exportScope' } },
     [
       el('option', {
-        text: 'Wszystkie otwarte karty (wszystkie okna)',
+        text: 'Otwarte karty (wszystkie okna)',
         attrs: { value: 'all' },
       }),
       el('option', {
