@@ -18,7 +18,8 @@ FEATURES
 • Smart URL matching — match exact URLs, ignore #hash fragments, strip common tracking parameters (utm_*, fbclid, gclid), or ignore query strings completely.
 • Keep the tab you want — automatically keep the active, oldest, or newest tab, or pick a different tab to keep with one click.
 • Tab protection — keep pinned tabs, tabs playing audio, and whitelisted domains safe from accidental closure.
-• One-click Undo — restore closed duplicate tabs right back to their original windows and tab groups.
+• One-click Undo & Recently Closed history — restore closed duplicate tabs right back to their original windows and tab groups, or browse the Historia tab to search and selectively restore individual tabs or entire batches from the current session.
+• Local Export & Import — export and import settings and your domain whitelist as JSON (with Undo), and export open tabs, duplicate groups, or selected tabs as Markdown, URL lists, or JSON completely locally.
 • Popup and Side Panel modes — open TabEcho as a compact toolbar popup or dock it in Chrome's Side Panel for continuous tab management.
 • Optional auto-dedup — automatically close newly opened duplicate tabs and switch focus to the existing tab.
 • Fuzzy tab search & command palette — quickly find open tabs across titles, hostnames, and URLs, or run quick actions from the built-in command palette.
@@ -127,11 +128,13 @@ https://github.com/tglazar/tab-echo
 
 ## Version History
 
-| Version | Date       | Changes                                                                                                                                         | Status   |
-| ------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
-| Next    | 2026-12-22 | Multi-select and bulk operations: close with Undo, create tab groups, pin/unpin, copy as URL list or Markdown, and command palette actions.     | Draft    |
-| 0.2.0   | 2026-12-21 | Added fuzzy tab search (with diacritic folding) and built-in command palette.                                                                   | Released |
-| 0.1.0   | 2026-12-21 | Initial release: duplicate detection, URL normalization, tab protection, atomic undo, Side Panel mode, optional auto-dedup and domain grouping. | Released |
+| Version | Date       | Changes                                                                                                                                                                | Status   |
+| ------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| Next    | 2026-12-22 | Recently Closed history tab (with selective restore and Incognito isolation) and local Export/Import (settings JSON + tabs/duplicates as Markdown, URL list, or JSON). | Draft    |
+| 0.4.0   | 2026-12-22 | View density mode, zero-latency popup cache, and UX polish.                                                                                                            | Released |
+| 0.3.0   | 2026-12-22 | Multi-select and bulk operations: close with Undo, create tab groups, pin/unpin, copy as URL list or Markdown, and command palette actions.                            | Released |
+| 0.2.0   | 2026-12-21 | Added fuzzy tab search (with diacritic folding) and built-in command palette.                                                                                          | Released |
+| 0.1.0   | 2026-12-21 | Initial release: duplicate detection, URL normalization, tab protection, atomic undo, Side Panel mode, optional auto-dedup and domain grouping.                        | Released |
 
 ## Review Notes
 

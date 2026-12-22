@@ -3,11 +3,17 @@ import {
   createInitialUiState,
   getEffectiveGroups,
   getFilteredGroupResults,
+  getFilteredUndoBatches,
   getRemainingMatchingTabs,
   getVisibleTabIds,
 } from '../src/popup/state';
 import { DEFAULT_SETTINGS } from '../src/shared/settings';
-import type { DuplicateGroup, PopupStatePayload, TabSnapshot } from '../src/shared/types';
+import type {
+  DuplicateGroup,
+  PopupStatePayload,
+  TabSnapshot,
+  UndoBatch,
+} from '../src/shared/types';
 
 function makeTab(overrides: Partial<TabSnapshot> & { id: number; url: string }): TabSnapshot {
   return {
@@ -100,5 +106,55 @@ describe('popup state selection visibility', () => {
     ui.view = 'all';
 
     expect(getVisibleTabIds(ui, [])).toEqual([2, 1, 3]);
+  });
+
+  it('returns empty visible tab ids for history view and filters batches with exact phrases', () => {
+    const ui = createInitialUiState();
+    ui.view = 'history';
+    ui.data = {
+      settings: structuredClone(DEFAULT_SETTINGS),
+      currentWindowId: 1,
+      activeTabId: null,
+      groups: [],
+      totalDuplicateCount: 0,
+      allWindowsDuplicateCount: 0,
+      allTabs: [makeTab({ id: 1, url: 'https://a.example/' })],
+    };
+    expect(getVisibleTabIds(ui, [])).toEqual([]);
+
+    const batches: UndoBatch[] = [
+      {
+        id: 'b1',
+        createdAt: 1000,
+        source: 'bulk',
+        tabs: [
+          {
+            id: 'b1:0',
+            url: 'https://github.com/tglazar/tab-echo/pulls',
+            title: 'Pull Requests — TabEcho',
+            windowId: 1,
+            index: 0,
+            pinned: false,
+            groupId: -1,
+          },
+          {
+            id: 'b1:1',
+            url: 'https://example.com/pull/open/requests',
+            title: 'Pull Open Requests',
+            windowId: 1,
+            index: 1,
+            pinned: false,
+            groupId: -1,
+          },
+        ],
+      },
+    ];
+
+    const exact = getFilteredUndoBatches(batches, '"pull requests"');
+    expect(exact).toHaveLength(1);
+    expect(exact[0]!.records.map((r) => r.record.id)).toEqual(['b1:0']);
+    expect(exact[0]!.records[0]!.titleIndices.length).toBeGreaterThan(0);
+
+    expect(getFilteredUndoBatches(batches, '"nonexistent phrase"')).toEqual([]);
   });
 });

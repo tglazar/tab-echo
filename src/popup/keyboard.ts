@@ -9,6 +9,7 @@ import { findTabById, type ActiveView, type UiState } from './state';
 import { getRenderedRows, updateKeyboardFocusVisual, type PopupShell } from './views';
 
 const TEXT_INPUT_TYPES = new Set(['text', 'search', 'url', 'email', 'password', 'tel', 'number']);
+const TAB_ORDER: ActiveView[] = ['duplicates', 'all', 'history'];
 
 export function isTextEntryElement(el: Element | null): boolean {
   if (!el) return false;
@@ -32,6 +33,7 @@ export interface KeyboardBindingOptions {
   onExecuteCommand: (command: CommandItem) => void;
   onOpenCommandPalette: () => void;
   onClearSearch: (focusInput?: boolean) => void;
+  onCancelClearHistory: () => void;
 }
 
 export function bindKeyboardShortcuts(options: KeyboardBindingOptions): void {
@@ -48,18 +50,23 @@ export function bindKeyboardShortcuts(options: KeyboardBindingOptions): void {
     onExecuteCommand,
     onOpenCommandPalette,
     onClearSearch,
+    onCancelClearHistory,
   } = options;
 
   shell.tabsBar.addEventListener('keydown', (event) => {
-    if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+    const idx = TAB_ORDER.indexOf(ui.view);
+    if (event.key === 'ArrowRight') {
       event.preventDefault();
-      onSwitchView(ui.view === 'duplicates' ? 'all' : 'duplicates', true);
+      onSwitchView(TAB_ORDER[(idx + 1) % TAB_ORDER.length]!, true);
+    } else if (event.key === 'ArrowLeft') {
+      event.preventDefault();
+      onSwitchView(TAB_ORDER[(idx - 1 + TAB_ORDER.length) % TAB_ORDER.length]!, true);
     } else if (event.key === 'Home') {
       event.preventDefault();
-      onSwitchView('duplicates', true);
+      onSwitchView(TAB_ORDER[0]!, true);
     } else if (event.key === 'End') {
       event.preventDefault();
-      onSwitchView('all', true);
+      onSwitchView(TAB_ORDER[TAB_ORDER.length - 1]!, true);
     }
   });
 
@@ -83,6 +90,10 @@ export function bindKeyboardShortcuts(options: KeyboardBindingOptions): void {
 
       const rows = getRenderedRows(shell);
       const targetRow = rows[ui.focusedRowIndex >= 0 ? ui.focusedRowIndex : 0];
+      if (ui.view === 'history') {
+        targetRow?.querySelector<HTMLButtonElement>('.tab-row__main')?.click();
+        return;
+      }
       const tabId = Number(targetRow?.dataset.tabId);
       const targetTab = Number.isFinite(tabId) ? findTabById(ui, tabId) : undefined;
       if (targetTab) {
@@ -94,7 +105,9 @@ export function bindKeyboardShortcuts(options: KeyboardBindingOptions): void {
   shell.contentPanel.addEventListener('focusin', (event) => {
     if (isCommandQuery(ui.query)) return;
     const target = event.target instanceof HTMLElement ? event.target : null;
-    const row = target?.closest<HTMLElement>('.tab-row[data-tab-id]');
+    const row = target?.closest<HTMLElement>(
+      '.tab-row[data-tab-id], .history-row[data-batch-id][data-record-id]'
+    );
     if (!row) return;
     const idx = getRenderedRows(shell).indexOf(row);
     if (idx >= 0) {
@@ -126,6 +139,11 @@ export function bindKeyboardShortcuts(options: KeyboardBindingOptions): void {
         onClearSearch(true);
         return;
       }
+      if (ui.view === 'history' && ui.confirmClearHistory) {
+        event.preventDefault();
+        onCancelClearHistory();
+        return;
+      }
       if (ui.selectedTabIds.size > 0) {
         event.preventDefault();
         onClearSelection();
@@ -138,7 +156,8 @@ export function bindKeyboardShortcuts(options: KeyboardBindingOptions): void {
       !event.shiftKey &&
       event.key.toLowerCase() === 'a' &&
       !isTyping &&
-      !isCommandQuery(ui.query)
+      !isCommandQuery(ui.query) &&
+      ui.view !== 'history'
     ) {
       event.preventDefault();
       onToggleSelectAllVisible();
@@ -149,6 +168,7 @@ export function bindKeyboardShortcuts(options: KeyboardBindingOptions): void {
       event.key === ' ' &&
       !isTyping &&
       !isCommandQuery(ui.query) &&
+      ui.view !== 'history' &&
       activeEl instanceof HTMLElement &&
       activeEl.classList.contains('tab-row__main') &&
       ui.focusedRowIndex >= 0
@@ -205,7 +225,8 @@ export function bindKeyboardShortcuts(options: KeyboardBindingOptions): void {
     if (
       (event.key === 'Delete' || event.key === 'Backspace') &&
       !isTyping &&
-      !isCommandQuery(ui.query)
+      !isCommandQuery(ui.query) &&
+      ui.view !== 'history'
     ) {
       if (ui.selectedTabIds.size > 0) {
         event.preventDefault();

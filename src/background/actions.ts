@@ -11,11 +11,13 @@ import { loadSettings } from '../shared/settings';
 import type {
   CloseDuplicatesResult,
   CloseTabsResult,
+  DuplicateGroup,
   GroupByDomainResult,
   GroupTabsResult,
   HighlightTabsResult,
   PopupStatePayload,
   SetTabsPinnedResult,
+  TabSnapshot,
   UngroupAllResult,
 } from '../shared/types';
 import { extractHostname, isGroupableHttpUrl } from '../shared/url-normalizer';
@@ -26,10 +28,23 @@ import {
   flashBadgeFeedback,
 } from './badge';
 import { getFocusedWindowId, queryTabSnapshots, toTabSnapshot } from './snapshots';
-import { getLatestUndoBatchMeta, isRecentlyRestoredTab, recordUndoBatch } from './undo';
+import { getUndoBatches, isRecentlyRestoredTab, recordUndoBatch } from './undo';
 
 // Synchronous in-memory lock guards against same-tick onCreated + onUpdated races before the first await.
 const dedupInFlight = new Set<number>();
+
+export async function resolveWindowIncognito(windowId?: number): Promise<boolean> {
+  if (windowId === undefined || windowId === chrome.windows.WINDOW_ID_NONE) {
+    return false;
+  }
+  try {
+    const windows = await chrome.windows.getAll({ populate: false });
+    const match = windows.find((win) => win.id === windowId);
+    return match?.incognito === true;
+  } catch {
+    return false;
+  }
+}
 
 export async function buildPopupState(requestedWindowId?: number): Promise<PopupStatePayload> {
   const settings = await loadSettings();
@@ -55,7 +70,13 @@ export async function buildPopupState(requestedWindowId?: number): Promise<Popup
       : countTotalExtras(
           findDuplicateGroups(allTabs, { ...settings, scope: 'all-windows' }, undefined)
         );
-  const latestUndoBatch = await getLatestUndoBatchMeta();
+  const currentWindowTabs =
+    scopedWindowId !== undefined ? allTabs.filter((tab) => tab.windowId === scopedWindowId) : [];
+  const isIncognitoWindow =
+    currentWindowTabs.length > 0
+      ? currentWindowTabs.some((tab) => tab.incognito === true)
+      : await resolveWindowIncognito(scopedWindowId);
+  const undoBatches = await getUndoBatches(isIncognitoWindow);
 
   return {
     settings,
@@ -68,8 +89,33 @@ export async function buildPopupState(requestedWindowId?: number): Promise<Popup
       if (a.windowId !== b.windowId) return a.windowId - b.windowId;
       return a.index - b.index;
     }),
-    latestUndoBatch,
+    undoBatches,
   };
+}
+
+export async function buildExportData(
+  scope: 'all' | 'duplicates',
+  requestedWindowId?: number
+): Promise<{ tabs: TabSnapshot[]; groups: DuplicateGroup[] }> {
+  const includeIncognito = await resolveWindowIncognito(requestedWindowId);
+  const settings = await loadSettings();
+  const allTabs = await queryTabSnapshots({});
+  const optionsUrl = chrome.runtime?.getURL?.('options.html');
+
+  const tabs = allTabs
+    .filter((tab) => includeIncognito || tab.incognito !== true)
+    .filter((tab) => !optionsUrl || tab.url !== optionsUrl)
+    .sort((a, b) => {
+      if (a.windowId !== b.windowId) return a.windowId - b.windowId;
+      return a.index - b.index;
+    });
+
+  const groups =
+    scope === 'duplicates'
+      ? findDuplicateGroups(tabs, { ...settings, scope: 'all-windows' }, undefined)
+      : [];
+
+  return { tabs, groups };
 }
 
 export async function highlightTabs(
@@ -172,7 +218,7 @@ export async function closeDuplicates(options?: {
   if (idsToClose.length > 0) {
     const idSet = new Set(idsToClose);
     const tabsToClose = allTabs.filter((tab) => idSet.has(tab.id));
-    undoBatchId = await recordUndoBatch(tabsToClose);
+    undoBatchId = await recordUndoBatch(tabsToClose, 'duplicates');
     await chrome.tabs.remove(idsToClose);
   }
 
@@ -191,7 +237,7 @@ export async function closeTabs(tabIds: number[]): Promise<CloseTabsResult> {
   const tabsToClose = allTabs.filter((tab) => uniqueIds.has(tab.id));
   if (tabsToClose.length === 0) return { closedCount: 0 };
 
-  const undoBatchId = await recordUndoBatch(tabsToClose);
+  const undoBatchId = await recordUndoBatch(tabsToClose, 'bulk');
   const ids = tabsToClose.map((tab) => tab.id);
 
   try {

@@ -23,6 +23,7 @@ import { createTabRow } from '../ui/components/tab-row';
 import { createToggleRow, type ToggleRowController } from '../ui/components/toggle-switch';
 import { renderCommandPalette, setComboboxAria } from './command-palette';
 import { isCommandQuery, type CommandActions, type CommandItem } from './commands';
+import { renderHistoryView } from './history-view';
 import {
   buildDuplicateCountByTabId,
   getEffectiveGroups,
@@ -45,8 +46,10 @@ export interface PopupShell {
   tabsBar: HTMLElement;
   dupTabBtn: HTMLButtonElement;
   allTabBtn: HTMLButtonElement;
+  historyTabBtn: HTMLButtonElement;
   dupTabCount: HTMLElement;
   allTabCount: HTMLElement;
+  historyTabCount: HTMLElement;
   contentPanel: HTMLElement;
   bulkBar: BulkBarController;
   scopeSelect: HTMLSelectElement;
@@ -63,6 +66,9 @@ export interface PopupRenderCallbacks extends CommandActions {
   onMakeKeeper: (group: DuplicateGroup, tab: TabSnapshot) => void;
   onToggleSelect: (tab: TabSnapshot, rangeSelect: boolean) => void;
   onExecuteCommand: (command: CommandItem) => void;
+  onDeleteUndoBatch: (batchId: string) => void;
+  onRequestClearHistory: () => void;
+  onCancelClearHistory: () => void;
 }
 
 export function createPopupShell(
@@ -115,6 +121,7 @@ export function createPopupShell(
 
   const dupTabCount = el('span', { className: 'view-tab__count', text: '0' });
   const allTabCount = el('span', { className: 'view-tab__count', text: '0' });
+  const historyTabCount = el('span', { className: 'view-tab__count', text: '0' });
 
   const dupTabBtn = el(
     'button',
@@ -129,7 +136,7 @@ export function createPopupShell(
         tabindex: '0',
       },
     },
-    [el('span', { text: 'Duplikaty' }), dupTabCount]
+    [el('span', { className: 'view-tab__label', text: 'Duplikaty' }), dupTabCount]
   );
 
   const allTabBtn = el(
@@ -137,6 +144,7 @@ export function createPopupShell(
     {
       id: 'tab-btn-all',
       className: 'segmented-control__item view-tab',
+      title: 'Wszystkie otwarte karty',
       attrs: {
         type: 'button',
         role: 'tab',
@@ -145,7 +153,36 @@ export function createPopupShell(
         tabindex: '-1',
       },
     },
-    [el('span', { text: 'Wszystkie karty' }), allTabCount]
+    [
+      el('span', { className: 'view-tab__label' }, [
+        'Wszystkie',
+        el('span', { className: 'visually-hidden', text: ' otwarte karty' }),
+      ]),
+      allTabCount,
+    ]
+  );
+
+  const historyTabBtn = el(
+    'button',
+    {
+      id: 'tab-btn-history',
+      className: 'segmented-control__item view-tab',
+      title: 'Historia ostatnio zamkniętych kart',
+      attrs: {
+        type: 'button',
+        role: 'tab',
+        'aria-selected': 'false',
+        'aria-controls': 'popup-panel',
+        tabindex: '-1',
+      },
+    },
+    [
+      el('span', { className: 'view-tab__label' }, [
+        'Historia',
+        el('span', { className: 'visually-hidden', text: ' zamkniętych kart' }),
+      ]),
+      historyTabCount,
+    ]
   );
 
   const contentPanel = el('main', {
@@ -215,7 +252,7 @@ export function createPopupShell(
       className: 'segmented-control view-tabs',
       attrs: { role: 'tablist', 'aria-label': 'Widoki kart' },
     },
-    [dupTabBtn, allTabBtn]
+    [dupTabBtn, allTabBtn, historyTabBtn]
   );
 
   const controlsStrip = el('div', { className: 'popup-controls' }, [searchWrap, tabsBar]);
@@ -264,8 +301,10 @@ export function createPopupShell(
     tabsBar,
     dupTabBtn,
     allTabBtn,
+    historyTabBtn,
     dupTabCount,
     allTabCount,
+    historyTabCount,
     contentPanel,
     bulkBar,
     scopeSelect,
@@ -295,7 +334,7 @@ export function syncSearchDecorations(shell: PopupShell, query: string): void {
 export function getRenderedRows(shell: PopupShell): HTMLElement[] {
   return Array.from(
     shell.contentPanel.querySelectorAll<HTMLElement>(
-      '.tab-row[data-tab-id], .command-row[data-command-id]'
+      '.tab-row[data-tab-id], .history-row[data-batch-id][data-record-id], .command-row[data-command-id]'
     )
   );
 }
@@ -341,8 +380,10 @@ export function updateKeyboardFocusVisual(shell: PopupShell, ui: UiState, scroll
 function renderEmptyState(
   title: string,
   desc: string,
-  tone: 'success' | 'neutral' = 'success'
+  tone: 'success' | 'neutral' = 'success',
+  icon?: 'sparkles' | 'search' | 'undo'
 ): HTMLElement {
+  const iconName = icon ?? (tone === 'success' ? 'sparkles' : 'search');
   return el('div', { className: 'empty-state' }, [
     el(
       'div',
@@ -350,7 +391,7 @@ function renderEmptyState(
         className:
           tone === 'success' ? 'empty-state__icon' : 'empty-state__icon empty-state__icon--neutral',
       },
-      [createIcon(tone === 'success' ? 'sparkles' : 'search', 18)]
+      [createIcon(iconName, 18)]
     ),
     el('p', { className: 'empty-state__title', text: title }),
     el('p', { className: 'empty-state__desc', text: desc }),
@@ -468,7 +509,10 @@ function buildGroupingActions(
 
 interface SavedRowFocus {
   rowId?: string;
-  tabId: string;
+  tabId?: string;
+  batchId?: string;
+  recordId?: string;
+  historyAction?: string;
   selector: string;
 }
 
@@ -477,28 +521,55 @@ function captureRowFocus(contentPanel: HTMLElement): SavedRowFocus | null {
   if (!(active instanceof HTMLElement) || !contentPanel.contains(active)) {
     return null;
   }
-  const row = active.closest<HTMLElement>('.tab-row[data-tab-id]');
-  const tabId = row?.dataset.tabId;
-  if (!tabId) return null;
+  const historyAction = active.dataset.historyAction;
+  if (historyAction) {
+    return { historyAction, selector: `[data-history-action="${CSS.escape(historyAction)}"]` };
+  }
+  const row = active.closest<HTMLElement>(
+    '.tab-row[data-tab-id], .history-row[data-batch-id][data-record-id]'
+  );
+  if (!row) return null;
 
   const rowId = row.id || undefined;
+  const tabId = row.dataset.tabId;
+  const batchId = row.dataset.batchId;
+  const recordId = row.dataset.recordId;
+  if (!tabId && (!batchId || !recordId)) return null;
+
   if (active.matches('.tab-row__checkbox')) {
-    return { rowId, tabId, selector: '.tab-row__checkbox' };
+    return { rowId, tabId, batchId, recordId, selector: '.tab-row__checkbox' };
   }
   if (active.matches('.tab-row__action-keep')) {
-    return { rowId, tabId, selector: '.tab-row__action-keep' };
+    return { rowId, tabId, batchId, recordId, selector: '.tab-row__action-keep' };
   }
   if (active.matches('.tab-row__action-close')) {
-    return { rowId, tabId, selector: '.tab-row__action-close' };
+    return { rowId, tabId, batchId, recordId, selector: '.tab-row__action-close' };
   }
-  return { rowId, tabId, selector: '.tab-row__main' };
+  return { rowId, tabId, batchId, recordId, selector: '.tab-row__main' };
 }
 
 function restoreRowFocus(contentPanel: HTMLElement, saved: SavedRowFocus | null): boolean {
   if (!saved) return false;
-  const row =
-    (saved.rowId ? contentPanel.querySelector<HTMLElement>(`#${CSS.escape(saved.rowId)}`) : null) ??
-    contentPanel.querySelector<HTMLElement>(`.tab-row[data-tab-id="${CSS.escape(saved.tabId)}"]`);
+  if (saved.historyAction) {
+    const actionBtn = contentPanel.querySelector<HTMLElement>(saved.selector);
+    if (!actionBtn) return false;
+    actionBtn.focus({ preventScroll: true });
+    return true;
+  }
+  let row: HTMLElement | null = null;
+  if (saved.rowId) {
+    row = contentPanel.querySelector<HTMLElement>(`#${CSS.escape(saved.rowId)}`);
+  }
+  if (!row && saved.tabId) {
+    row = contentPanel.querySelector<HTMLElement>(
+      `.tab-row[data-tab-id="${CSS.escape(saved.tabId)}"]`
+    );
+  }
+  if (!row && saved.batchId && saved.recordId) {
+    row = contentPanel.querySelector<HTMLElement>(
+      `.history-row[data-batch-id="${CSS.escape(saved.batchId)}"][data-record-id="${CSS.escape(saved.recordId)}"]`
+    );
+  }
   if (!row) return false;
   const target =
     row.querySelector<HTMLElement>(saved.selector) ??
@@ -518,6 +589,9 @@ function replaceContentNodes(shell: PopupShell, ui: UiState, nodes: Node[]): voi
   updateKeyboardFocusVisual(shell, ui, false);
 
   if (hadContentFocus && !restoreRowFocus(shell.contentPanel, savedFocus)) {
+    if (savedFocus?.historyAction) {
+      return;
+    }
     const rows = getRenderedRows(shell);
     if (rows.length > 0) {
       const nextIdx = ui.focusedRowIndex >= 0 ? Math.min(ui.focusedRowIndex, rows.length - 1) : 0;
@@ -543,7 +617,7 @@ export function renderBulkBar(
     document.activeElement instanceof HTMLElement &&
     shell.bulkBar.element.contains(document.activeElement);
 
-  if (isCommandQuery(ui.query)) {
+  if (isCommandQuery(ui.query) || ui.view === 'history') {
     shell.bulkBar.update({
       visible: false,
       summary: {
@@ -639,6 +713,23 @@ export function renderContent(
   const windowLabels = buildWindowLabelMap(data.allTabs, data.currentWindowId);
   const hasQuery = hasFuzzyTokens(ui.query);
   const dupCountMap = buildDuplicateCountByTabId(effectiveGroups);
+
+  if (ui.view === 'history') {
+    const historyNodes = renderHistoryView({
+      ui,
+      batches: data.undoBatches ?? [],
+      hasQuery,
+      onRestoreUndo: callbacks.onRestoreUndo,
+      onDeleteUndoBatch: callbacks.onDeleteUndoBatch,
+      onRequestClearHistory: callbacks.onRequestClearHistory,
+      onCancelClearHistory: callbacks.onCancelClearHistory,
+      onClearUndoHistory: callbacks.onClearUndoHistory,
+      renderEmptyState,
+    });
+    replaceContentNodes(shell, ui, historyNodes);
+    renderBulkBar(shell, ui, data, effectiveGroups, []);
+    return;
+  }
 
   if (ui.view === 'duplicates') {
     const groupResults = getFilteredGroupResults(effectiveGroups, ui.query);
@@ -899,15 +990,23 @@ export function renderPopup(shell: PopupShell, ui: UiState, callbacks: PopupRend
         ])})`
       : 'Brak duplikatów';
   shell.allTabCount.textContent = String(data.allTabs.length);
+  const historyTotal = data.undoBatches
+    ? data.undoBatches.reduce((sum, batch) => sum + batch.tabs.length, 0)
+    : 0;
+  shell.historyTabCount.textContent = String(historyTotal);
 
   const isDupView = ui.view === 'duplicates';
+  const isAllView = ui.view === 'all';
+  const isHistoryView = ui.view === 'history';
   shell.dupTabBtn.setAttribute('aria-selected', String(isDupView));
   shell.dupTabBtn.setAttribute('tabindex', isDupView ? '0' : '-1');
-  shell.allTabBtn.setAttribute('aria-selected', String(!isDupView));
-  shell.allTabBtn.setAttribute('tabindex', !isDupView ? '0' : '-1');
+  shell.allTabBtn.setAttribute('aria-selected', String(isAllView));
+  shell.allTabBtn.setAttribute('tabindex', isAllView ? '0' : '-1');
+  shell.historyTabBtn.setAttribute('aria-selected', String(isHistoryView));
+  shell.historyTabBtn.setAttribute('tabindex', isHistoryView ? '0' : '-1');
   shell.contentPanel.setAttribute(
     'aria-labelledby',
-    isDupView ? 'tab-btn-duplicates' : 'tab-btn-all'
+    isDupView ? 'tab-btn-duplicates' : isAllView ? 'tab-btn-all' : 'tab-btn-history'
   );
 
   shell.scopeSelect.value = data.settings.scope;

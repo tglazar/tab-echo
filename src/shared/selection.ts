@@ -140,17 +140,23 @@ export function getSelectionSummary(
   };
 }
 
-function escapeMarkdownText(text: string): string {
+export function escapeMarkdownText(text: string): string {
   return text.replace(/\r?\n/g, ' ').replace(/([\\[\]])/g, '\\$1');
 }
 
-function escapeMarkdownUrl(url: string): string {
+export function escapeMarkdownUrl(url: string): string {
   return url
     .trim()
     .replace(/\\/g, '%5C')
     .replace(/\(/g, '%28')
     .replace(/\)/g, '%29')
     .replace(/\s/g, '%20');
+}
+
+export function formatTabMarkdownLine(tab: Pick<TabSnapshot, 'title' | 'url'>): string {
+  const safeTitle = escapeMarkdownText(tab.title.trim() || 'Bez tytułu');
+  const safeUrl = escapeMarkdownUrl(tab.url);
+  return `- [${safeTitle}](${safeUrl})`;
 }
 
 export function formatSelectedTabs(
@@ -165,11 +171,9 @@ export function formatSelectedTabs(
   const lines =
     format === 'urls'
       ? nonEmpty.map((tab) => tab.url.trim())
-      : nonEmpty.map((tab) => {
-          const safeTitle = escapeMarkdownText(getTabDisplayTitle(tab));
-          const safeUrl = escapeMarkdownUrl(tab.url);
-          return `- [${safeTitle}](${safeUrl})`;
-        });
+      : nonEmpty.map((tab) =>
+          formatTabMarkdownLine({ title: getTabDisplayTitle(tab), url: tab.url })
+        );
 
   return {
     text: lines.join('\n'),

@@ -35,7 +35,23 @@ function makePayload(windowId: number, overrides?: Partial<PopupStatePayload>): 
     totalDuplicateCount: 0,
     allWindowsDuplicateCount: 0,
     allTabs: [],
-    latestUndoBatch: { id: 'batch-123', tabCount: 2 },
+    undoBatches: [
+      {
+        id: 'batch-123',
+        createdAt: 1_000_000,
+        source: 'duplicates',
+        tabs: [
+          {
+            id: 'batch-123:0',
+            url: 'https://secret-closed.example/',
+            windowId: 1,
+            index: 0,
+            pinned: false,
+            groupId: -1,
+          },
+        ],
+      },
+    ],
     ...overrides,
   };
 }
@@ -45,14 +61,15 @@ describe('popup zero-latency cache', () => {
     vi.unstubAllGlobals();
   });
 
-  it('stores and reads valid cached payloads while stripping latestUndoBatch', () => {
+  it('stores and reads valid cached payloads while stripping undoBatches', () => {
     const now = 1_000_000;
     const map = buildNextCacheMap(undefined, 1, makePayload(1), now);
+    expect(map['1']?.payload).not.toHaveProperty('undoBatches');
     const cached = readValidCachedPayload(map, 1, now + 5_000);
 
     expect(cached).not.toBeNull();
     expect(cached?.currentWindowId).toBe(1);
-    expect(cached?.latestUndoBatch).toBeUndefined();
+    expect(cached?.undoBatches).toBeUndefined();
   });
 
   it('normalizes partial or legacy settings schemas with mergeSettings', () => {

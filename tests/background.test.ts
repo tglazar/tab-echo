@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import {
+  buildExportData,
   buildPopupState,
   closeDuplicates,
   closeTabs,
@@ -15,7 +16,10 @@ import {
   RESTORED_TAB_GRACE_MS,
   SESSION_UNDO_KEY,
   clearRestoredTabGuard,
-  getLatestUndoBatchMeta,
+  clearUndoHistory,
+  deleteUndoBatch,
+  getUndoBatches,
+  normalizeUndoBatches,
   restoreClosedTabs,
 } from '../src/background/undo';
 import { DEFAULT_SETTINGS, STORAGE_KEY } from '../src/shared/settings';
@@ -64,7 +68,10 @@ function setupMockChrome(initialSettings: TabEchoSettings = DEFAULT_SETTINGS) {
   };
 
   const mockChrome = {
-    runtime: { lastError: undefined },
+    runtime: {
+      lastError: undefined,
+      getURL: vi.fn((path: string) => `chrome-extension://test-id/${path}`),
+    },
     storage: {
       sync: {
         get: vi.fn(async (key?: string) => (key ? { [key]: state.sync[key] } : { ...state.sync })),
@@ -335,15 +342,15 @@ describe('background actions and concurrency', () => {
     });
   });
 
-  it('exposes latestUndoBatch metadata across close and restore and tolerates malformed storage', async () => {
+  it('exposes undoBatches metadata across close and restore and tolerates malformed storage', async () => {
     const { state } = setupMockChrome();
 
-    expect(await getLatestUndoBatchMeta()).toBeUndefined();
-    expect((await buildPopupState(1)).latestUndoBatch).toBeUndefined();
+    expect(await getUndoBatches(false)).toEqual([]);
+    expect((await buildPopupState(1)).undoBatches).toEqual([]);
 
     // Malformed session value should never throw
     state.session[SESSION_UNDO_KEY] = 'corrupted';
-    expect(await getLatestUndoBatchMeta()).toBeUndefined();
+    expect(await getUndoBatches(false)).toEqual([]);
 
     // Populate two duplicate tabs, close, verify metadata, then restore and verify cleared
     state.session[SESSION_UNDO_KEY] = [];
@@ -356,13 +363,16 @@ describe('background actions and concurrency', () => {
     expect(closeRes.closedCount).toBe(1);
     expect(closeRes.undoBatchId).toBeDefined();
 
-    const meta = await getLatestUndoBatchMeta();
-    expect(meta).toEqual({ id: closeRes.undoBatchId, tabCount: 1 });
-    expect((await buildPopupState(1)).latestUndoBatch).toEqual(meta);
+    const batches = await getUndoBatches(false);
+    expect(batches).toHaveLength(1);
+    expect(batches[0]!.id).toBe(closeRes.undoBatchId);
+    expect(batches[0]!.tabs).toHaveLength(1);
+    expect(batches[0]!.source).toBe('duplicates');
+    expect((await buildPopupState(1)).undoBatches).toEqual(batches);
 
     await restoreClosedTabs(closeRes.undoBatchId!);
-    expect(await getLatestUndoBatchMeta()).toBeUndefined();
-    expect((await buildPopupState(1)).latestUndoBatch).toBeUndefined();
+    expect(await getUndoBatches(false)).toEqual([]);
+    expect((await buildPopupState(1)).undoBatches).toEqual([]);
   });
 
   it('closes selected tabs atomically with a single UndoBatch and restores them', async () => {
@@ -586,5 +596,173 @@ describe('background actions and concurrency', () => {
     await maybeAutoDedup({ ...restoredTab, url: 'https://other.example/' });
     expect(mockChrome.tabs.remove).toHaveBeenCalledWith(restoredTab.id);
     expect(state.tabs.map((t) => t.id)).toEqual([2]);
+  });
+
+  it('restores individual records selectively, idempotently, and deletes empty batches', async () => {
+    const { state } = setupMockChrome();
+    state.tabs.push(
+      makeChromeTab({ id: 1, windowId: 1, index: 0, url: 'https://one.example/', title: 'One' }),
+      makeChromeTab({ id: 2, windowId: 1, index: 1, url: 'https://two.example/', title: 'Two' }),
+      makeChromeTab({ id: 3, windowId: 1, index: 2, url: 'https://three.example/', title: 'Three' })
+    );
+
+    const closeRes = await closeTabs([1, 2, 3]);
+    expect(closeRes.closedCount).toBe(3);
+    const batchId = closeRes.undoBatchId!;
+
+    const batches = await getUndoBatches(false);
+    expect(batches).toHaveLength(1);
+    expect(batches[0]!.source).toBe('bulk');
+    expect(batches[0]!.tabs).toHaveLength(3);
+
+    const secondId = batches[0]!.tabs[1]!.id;
+    const restoredOne = await restoreClosedTabs(batchId, [secondId]);
+    expect(restoredOne.restoredCount).toBe(1);
+    expect(state.tabs.map((t) => t.url)).toEqual(['https://two.example/']);
+
+    // Repeating with the same recordId must be idempotent
+    const restoredAgain = await restoreClosedTabs(batchId, [secondId]);
+    expect(restoredAgain.restoredCount).toBe(0);
+    expect(state.tabs).toHaveLength(1);
+
+    const afterPartial = await getUndoBatches(false);
+    expect(afterPartial[0]!.tabs.map((t) => t.url)).toEqual([
+      'https://one.example/',
+      'https://three.example/',
+    ]);
+
+    // Restoring the remaining records removes the batch
+    const remainingIds = afterPartial[0]!.tabs.map((t) => t.id);
+    const restoredRest = await restoreClosedTabs(batchId, remainingIds);
+    expect(restoredRest.restoredCount).toBe(2);
+    expect(await getUndoBatches(false)).toEqual([]);
+  });
+
+  it('isolates Incognito undo entries from normal windows and avoids cross-profile fallback', async () => {
+    const { state } = setupMockChrome();
+    state.windows.push({ id: 2, focused: false, alwaysOnTop: false, incognito: true });
+    state.tabs.push(
+      makeChromeTab({
+        id: 1,
+        windowId: 1,
+        index: 0,
+        url: 'https://public.example/',
+        incognito: false,
+      }),
+      makeChromeTab({
+        id: 2,
+        windowId: 2,
+        index: 0,
+        url: 'https://private.example/',
+        incognito: true,
+      })
+    );
+
+    const closeRes = await closeTabs([1, 2]);
+    const batchId = closeRes.undoBatchId!;
+
+    // Normal window sees only public record
+    const normalState = await buildPopupState(1);
+    expect(normalState.undoBatches).toHaveLength(1);
+    expect(normalState.undoBatches![0]!.tabs.map((t) => t.url)).toEqual([
+      'https://public.example/',
+    ]);
+
+    // Restoring whole batch from a normal window must restore ONLY public records and keep Incognito untouched
+    const partialRestoreFromNormal = await restoreClosedTabs(batchId, undefined, false);
+    expect(partialRestoreFromNormal.restoredCount).toBe(1);
+    expect(state.tabs.map((t) => t.url)).toEqual(['https://public.example/']);
+    const remainingForIncognito = await getUndoBatches(true);
+    expect(remainingForIncognito).toHaveLength(1);
+    expect(remainingForIncognito[0]!.tabs.map((t) => t.url)).toEqual(['https://private.example/']);
+
+    // Deleting batch from normal window preserves Incognito record
+    await deleteUndoBatch(batchId, false);
+    const incognitoBatches = await getUndoBatches(true);
+    expect(incognitoBatches).toHaveLength(1);
+    expect(incognitoBatches[0]!.tabs.map((t) => t.url)).toEqual(['https://private.example/']);
+
+    // Clearing history from normal window preserves Incognito record
+    await clearUndoHistory(false);
+    expect(await getUndoBatches(true)).toHaveLength(1);
+
+    // If no Incognito window remains open, restore skips AND preserves the record in session storage
+    state.windows = state.windows.filter((w) => !w.incognito);
+    const leakedAttempt = await restoreClosedTabs(batchId, undefined, true);
+    expect(leakedAttempt.restoredCount).toBe(0);
+    expect(state.tabs.map((t) => t.url)).toEqual(['https://public.example/']);
+    const preserved = await getUndoBatches(true);
+    expect(preserved).toHaveLength(1);
+    expect(preserved[0]!.tabs.map((t) => t.url)).toEqual(['https://private.example/']);
+  });
+
+  it('keeps failed records in session storage when chrome.tabs.create throws', async () => {
+    const { state, mockChrome } = setupMockChrome();
+    state.tabs.push(
+      makeChromeTab({ id: 1, windowId: 1, index: 0, url: 'https://fail.example/', title: 'Fail' })
+    );
+
+    const closeRes = await closeTabs([1]);
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    mockChrome.tabs.create.mockRejectedValue(new Error('Tabs cannot be edited right now'));
+
+    const res = await restoreClosedTabs(closeRes.undoBatchId!, undefined, false);
+    warnSpy.mockRestore();
+
+    expect(res.restoredCount).toBe(0);
+    const preserved = await getUndoBatches(false);
+    expect(preserved).toHaveLength(1);
+    expect(preserved[0]!.tabs.map((t) => t.url)).toEqual(['https://fail.example/']);
+  });
+
+  it('filters out Incognito tabs and options.html in buildExportData across all normal windows', async () => {
+    const { state } = setupMockChrome();
+    state.windows.push(
+      { id: 2, focused: false, alwaysOnTop: false, incognito: false },
+      { id: 3, focused: false, alwaysOnTop: false, incognito: true }
+    );
+    state.tabs.push(
+      makeChromeTab({ id: 1, windowId: 1, index: 0, url: 'https://one.example/' }),
+      makeChromeTab({
+        id: 2,
+        windowId: 1,
+        index: 1,
+        url: 'chrome-extension://test-id/options.html',
+      }),
+      makeChromeTab({ id: 3, windowId: 2, index: 0, url: 'https://one.example/' }),
+      makeChromeTab({
+        id: 4,
+        windowId: 3,
+        index: 0,
+        url: 'https://secret.example/',
+        incognito: true,
+      })
+    );
+
+    const exportedAll = await buildExportData('all', 1);
+    expect(exportedAll.tabs.map((t) => t.url)).toEqual([
+      'https://one.example/',
+      'https://one.example/',
+    ]);
+    expect(exportedAll.groups).toEqual([]);
+
+    const exportedDups = await buildExportData('duplicates', 1);
+    expect(exportedDups.groups).toHaveLength(1);
+    expect(exportedDups.groups[0]!.tabs).toHaveLength(2);
+  });
+
+  it('synthesizes deterministic ids for legacy UndoBatch records without id field', () => {
+    const normalized = normalizeUndoBatches([
+      {
+        id: 'legacy-1',
+        createdAt: 1000,
+        tabs: [
+          { url: 'https://legacy.example/', windowId: 1, index: 0, pinned: false, groupId: -1 },
+        ],
+      },
+      { bad: true },
+    ]);
+    expect(normalized).toHaveLength(1);
+    expect(normalized[0]!.tabs[0]!.id).toBe('legacy-1:0');
   });
 });

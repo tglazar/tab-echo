@@ -51,7 +51,31 @@ function makeContext(overrides?: Partial<CommandContext>): CommandContext {
     totalDuplicateCount: 1,
     allWindowsDuplicateCount: 1,
     allTabs: tabs,
-    latestUndoBatch: { id: 'batch-1', tabCount: 2 },
+    undoBatches: [
+      {
+        id: 'batch-1',
+        createdAt: 1000,
+        source: 'duplicates',
+        tabs: [
+          {
+            id: 'batch-1:0',
+            url: 'https://one.example/',
+            windowId: 1,
+            index: 0,
+            pinned: false,
+            groupId: -1,
+          },
+          {
+            id: 'batch-1:1',
+            url: 'https://two.example/',
+            windowId: 1,
+            index: 1,
+            pinned: false,
+            groupId: -1,
+          },
+        ],
+      },
+    ],
   };
 
   return {
@@ -81,6 +105,8 @@ function makeContext(overrides?: Partial<CommandContext>): CommandContext {
     onTogglePinSelected: vi.fn(),
     onCopySelectedUrls: vi.fn(),
     onCopySelectedMarkdown: vi.fn(),
+    onExportTabs: vi.fn(),
+    onClearUndoHistory: vi.fn(),
     ...overrides,
   };
 }
@@ -125,6 +151,14 @@ describe('buildCommands', () => {
     expect(byId.get('theme-system')?.badge).toBe('Aktywny');
     expect(byId.get('density-comfortable')?.badge).toBe('Aktywny');
     expect(byId.get('density-compact')?.badge).toBeUndefined();
+    expect(byId.get('view-history')?.disabled).toBeFalsy();
+    expect(byId.get('clear-undo-history')?.disabled).toBe(false);
+    expect(byId.get('export-tabs-markdown')?.disabled).toBe(false);
+    expect(byId.get('export-tabs-urls')?.disabled).toBe(false);
+    expect(byId.get('export-tabs-json')?.disabled).toBe(false);
+    expect(byId.get('export-duplicates-markdown')?.disabled).toBe(false);
+    expect(byId.get('export-duplicates-json')?.disabled).toBe(false);
+    expect(byId.get('bulk-export-json')?.disabled).toBe(true);
   });
 
   it('disables contextual actions when unavailable and updates side panel label', () => {
@@ -134,7 +168,7 @@ describe('buildCommands', () => {
     });
     ctx.data.groups = [];
     ctx.data.totalDuplicateCount = 0;
-    ctx.data.latestUndoBatch = undefined;
+    ctx.data.undoBatches = [];
     ctx.data.allTabs = [makeTab({ id: 1, url: 'https://example.com', active: true, groupId: -1 })];
     ctx.data.settings.openSurface = 'sidepanel';
 
@@ -143,6 +177,9 @@ describe('buildCommands', () => {
     expect(byId.get('close-duplicates')?.disabled).toBe(true);
     expect(byId.get('highlight-current-duplicates')?.disabled).toBe(true);
     expect(byId.get('undo-last-close')?.disabled).toBe(true);
+    expect(byId.get('clear-undo-history')?.disabled).toBe(true);
+    expect(byId.get('export-duplicates-markdown')?.disabled).toBe(true);
+    expect(byId.get('export-duplicates-json')?.disabled).toBe(true);
     expect(byId.get('ungroup-all')?.disabled).toBe(true);
     expect(byId.get('side-panel-action')?.label).toBe('Przywróć popup jako domyślny');
   });
@@ -176,7 +213,7 @@ describe('filterCommands', () => {
     const ctx = makeContext({ effectiveGroups: [] });
     ctx.data.groups = [];
     ctx.data.totalDuplicateCount = 0;
-    ctx.data.latestUndoBatch = undefined;
+    ctx.data.undoBatches = [];
     ctx.data.allTabs = [makeTab({ id: 1, url: 'https://example.com', active: true, groupId: -1 })];
 
     const commands = buildCommands(ctx);

@@ -1,5 +1,6 @@
 import { countTotalClosable } from '../shared/dedup';
 import { planDomainGroups } from '../shared/domain-grouping';
+import type { TabExportFormat, TabExportScope } from '../shared/export-import';
 import { fuzzyMatchFields, prepareFuzzyQuery } from '../shared/fuzzy';
 import { countLabelPl } from '../shared/pluralize';
 import { getSelectionSummary } from '../shared/selection';
@@ -41,7 +42,7 @@ export interface FilteredCommandItem {
 export interface CommandActions {
   onCloseAll: () => void;
   onHighlightActiveDuplicates: () => void;
-  onRestoreUndo: (batchId: string) => void;
+  onRestoreUndo: (batchId: string, recordIds?: string[]) => void;
   onGroupByDomain: (windowId?: number) => void;
   onUngroupAll: (windowId?: number) => void;
   onToggleAutoDedup: (enabled: boolean) => void;
@@ -58,6 +59,8 @@ export interface CommandActions {
   onTogglePinSelected: () => void;
   onCopySelectedUrls: () => void;
   onCopySelectedMarkdown: () => void;
+  onExportTabs: (scope: TabExportScope, format: TabExportFormat) => void;
+  onClearUndoHistory: () => void;
 }
 
 export interface CommandContext extends CommandActions {
@@ -101,7 +104,13 @@ export function buildCommands(ctx: CommandContext): CommandItem[] {
   const groupedTabCount = windowTabs.filter((tab) => tab.groupId > -1).length;
   const targetWindowId = hasCurrentWindow ? data.currentWindowId : undefined;
 
-  const latestUndo = data.latestUndoBatch;
+  const latestUndoBatch = data.undoBatches?.[0];
+  const latestUndo = latestUndoBatch
+    ? { id: latestUndoBatch.id, tabCount: latestUndoBatch.tabs.length }
+    : undefined;
+  const historyTabCount = data.undoBatches
+    ? data.undoBatches.reduce((sum, batch) => sum + batch.tabs.length, 0)
+    : 0;
   const autoEnabled = data.settings.autoDedup.enabled;
   const isPinnedSidePanel = isSidePanel && data.settings.openSurface === 'sidepanel';
   const selection = getSelectionSummary(ctx.selectedTabIds, ctx.visibleTabIds, data.allTabs);
@@ -257,6 +266,35 @@ export function buildCommands(ctx: CommandContext): CommandItem[] {
       icon: 'list',
       badge: view === 'all' ? 'Aktywny' : undefined,
       run: () => ctx.onSwitchView('all'),
+    },
+    {
+      id: 'view-history',
+      label: 'Widok: Historia zamkniętych',
+      description:
+        historyTabCount > 0
+          ? `Przeglądaj i przywracaj ${countLabelPl(historyTabCount, ['ostatnio zamkniętą kartę', 'ostatnio zamknięte karty', 'ostatnio zamkniętych kart'])}`
+          : 'Brak ostatnio zamkniętych kart w tej sesji',
+      keywords: ['history', 'recent', 'recently closed', 'undo', 'historia', 'zamkniete', 'cofnij'],
+      icon: 'history',
+      badge:
+        view === 'history' ? 'Aktywny' : historyTabCount > 0 ? String(historyTabCount) : undefined,
+      run: () => ctx.onSwitchView('history'),
+    },
+    {
+      id: 'clear-undo-history',
+      label: 'Wyczyść historię zamkniętych',
+      description:
+        historyTabCount > 0
+          ? `Usuń wszystkie partie z historii sesji (${countLabelPl(historyTabCount, ['karta', 'karty', 'kart'])})`
+          : 'Historia zamkniętych kart jest już pusta',
+      keywords: ['clear', 'history', 'undo', 'delete', 'wyczysc', 'historia', 'usun'],
+      icon: 'trash',
+      tone: 'danger',
+      disabled: historyTabCount === 0 || busy,
+      disabledReason: busy
+        ? 'Trwa wykonywanie innej akcji'
+        : 'Historia zamkniętych kart jest pusta',
+      run: () => ctx.onClearUndoHistory(),
     },
     {
       id: 'scope-window',
@@ -430,6 +468,83 @@ export function buildCommands(ctx: CommandContext): CommandItem[] {
       disabled: !hasSelection,
       disabledReason: noSelectionReason,
       run: () => ctx.onCopySelectedMarkdown(),
+    },
+    {
+      id: 'bulk-export-json',
+      label: 'Eksportuj zaznaczone jako JSON (.json)',
+      description: hasSelection
+        ? `Pobierz ${countLabelPl(selection.selectedCount, ['zaznaczoną kartę', 'zaznaczone karty', 'zaznaczonych kart'])} jako plik JSON`
+        : noSelectionReason,
+      keywords: ['export', 'selected', 'json', 'download', 'eksportuj', 'zaznaczone', 'pobierz'],
+      icon: 'file-json',
+      disabled: !hasSelection,
+      disabledReason: noSelectionReason,
+      run: () => ctx.onExportTabs('selected', 'json'),
+    },
+    {
+      id: 'export-tabs-markdown',
+      label: 'Eksportuj otwarte karty jako Markdown (.md)',
+      description:
+        data.allTabs.length > 0
+          ? `Pobierz ${countLabelPl(data.allTabs.length, ['otwartą kartę', 'otwarte karty', 'otwartych kart'])} jako plik .md`
+          : 'Brak otwartych kart do eksportu',
+      keywords: ['export', 'markdown', 'md', 'tabs', 'download', 'eksportuj', 'karty', 'pobierz'],
+      icon: 'download',
+      disabled: data.allTabs.length === 0,
+      disabledReason: 'Brak otwartych kart do eksportu',
+      run: () => ctx.onExportTabs('all', 'markdown'),
+    },
+    {
+      id: 'export-tabs-urls',
+      label: 'Eksportuj otwarte karty jako listę URL (.txt)',
+      description:
+        data.allTabs.length > 0
+          ? `Pobierz ${countLabelPl(data.allTabs.length, ['adres URL', 'adresy URL', 'adresów URL'])} jako plik .txt`
+          : 'Brak otwartych kart do eksportu',
+      keywords: ['export', 'url', 'txt', 'links', 'download', 'eksportuj', 'adresy', 'pobierz'],
+      icon: 'download',
+      disabled: data.allTabs.length === 0,
+      disabledReason: 'Brak otwartych kart do eksportu',
+      run: () => ctx.onExportTabs('all', 'urls'),
+    },
+    {
+      id: 'export-tabs-json',
+      label: 'Eksportuj otwarte karty jako JSON (.json)',
+      description:
+        data.allTabs.length > 0
+          ? `Pobierz ${countLabelPl(data.allTabs.length, ['otwartą kartę', 'otwarte karty', 'otwartych kart'])} jako plik .json`
+          : 'Brak otwartych kart do eksportu',
+      keywords: ['export', 'json', 'tabs', 'download', 'backup', 'eksportuj', 'karty', 'pobierz'],
+      icon: 'file-json',
+      disabled: data.allTabs.length === 0,
+      disabledReason: 'Brak otwartych kart do eksportu',
+      run: () => ctx.onExportTabs('all', 'json'),
+    },
+    {
+      id: 'export-duplicates-markdown',
+      label: 'Eksportuj duplikaty jako Markdown (.md)',
+      description:
+        effectiveGroups.length > 0
+          ? `Pobierz ${countLabelPl(effectiveGroups.length, ['grupę duplikatów', 'grupy duplikatów', 'grup duplikatów'])} jako plik .md`
+          : 'Brak grup duplikatów do eksportu',
+      keywords: ['export', 'duplicates', 'markdown', 'md', 'eksportuj', 'duplikaty', 'pobierz'],
+      icon: 'download',
+      disabled: effectiveGroups.length === 0,
+      disabledReason: 'Brak grup duplikatów do eksportu',
+      run: () => ctx.onExportTabs('duplicates', 'markdown'),
+    },
+    {
+      id: 'export-duplicates-json',
+      label: 'Eksportuj duplikaty jako JSON (.json)',
+      description:
+        effectiveGroups.length > 0
+          ? `Pobierz ${countLabelPl(effectiveGroups.length, ['grupę duplikatów', 'grupy duplikatów', 'grup duplikatów'])} jako plik .json`
+          : 'Brak grup duplikatów do eksportu',
+      keywords: ['export', 'duplicates', 'json', 'eksportuj', 'duplikaty', 'pobierz'],
+      icon: 'file-json',
+      disabled: effectiveGroups.length === 0,
+      disabledReason: 'Brak grup duplikatów do eksportu',
+      run: () => ctx.onExportTabs('duplicates', 'json'),
     },
     {
       id: 'open-options',
