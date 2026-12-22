@@ -1,8 +1,9 @@
 {
   "manifest_version": 3,
+  "default_locale": "en",
   "name": "TabEcho",
   "version": "0.4.0",
-  "description": "Detect, highlight, and close duplicate tabs with smart URL matching, one-click undo, Side Panel mode, and domain grouping.",
+  "description": "__MSG_extDescription__",
   "permissions": [
     "tabs",
     "storage",
@@ -43,13 +44,13 @@
       "suggested_key": {
         "default": "Alt+Shift+D"
       },
-      "description": "Zamknij zduplikowane zakładki"
+      "description": "__MSG_cmdCloseDuplicates__"
     },
     "highlight-current-duplicates": {
       "suggested_key": {
         "default": "Alt+Shift+H"
       },
-      "description": "Podświetl duplikaty bieżącej zakładki"
+      "description": "__MSG_cmdHighlightDuplicates__"
     }
   }
 }

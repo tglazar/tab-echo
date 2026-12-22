@@ -46,8 +46,9 @@
 
 - **Keep strategies** — automatically keep the active, oldest, or newest tab (`active-or-oldest`, `active-or-newest`, `oldest`, `newest`), with one-click manual keeper override per group in the UI.
 - **Tab protection** — protect pinned tabs, audible (media-playing) tabs, and custom whitelisted domains from being closed.
-- **Atomic Undo & Recently Closed history** — restore closed duplicate batches in one click (with best-effort restoration back into their original Chrome tab groups), or browse the **Historia** tab to search and selectively restore individual tabs or entire batches from the current session.
+- **Atomic Undo & Recently Closed history** — restore closed duplicate batches in one click (with best-effort restoration back into their original Chrome tab groups), or browse the **History** tab to search and selectively restore individual tabs or entire batches from the current session.
 - **Local Export & Import** — export and import settings and domain whitelist as JSON (with one-click undo), and export open tabs, duplicates, or selected tabs as Markdown (`.md`), URL lists (`.txt`), or JSON (`.json`) directly in the Options page or command palette — 100% locally.
+- **English & Polish localization (i18n)** — switch instantly between **System**, **EN**, and **PL** in Options or the command palette (`>language`), with Chrome-native `_locales` metadata for `manifest.json` and zero-flicker `<html lang>` initialization.
 
 ### Productivity & Interface
 
@@ -136,12 +137,13 @@ src/
   background/   # MV3 service worker: actions, badge, undo, context menus, snapshots
   options/      # Extension settings page
   popup/        # Popup & Side Panel UI: state, views, keyboard shortcuts, actions
-  shared/       # Shared core: dedup engine, URL normalizer, settings, types
-  ui/           # DOM components, messaging, theme manager, CSS tokens & styles
+  shared/       # Shared core: dedup engine, i18n (EN/PL), URL normalizer, settings, types
+  ui/           # DOM components, messaging, theme & locale managers, CSS tokens & styles
 public/
+  _locales/     # Chrome-native localized manifest messages (en / pl)
   icons/        # Rendered PNG icons (16 / 32 / 48 / 128 px)
   manifest.json # Chrome Extension Manifest V3
-  theme-init.js # Synchronous theme initialization before CSS loads
+  theme-init.js # Synchronous theme, density, and language initialization before CSS loads
 design/
   logo/         # Source SVG logos and toolbar/app icons
 tests/          # Vitest unit test suite

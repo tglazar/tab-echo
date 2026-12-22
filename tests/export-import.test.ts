@@ -29,6 +29,7 @@ describe('settings backup serialization & parsing', () => {
   it('round-trips a full settings backup envelope', () => {
     const custom: TabEchoSettings = {
       ...structuredClone(DEFAULT_SETTINGS),
+      language: 'en',
       theme: 'dark',
       density: 'compact',
       matchMode: 'strip-tracking',
@@ -86,7 +87,13 @@ describe('settings backup serialization & parsing', () => {
     expect(parseSettingsBackup(JSON.stringify({ foo: 'bar', count: 1 })).ok).toBe(false);
     expect(parseSettingsBackup(JSON.stringify({ name: 'PWA', scope: '/' })).ok).toBe(false);
     expect(parseSettingsBackup(JSON.stringify({ theme: { colors: {} } })).ok).toBe(false);
+    expect(parseSettingsBackup(JSON.stringify({ language: 'de' })).ok).toBe(false);
     expect(parseSettingsBackup(' '.repeat(MAX_IMPORT_FILE_BYTES + 1)).ok).toBe(false);
+    expect(parseSettingsBackup('', 'en')).toEqual({ ok: false, error: 'Backup file is empty' });
+    expect(parseSettingsBackup('', 'pl')).toEqual({
+      ok: false,
+      error: 'Plik kopii zapasowej jest pusty',
+    });
 
     const oversizedWhitelist = Array.from(
       { length: 400 },
@@ -141,6 +148,7 @@ describe('tabs & duplicates export formatting', () => {
       tabs: [tabs[0]!],
       format: 'markdown',
       scope: 'selected',
+      locale: 'pl',
     });
     expect(mdSelected.extension).toBe('md');
     expect(mdSelected.content).toContain('# TabEcho — Zaznaczone karty (1)');
@@ -148,13 +156,23 @@ describe('tabs & duplicates export formatting', () => {
       '- [Pull \\[Draft\\]](https://github.com/a%281%29/pulls?x=1)'
     );
 
+    const mdSelectedEn = formatTabsExport({
+      tabs: [tabs[0]!],
+      format: 'markdown',
+      scope: 'selected',
+      locale: 'en',
+    });
+    expect(mdSelectedEn.content).toContain('# TabEcho — Selected tabs (1)');
+
     const mdDup = formatTabsExport({
       tabs,
       groups: [group],
       format: 'markdown',
       scope: 'duplicates',
+      locale: 'en',
     });
     expect(mdDup.count).toBe(2);
+    expect(mdDup.content).toContain('# TabEcho — Duplicates (1 group, 2 tabs)');
     expect(mdDup.content).toContain('## github.com (2×)');
 
     const jsonDup = formatTabsExport({

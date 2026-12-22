@@ -18,8 +18,9 @@ FEATURES
 • Smart URL matching — match exact URLs, ignore #hash fragments, strip common tracking parameters (utm_*, fbclid, gclid), or ignore query strings completely.
 • Keep the tab you want — automatically keep the active, oldest, or newest tab, or pick a different tab to keep with one click.
 • Tab protection — keep pinned tabs, tabs playing audio, and whitelisted domains safe from accidental closure.
-• One-click Undo & Recently Closed history — restore closed duplicate tabs right back to their original windows and tab groups, or browse the Historia tab to search and selectively restore individual tabs or entire batches from the current session.
+• One-click Undo & Recently Closed history — restore closed duplicate tabs right back to their original windows and tab groups, or browse the History tab to search and selectively restore individual tabs or entire batches from the current session.
 • Local Export & Import — export and import settings and your domain whitelist as JSON (with Undo), and export open tabs, duplicate groups, or selected tabs as Markdown, URL lists, or JSON completely locally.
+• English & Polish interface — follows your browser language by default or lets you switch manually between System, English (EN), and Polish (PL).
 • Popup and Side Panel modes — open TabEcho as a compact toolbar popup or dock it in Chrome's Side Panel for continuous tab management.
 • Optional auto-dedup — automatically close newly opened duplicate tabs and switch focus to the existing tab.
 • Fuzzy tab search & command palette — quickly find open tabs across titles, hostnames, and URLs, or run quick actions from the built-in command palette.

@@ -1,4 +1,4 @@
-import { countLabelPl } from '../shared/pluralize';
+import { resolveLocale, t, tCount } from '../shared/i18n';
 import {
   DEFAULT_SETTINGS,
   STORAGE_KEY,
@@ -74,7 +74,8 @@ async function applySettingsSideEffects(
   }
   if (
     !prevSettings ||
-    prevSettings.domainGrouping.enabled !== nextSettings.domainGrouping.enabled
+    prevSettings.domainGrouping.enabled !== nextSettings.domainGrouping.enabled ||
+    prevSettings.language !== nextSettings.language
   ) {
     await registerContextMenus(nextSettings);
   }
@@ -240,7 +241,10 @@ chrome.runtime.onInstalled.addListener(async (details) => {
 
 chrome.runtime.onStartup.addListener(() => {
   void loadSettings()
-    .then((settings) => syncActionSurface(settings))
+    .then(async (settings) => {
+      await syncActionSurface(settings);
+      await registerContextMenus(settings);
+    })
     .catch((err) => console.warn('[TabEcho] onStartup error:', err));
   void refreshBadge(true);
 });
@@ -355,16 +359,21 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
           break;
         }
         case MENU_GROUP_DOMAIN: {
+          const settings = await loadSettings();
+          const locale = resolveLocale(settings.language);
           const result = await groupTabsByDomain(tab?.windowId);
           await flashBadgeFeedback(
             result.groupCount > 0 ? `G${result.groupCount}` : '0',
             result.groupCount > 0
-              ? `TabEcho — utworzono ${countLabelPl(result.groupCount, [
-                  'grupę',
-                  'grupy',
-                  'grup',
-                ])} domen (${countLabelPl(result.tabCount, ['karta', 'karty', 'kart'])})`
-              : 'TabEcho — brak domen spełniających próg grupowania',
+              ? t(
+                  'badge.groupedDomains',
+                  {
+                    groups: tCount(result.groupCount, 'groupAcc', locale),
+                    tabs: tCount(result.tabCount, 'tabNom', locale),
+                  },
+                  locale
+                )
+              : t('badge.noDomainsToGroup', undefined, locale),
             result.groupCount > 0 ? BADGE_COLOR_SUCCESS : BADGE_COLOR_MUTED
           );
           break;

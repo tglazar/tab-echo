@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n';
 import type { DuplicateGroup, PopupStatePayload } from '../shared/types';
 import { createHighlightedText, createIcon, el } from '../ui/components/dom';
 import {
@@ -60,9 +61,9 @@ function createCommandRow(
     metaChildren.push(
       el('span', {
         className:
-          command.badge === 'Aktywny' || command.badge === 'Wł.'
+          command.badgeTone === 'brand'
             ? 'pill pill--brand'
-            : command.tone === 'danger' && !command.disabled
+            : command.badgeTone === 'danger' && !command.disabled
               ? 'pill pill--danger'
               : 'pill pill--neutral',
         text: command.badge,
@@ -164,8 +165,8 @@ export function renderCommandPalette(params: RenderCommandPaletteParams): void {
     searchInput.removeAttribute('aria-activedescendant');
     contentPanel.replaceChildren(
       renderEmptyState(
-        'Brak pasujących komend',
-        `Żadna komenda nie pasuje do frazy „${cmdQuery}”.`,
+        t('palette.emptyTitle'),
+        t('palette.emptyDesc', { query: cmdQuery }),
         'neutral'
       )
     );
@@ -179,7 +180,7 @@ export function renderCommandPalette(params: RenderCommandPaletteParams): void {
 
   contentPanel.replaceChildren(
     el('div', { className: 'summary-line' }, [
-      el('span', { text: `Komendy (${filtered.length})` }),
+      el('span', { text: t('palette.summary', { count: filtered.length }) }),
       el('span', { className: 'summary-line__hint', text: '↑↓ Enter · Esc' }),
     ]),
     el(
@@ -187,7 +188,7 @@ export function renderCommandPalette(params: RenderCommandPaletteParams): void {
       {
         id: COMMAND_LISTBOX_ID,
         className: 'tabs-list-card command-list',
-        attrs: { role: 'listbox', 'aria-label': 'Komendy TabEcho' },
+        attrs: { role: 'listbox', 'aria-label': t('palette.listboxAria') },
       },
       filtered.map((item) =>
         createCommandRow(item.command, item.labelIndices, item.descIndices, onExecuteCommand)

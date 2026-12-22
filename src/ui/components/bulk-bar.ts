@@ -1,4 +1,4 @@
-import { countLabelPl } from '../../shared/pluralize';
+import { getLocale, t, tCount, type ResolvedLocale } from '../../shared/i18n';
 import type { SelectionSummary } from '../../shared/selection';
 import { createButton } from './button';
 import { createIcon, el, type IconName } from './dom';
@@ -23,6 +23,7 @@ export interface BulkBarState {
 export interface BulkBarController {
   element: HTMLElement;
   update: (state: BulkBarState) => void;
+  refreshLocale: () => void;
 }
 
 interface ToolbarButtonParts {
@@ -133,7 +134,7 @@ export function createBulkBar(callbacks: BulkBarCallbacks): BulkBarController {
     className: 'checkbox-input',
     attrs: {
       type: 'checkbox',
-      'aria-label': 'Zaznacz lub odznacz wszystkie widoczne karty',
+      'aria-label': t('bulk.selectAllAria'),
     },
   });
   selectAllInput.addEventListener('click', (event) => {
@@ -148,17 +149,17 @@ export function createBulkBar(callbacks: BulkBarCallbacks): BulkBarController {
     'label',
     {
       className: 'bulk-bar__select-all',
-      title: 'Zaznacz lub odznacz wszystkie widoczne karty (⌘A / Ctrl+A)',
+      title: t('bulk.selectAllTitle'),
       attrs: { for: 'bulk-select-all' },
     },
     [selectAllInput, countText]
   );
 
   const clearBtn = createButton({
-    label: 'Wyczyść',
+    label: t('bulk.clear'),
     variant: 'ghost',
     size: 'xs',
-    title: 'Wyczyść zaznaczenie (Esc)',
+    title: t('bulk.clearTitle'),
     onClick: callbacks.onClearSelection,
   });
 
@@ -166,18 +167,18 @@ export function createBulkBar(callbacks: BulkBarCallbacks): BulkBarController {
 
   const closeParts = createToolbarButton({
     icon: 'trash',
-    label: 'Zamknij',
-    title: 'Zamknij zaznaczone karty (Del)',
-    ariaLabel: 'Zamknij zaznaczone karty',
+    label: t('bulk.closeLabel'),
+    title: t('bulk.closeTitle'),
+    ariaLabel: t('bulk.closeAria'),
     className: 'btn--danger',
     onClick: callbacks.onCloseSelected,
   });
 
   const groupParts = createToolbarButton({
     icon: 'folder',
-    label: 'Grupuj',
-    title: 'Utwórz grupę kart z zaznaczonych',
-    ariaLabel: 'Grupuj zaznaczone karty',
+    label: t('bulk.groupLabel'),
+    title: t('bulk.groupTitle'),
+    ariaLabel: t('bulk.groupAria'),
     className: 'btn--secondary',
     collapsibleLabel: true,
     onClick: callbacks.onGroupSelected,
@@ -185,9 +186,9 @@ export function createBulkBar(callbacks: BulkBarCallbacks): BulkBarController {
 
   const pinParts = createToolbarButton({
     icon: 'pin',
-    label: 'Przypnij',
-    title: 'Przypnij zaznaczone karty',
-    ariaLabel: 'Przypnij zaznaczone karty',
+    label: t('bulk.pinLabel'),
+    title: t('bulk.pinTitle'),
+    ariaLabel: t('bulk.pinTitle'),
     className: 'btn--secondary',
     collapsibleLabel: true,
     onClick: callbacks.onTogglePinSelected,
@@ -195,18 +196,18 @@ export function createBulkBar(callbacks: BulkBarCallbacks): BulkBarController {
 
   const copyUrlsParts = createToolbarButton({
     icon: 'link',
-    label: 'URL',
-    title: 'Kopiuj jako listę URL',
-    ariaLabel: 'URL — kopiuj zaznaczone jako listę URL',
+    label: t('bulk.copyUrlsLabel'),
+    title: t('bulk.copyUrlsTitle'),
+    ariaLabel: t('bulk.copyUrlsAria'),
     className: 'btn--secondary',
     onClick: callbacks.onCopySelectedUrls,
   });
 
   const copyMdParts = createToolbarButton({
     icon: 'file-text',
-    label: 'MD',
-    title: 'Kopiuj jako listę Markdown',
-    ariaLabel: 'MD — kopiuj zaznaczone jako listę Markdown',
+    label: t('bulk.copyMdLabel'),
+    title: t('bulk.copyMdTitle'),
+    ariaLabel: t('bulk.copyMdAria'),
     className: 'btn--secondary',
     onClick: callbacks.onCopySelectedMarkdown,
   });
@@ -215,7 +216,7 @@ export function createBulkBar(callbacks: BulkBarCallbacks): BulkBarController {
     'div',
     {
       className: 'bulk-bar__group',
-      attrs: { role: 'group', 'aria-label': 'Zarządzanie kartami' },
+      attrs: { role: 'group', 'aria-label': t('bulk.manageGroupAria') },
     },
     [closeParts.button, groupParts.button, pinParts.button]
   );
@@ -229,7 +230,7 @@ export function createBulkBar(callbacks: BulkBarCallbacks): BulkBarController {
     'div',
     {
       className: 'bulk-bar__group',
-      attrs: { role: 'group', 'aria-label': 'Kopiowanie do schowka' },
+      attrs: { role: 'group', 'aria-label': t('bulk.copyGroupAria') },
     },
     [copyUrlsParts.button, copyMdParts.button]
   );
@@ -240,7 +241,7 @@ export function createBulkBar(callbacks: BulkBarCallbacks): BulkBarController {
       className: 'bulk-bar__toolbar',
       attrs: {
         role: 'toolbar',
-        'aria-label': 'Akcje dla zaznaczonych kart',
+        'aria-label': t('bulk.toolbarAria'),
       },
     },
     [manageGroup, separator, copyGroup]
@@ -258,16 +259,45 @@ export function createBulkBar(callbacks: BulkBarCallbacks): BulkBarController {
     'section',
     {
       className: 'bulk-bar',
-      attrs: { 'aria-label': 'Akcje zbiorcze', hidden: true },
+      attrs: { 'aria-label': t('bulk.sectionAria'), hidden: true },
     },
     [header, toolbar]
   );
 
   let currentPinIcon: 'pin' | 'pin-off' = 'pin';
+  let renderedLocale: ResolvedLocale = getLocale();
+
+  const refreshLocale = () => {
+    renderedLocale = getLocale();
+    selectAllInput.setAttribute('aria-label', t('bulk.selectAllAria'));
+    selectAllLabel.title = t('bulk.selectAllTitle');
+    clearBtn.title = t('bulk.clearTitle');
+    const clearLabel = clearBtn.querySelector('span') ?? clearBtn;
+    clearLabel.textContent = t('bulk.clear');
+    closeParts.labelEl.textContent = t('bulk.closeLabel');
+    closeParts.button.title = t('bulk.closeTitle');
+    closeParts.button.setAttribute('aria-label', t('bulk.closeAria'));
+    groupParts.labelEl.textContent = t('bulk.groupLabel');
+    groupParts.button.setAttribute('aria-label', t('bulk.groupAria'));
+    copyUrlsParts.labelEl.textContent = t('bulk.copyUrlsLabel');
+    copyUrlsParts.button.title = t('bulk.copyUrlsTitle');
+    copyUrlsParts.button.setAttribute('aria-label', t('bulk.copyUrlsAria'));
+    copyMdParts.labelEl.textContent = t('bulk.copyMdLabel');
+    copyMdParts.button.title = t('bulk.copyMdTitle');
+    copyMdParts.button.setAttribute('aria-label', t('bulk.copyMdAria'));
+    manageGroup.setAttribute('aria-label', t('bulk.manageGroupAria'));
+    copyGroup.setAttribute('aria-label', t('bulk.copyGroupAria'));
+    toolbar.setAttribute('aria-label', t('bulk.toolbarAria'));
+    element.setAttribute('aria-label', t('bulk.sectionAria'));
+  };
 
   return {
     element,
+    refreshLocale,
     update(state: BulkBarState) {
+      if (renderedLocale !== getLocale()) {
+        refreshLocale();
+      }
       const { visible, summary, visibleTabCount, busy } = state;
       element.hidden = !visible;
       if (!visible) return;
@@ -276,14 +306,13 @@ export function createBulkBar(callbacks: BulkBarCallbacks): BulkBarController {
       selectAllInput.indeterminate = summary.someVisibleSelected;
       selectAllInput.disabled = busy || visibleTabCount === 0;
 
-      const baseCount = countLabelPl(summary.selectedCount, [
-        'zaznaczona',
-        'zaznaczone',
-        'zaznaczonych',
-      ]);
+      const baseCount = tCount(summary.selectedCount, 'selectedFem');
       countText.textContent =
         summary.selectedCount > summary.visibleSelectedCount
-          ? `${baseCount} (${summary.visibleSelectedCount} w widoku)`
+          ? t('bulk.visibleCountSuffix', {
+              base: baseCount,
+              visible: summary.visibleSelectedCount,
+            })
           : baseCount;
 
       clearBtn.disabled = busy;
@@ -294,15 +323,11 @@ export function createBulkBar(callbacks: BulkBarCallbacks): BulkBarController {
       const cannotGroup = busy || summary.groupableCount === 0;
       setToolbarButtonAriaDisabled(groupParts.button, cannotGroup);
       groupParts.button.title =
-        summary.groupableCount === 0
-          ? 'Przypiętych kart nie można grupować w Chrome'
-          : 'Utwórz grupę kart z zaznaczonych';
+        summary.groupableCount === 0 ? t('bulk.groupDisabledTitle') : t('bulk.groupTitle');
 
       const nextPinIcon: 'pin' | 'pin-off' = summary.allSelectedPinned ? 'pin-off' : 'pin';
-      const nextPinLabel = summary.allSelectedPinned ? 'Odepnij' : 'Przypnij';
-      const nextPinTitle = summary.allSelectedPinned
-        ? 'Odepnij zaznaczone karty'
-        : 'Przypnij zaznaczone karty';
+      const nextPinLabel = summary.allSelectedPinned ? t('bulk.unpinLabel') : t('bulk.pinLabel');
+      const nextPinTitle = summary.allSelectedPinned ? t('bulk.unpinTitle') : t('bulk.pinTitle');
 
       if (currentPinIcon !== nextPinIcon) {
         currentPinIcon = nextPinIcon;

@@ -1,10 +1,9 @@
 import { buildWindowLabelMap, countTotalClosable, getKeeperReasonLabel } from '../shared/dedup';
 import { planDomainGroups } from '../shared/domain-grouping';
 import { hasFuzzyTokens } from '../shared/fuzzy';
-import { countLabelPl } from '../shared/pluralize';
+import { getLocale, getScopeLabel, t, tCount, type ResolvedLocale } from '../shared/i18n';
 import { getSelectionSummary } from '../shared/selection';
 import {
-  SCOPE_LABELS,
   WINDOW_ID_NONE,
   type DedupScope,
   type DuplicateGroup,
@@ -35,10 +34,14 @@ import {
   type UiState,
 } from './state';
 
+const SCOPE_ORDER: readonly DedupScope[] = ['window', 'tab-group', 'all-windows'];
+
 export interface PopupShell {
   isSidePanel: boolean;
+  renderedLocale: ResolvedLocale;
   headerRight: HTMLElement;
   searchWrap: HTMLElement;
+  searchLabel: HTMLLabelElement;
   searchIconWrap: HTMLElement;
   searchInput: HTMLInputElement;
   searchKbd: HTMLElement;
@@ -47,14 +50,21 @@ export interface PopupShell {
   dupTabBtn: HTMLButtonElement;
   allTabBtn: HTMLButtonElement;
   historyTabBtn: HTMLButtonElement;
+  dupTabLabel: HTMLElement;
+  allTabLabelText: Text;
+  allTabSr: HTMLElement;
+  historyTabLabelText: Text;
+  historyTabSr: HTMLElement;
   dupTabCount: HTMLElement;
   allTabCount: HTMLElement;
   historyTabCount: HTMLElement;
   contentPanel: HTMLElement;
   bulkBar: BulkBarController;
   scopeSelect: HTMLSelectElement;
+  scopeSelectLabel: HTMLLabelElement;
   scopeSelectWrap: HTMLElement;
   autoDedupToggle: ToggleRowController;
+  settingsBtn: HTMLButtonElement;
   syncBottomChromeOffset: () => void;
 }
 
@@ -83,13 +93,19 @@ export function createPopupShell(
   const searchInput = el('input', {
     id: 'tab-search',
     className: 'popup-search__input',
-    title: 'Użyj "frazy" dla dokładnego dopasowania',
+    title: t('popup.searchTitle'),
     attrs: {
       type: 'search',
-      placeholder: 'Szukaj kart lub wpisz > komendę...',
+      placeholder: t('popup.searchPlaceholder'),
       autocomplete: 'off',
       spellcheck: 'false',
     },
+  });
+
+  const searchLabel = el('label', {
+    className: 'visually-hidden',
+    text: t('popup.searchLabel'),
+    attrs: { for: 'tab-search' },
   });
 
   const searchIconWrap = el(
@@ -109,10 +125,10 @@ export function createPopupShell(
     'button',
     {
       className: 'popup-search__clear',
-      title: 'Wyczyść wyszukiwanie (Esc)',
+      title: t('popup.searchClearTitle'),
       attrs: {
         type: 'button',
-        'aria-label': 'Wyczyść wyszukiwanie',
+        'aria-label': t('popup.searchClearAria'),
         hidden: true,
       },
     },
@@ -122,6 +138,18 @@ export function createPopupShell(
   const dupTabCount = el('span', { className: 'view-tab__count', text: '0' });
   const allTabCount = el('span', { className: 'view-tab__count', text: '0' });
   const historyTabCount = el('span', { className: 'view-tab__count', text: '0' });
+
+  const dupTabLabel = el('span', {
+    className: 'view-tab__label',
+    text: t('popup.tabDuplicates'),
+  });
+  const allTabLabelText = document.createTextNode(t('popup.tabAll'));
+  const allTabSr = el('span', { className: 'visually-hidden', text: t('popup.tabAllSr') });
+  const historyTabLabelText = document.createTextNode(t('popup.tabHistory'));
+  const historyTabSr = el('span', {
+    className: 'visually-hidden',
+    text: t('popup.tabHistorySr'),
+  });
 
   const dupTabBtn = el(
     'button',
@@ -136,7 +164,7 @@ export function createPopupShell(
         tabindex: '0',
       },
     },
-    [el('span', { className: 'view-tab__label', text: 'Duplikaty' }), dupTabCount]
+    [dupTabLabel, dupTabCount]
   );
 
   const allTabBtn = el(
@@ -144,7 +172,7 @@ export function createPopupShell(
     {
       id: 'tab-btn-all',
       className: 'segmented-control__item view-tab',
-      title: 'Wszystkie otwarte karty',
+      title: t('popup.tabAllTitle'),
       attrs: {
         type: 'button',
         role: 'tab',
@@ -153,13 +181,7 @@ export function createPopupShell(
         tabindex: '-1',
       },
     },
-    [
-      el('span', { className: 'view-tab__label' }, [
-        'Wszystkie',
-        el('span', { className: 'visually-hidden', text: ' otwarte karty' }),
-      ]),
-      allTabCount,
-    ]
+    [el('span', { className: 'view-tab__label' }, [allTabLabelText, allTabSr]), allTabCount]
   );
 
   const historyTabBtn = el(
@@ -167,7 +189,7 @@ export function createPopupShell(
     {
       id: 'tab-btn-history',
       className: 'segmented-control__item view-tab',
-      title: 'Historia ostatnio zamkniętych kart',
+      title: t('popup.tabHistoryTitle'),
       attrs: {
         type: 'button',
         role: 'tab',
@@ -177,10 +199,7 @@ export function createPopupShell(
       },
     },
     [
-      el('span', { className: 'view-tab__label' }, [
-        'Historia',
-        el('span', { className: 'visually-hidden', text: ' zamkniętych kart' }),
-      ]),
+      el('span', { className: 'view-tab__label' }, [historyTabLabelText, historyTabSr]),
       historyTabCount,
     ]
   );
@@ -196,20 +215,20 @@ export function createPopupShell(
     {
       id: 'footer-scope-select',
       className: 'footer-select',
-      title: 'Zakres wykrywania duplikatów',
+      title: t('popup.scopeTitle'),
       attrs: { name: 'scope' },
     },
-    (Object.entries(SCOPE_LABELS) as Array<[DedupScope, string]>).map(([value, label]) =>
-      el('option', { text: label, attrs: { value } })
-    )
+    SCOPE_ORDER.map((value) => el('option', { text: getScopeLabel(value), attrs: { value } }))
   );
 
+  const scopeSelectLabel = el('label', {
+    className: 'visually-hidden',
+    text: t('popup.scopeTitle'),
+    attrs: { for: 'footer-scope-select' },
+  });
+
   const scopeSelectWrap = el('div', { className: 'footer-select-wrap' }, [
-    el('label', {
-      className: 'visually-hidden',
-      text: 'Zakres wykrywania duplikatów',
-      attrs: { for: 'footer-scope-select' },
-    }),
+    scopeSelectLabel,
     scopeSelect,
     el('span', { className: 'footer-select-wrap__icon', attrs: { 'aria-hidden': 'true' } }, [
       createIcon('chevron-down', 13),
@@ -218,13 +237,12 @@ export function createPopupShell(
 
   const autoDedupToggle = createToggleRow({
     id: 'quick-auto-dedup',
-    label: 'Auto-zamykanie',
+    label: t('popup.autoDedupLabel'),
     checked: false,
     compact: true,
     onChange: onToggleAutoDedup,
   });
-  autoDedupToggle.element.title =
-    'Automatycznie zamyka nowo otwarte duplikaty i przełącza na istniejącą kartę';
+  autoDedupToggle.element.title = t('popup.autoDedupTitle');
 
   const header = el('header', { className: 'popup-header' }, [
     el('div', { className: 'popup-brand' }, [
@@ -235,11 +253,7 @@ export function createPopupShell(
   ]);
 
   const searchWrap = el('div', { className: 'popup-search' }, [
-    el('label', {
-      className: 'visually-hidden',
-      text: 'Szukaj w otwartych kartach lub wpisz > komendę',
-      attrs: { for: 'tab-search' },
-    }),
+    searchLabel,
     searchIconWrap,
     searchInput,
     searchKbd,
@@ -250,7 +264,7 @@ export function createPopupShell(
     'div',
     {
       className: 'segmented-control view-tabs',
-      attrs: { role: 'tablist', 'aria-label': 'Widoki kart' },
+      attrs: { role: 'tablist', 'aria-label': t('popup.tabListAria') },
     },
     [dupTabBtn, allTabBtn, historyTabBtn]
   );
@@ -262,8 +276,8 @@ export function createPopupShell(
     iconSize: 16,
     variant: 'icon',
     size: 'sm',
-    title: 'Otwórz ustawienia',
-    ariaLabel: 'Otwórz ustawienia',
+    title: t('popup.openOptions'),
+    ariaLabel: t('popup.openOptions'),
     onClick: onOpenOptions,
   });
 
@@ -292,8 +306,10 @@ export function createPopupShell(
 
   return {
     isSidePanel,
+    renderedLocale: getLocale(),
     headerRight,
     searchWrap,
+    searchLabel,
     searchIconWrap,
     searchInput,
     searchKbd,
@@ -302,16 +318,59 @@ export function createPopupShell(
     dupTabBtn,
     allTabBtn,
     historyTabBtn,
+    dupTabLabel,
+    allTabLabelText,
+    allTabSr,
+    historyTabLabelText,
+    historyTabSr,
     dupTabCount,
     allTabCount,
     historyTabCount,
     contentPanel,
     bulkBar,
     scopeSelect,
+    scopeSelectLabel,
     scopeSelectWrap,
     autoDedupToggle,
+    settingsBtn,
     syncBottomChromeOffset,
   };
+}
+
+export function syncPopupShellLocale(shell: PopupShell): void {
+  const current = getLocale();
+  if (shell.renderedLocale === current) return;
+  shell.renderedLocale = current;
+
+  shell.searchLabel.textContent = t('popup.searchLabel');
+  shell.searchInput.placeholder = t('popup.searchPlaceholder');
+  shell.searchInput.title = t('popup.searchTitle');
+  shell.searchClearBtn.title = t('popup.searchClearTitle');
+  shell.searchClearBtn.setAttribute('aria-label', t('popup.searchClearAria'));
+  shell.tabsBar.setAttribute('aria-label', t('popup.tabListAria'));
+  shell.dupTabLabel.textContent = t('popup.tabDuplicates');
+  shell.allTabBtn.title = t('popup.tabAllTitle');
+  shell.allTabLabelText.nodeValue = t('popup.tabAll');
+  shell.allTabSr.textContent = t('popup.tabAllSr');
+  shell.historyTabBtn.title = t('popup.tabHistoryTitle');
+  shell.historyTabLabelText.nodeValue = t('popup.tabHistory');
+  shell.historyTabSr.textContent = t('popup.tabHistorySr');
+  shell.scopeSelectLabel.textContent = t('popup.scopeTitle');
+  shell.scopeSelect.title = t('popup.scopeTitle');
+  for (const option of Array.from(shell.scopeSelect.options)) {
+    const scope = option.value as DedupScope;
+    if (SCOPE_ORDER.includes(scope)) {
+      option.textContent = getScopeLabel(scope);
+    }
+  }
+  shell.autoDedupToggle.element.title = t('popup.autoDedupTitle');
+  const toggleLabel = shell.autoDedupToggle.element.querySelector('.toggle-row__label');
+  if (toggleLabel) {
+    toggleLabel.textContent = t('popup.autoDedupLabel');
+  }
+  shell.settingsBtn.title = t('popup.openOptions');
+  shell.settingsBtn.setAttribute('aria-label', t('popup.openOptions'));
+  shell.bulkBar.refreshLocale();
 }
 
 export function syncSearchDecorations(shell: PopupShell, query: string): void {
@@ -411,12 +470,12 @@ export function renderHeaderActions(
   if (closableTotal > 0) {
     children.push(
       createButton({
-        label: `Zamknij wszystkie (${closableTotal})`,
+        label: t('popup.closeAllLabel', { count: closableTotal }),
         icon: 'trash',
         variant: 'danger-solid',
         size: 'sm',
         disabled: ui.busy,
-        ariaLabel: `Zamknij wszystkie duplikaty (${closableTotal})`,
+        ariaLabel: t('popup.closeAllAria', { count: closableTotal }),
         onClick: callbacks.onCloseAll,
       })
     );
@@ -424,7 +483,7 @@ export function renderHeaderActions(
     children.push(
       el('span', { className: 'pill pill--success' }, [
         createIcon('check', 11),
-        el('span', { text: 'Czysto' }),
+        el('span', { text: t('popup.cleanPill') }),
       ])
     );
   }
@@ -432,9 +491,9 @@ export function renderHeaderActions(
   const isPinnedSidePanel = shell.isSidePanel && data.settings.openSurface === 'sidepanel';
   const sidePanelTitle = shell.isSidePanel
     ? isPinnedSidePanel
-      ? 'Domyślnie: Panel boczny — kliknij, aby przywrócić domyślny Popup'
-      : 'Ustaw panel boczny jako domyślny widok po kliknięciu ikony'
-    : 'Otwórz w panelu bocznym';
+      ? t('popup.sidePanelPinnedTitle')
+      : t('popup.sidePanelSetDefaultTitle')
+    : t('popup.sidePanelOpenTitle');
 
   const sidePanelBtn = createButton({
     icon: 'side-panel',
@@ -479,27 +538,32 @@ function buildGroupingActions(
   if (groupedTabCount > 0) {
     buttons.push(
       createButton({
-        label: 'Rozgrupuj',
+        label: t('popup.ungroupLabel'),
         icon: 'ungroup',
         variant: 'ghost',
         size: 'xs',
         disabled: ui.busy,
-        title: `Rozgrupuj ${countLabelPl(groupedTabCount, ['kartę', 'karty', 'kart'])} w tym oknie`,
+        title: t('popup.ungroupTitle', { count: tCount(groupedTabCount, 'tab') }),
         onClick: () => callbacks.onUngroupAll(windowId),
       })
     );
   }
   buttons.push(
     createButton({
-      label: domainCount > 0 ? `Grupuj wg domeny (${domainCount})` : 'Grupuj wg domeny',
+      label:
+        domainCount > 0
+          ? t('popup.groupByDomainCountLabel', { count: domainCount })
+          : t('popup.groupByDomainLabel'),
       icon: 'folder',
       variant: 'bezeled',
       size: 'xs',
       disabled: ui.busy || domainCount === 0,
       title:
         domainCount > 0
-          ? `Pogrupuj karty tego okna wg domeny (${countLabelPl(domainCount, ['grupa', 'grupy', 'grup'])})`
-          : `Brak domen z min. ${data.settings.domainGrouping.minTabsPerDomain} kartami w tym oknie`,
+          ? t('popup.groupByDomainTitle', { count: tCount(domainCount, 'group') })
+          : t('popup.groupByDomainDisabledTitle', {
+              min: data.settings.domainGrouping.minTabsPerDomain,
+            }),
       onClick: () => callbacks.onGroupByDomain(windowId),
     })
   );
@@ -677,7 +741,7 @@ export function syncSelectionInDom(
     }
     const srEl = row.querySelector<HTMLElement>('.tab-row__selected-sr');
     if (srEl) {
-      srEl.textContent = selected ? ', zaznaczona' : '';
+      srEl.textContent = selected ? t('tab.selectedSr') : '';
     }
   }
   renderBulkBar(shell, ui, data, effectiveGroups, precomputedVisibleIds);
@@ -741,7 +805,10 @@ export function renderContent(
       nodes.push(
         el('div', { className: 'summary-line' }, [
           el('span', {
-            text: `${countLabelPl(groupResults.length, ['grupa', 'grupy', 'grup'])} · ${closableInView} do zamknięcia`,
+            text: t('popup.dupSummary', {
+              groups: tCount(groupResults.length, 'group'),
+              closable: closableInView,
+            }),
           }),
           el('span', { className: 'summary-line__hint', text: '↑↓ · Space · Enter' }),
         ])
@@ -772,18 +839,12 @@ export function renderContent(
         );
       }
     } else if (!hasQuery) {
-      nodes.push(
-        renderEmptyState(
-          'Brak duplikatów',
-          'Pasek zakładek jest czysty. Wszystkie otwarte adresy w wybranym zakresie są unikalne.',
-          'success'
-        )
-      );
+      nodes.push(renderEmptyState(t('popup.dupEmptyTitle'), t('popup.dupEmptyDesc'), 'success'));
     } else {
       nodes.push(
         renderEmptyState(
-          'Brak pasujących duplikatów',
-          `Żadna grupa duplikatów nie pasuje do frazy „${ui.query.trim()}”.`,
+          t('popup.dupNoMatchTitle'),
+          t('popup.dupNoMatchDesc', { query: ui.query.trim() }),
           'neutral'
         )
       );
@@ -807,8 +868,8 @@ export function renderContent(
             className: 'section-hint',
             text:
               groupResults.length > 0
-                ? `Pozostałe pasujące karty (${remainingTabs.length})`
-                : `Pasujące otwarte karty (${remainingTabs.length})`,
+                ? t('popup.remainingOtherTabs', { count: remainingTabs.length })
+                : t('popup.remainingOpenTabs', { count: remainingTabs.length }),
           })
         );
         nodes.push(
@@ -839,14 +900,12 @@ export function renderContent(
         el('div', { className: 'other-windows-banner' }, [
           el('p', {
             className: 'other-windows-banner__text',
-            text: `W innych oknach wykryto jeszcze ${countLabelPl(extraInOtherWindows, [
-              'duplikat',
-              'duplikaty',
-              'duplikatów',
-            ])}.`,
+            text: t('popup.otherWindowsBanner', {
+              count: tCount(extraInOtherWindows, 'duplicate'),
+            }),
           }),
           createButton({
-            label: 'Wszystkie okna',
+            label: t('popup.otherWindowsButton'),
             variant: 'bezeled',
             size: 'sm',
             onClick: () => callbacks.onSetScope('all-windows'),
@@ -865,10 +924,8 @@ export function renderContent(
     ui.focusedRowIndex = -1;
     replaceContentNodes(shell, ui, [
       renderEmptyState(
-        hasQuery ? 'Brak wyników' : 'Brak otwartych kart',
-        hasQuery
-          ? `Nie znaleziono otwartych kart pasujących do frazy „${ui.query.trim()}”.`
-          : 'W wybranym zakresie nie ma żadnych otwartych kart.',
+        hasQuery ? t('popup.allNoMatchTitle') : t('popup.allEmptyTitle'),
+        hasQuery ? t('popup.allNoMatchDesc', { query: ui.query.trim() }) : t('popup.allEmptyDesc'),
         'neutral'
       ),
     ]);
@@ -881,12 +938,11 @@ export function renderContent(
     const windowSections = groupMatchesByWindow(filteredMatches, data.currentWindowId);
     const sectionNodes: Node[] = [];
     for (const { windowId: winId, matches: winMatches } of windowSections) {
-      const baseLabel = windowLabels.get(winId) ?? 'Okno';
-      const heading =
-        baseLabel === 'Bieżące'
-          ? `Bieżące okno (${winMatches.length})`
-          : `${baseLabel} (${winMatches.length})`;
       const isCurrentWindow = winId === data.currentWindowId;
+      const baseLabel = windowLabels.get(winId) ?? t('window.generic');
+      const heading = isCurrentWindow
+        ? t('window.currentHeading', { count: winMatches.length })
+        : `${baseLabel} (${winMatches.length})`;
       sectionNodes.push(
         buildWindowSectionHeader(
           heading,
@@ -931,7 +987,10 @@ export function renderContent(
       (match) => match.tab.windowId === data.currentWindowId
     ).length;
     listNodes.push(
-      buildWindowSectionHeader(`Bieżące okno (${currentCount})`, currentWindowActions)
+      buildWindowSectionHeader(
+        t('window.currentHeading', { count: currentCount }),
+        currentWindowActions
+      )
     );
   }
   listNodes.push(
@@ -964,11 +1023,12 @@ export function renderContent(
 }
 
 export function renderPopup(shell: PopupShell, ui: UiState, callbacks: PopupRenderCallbacks): void {
+  syncPopupShellLocale(shell);
   const data = ui.data;
   if (!data) {
     shell.contentPanel.replaceChildren(
       el('div', { className: 'empty-state' }, [
-        el('p', { className: 'empty-state__desc', text: 'Wczytywanie zakładek…' }),
+        el('p', { className: 'empty-state__desc', text: t('common.loading') }),
       ])
     );
     return;
@@ -983,12 +1043,11 @@ export function renderPopup(shell: PopupShell, ui: UiState, callbacks: PopupRend
     groupCount > 0 ? 'view-tab__count view-tab__count--alert' : 'view-tab__count';
   shell.dupTabBtn.title =
     totalExtras > 0
-      ? `${countLabelPl(groupCount, ['grupa', 'grupy', 'grup'])} (${countLabelPl(totalExtras, [
-          'nadmiarowa kopia',
-          'nadmiarowe kopie',
-          'nadmiarowych kopii',
-        ])})`
-      : 'Brak duplikatów';
+      ? t('popup.dupTabTitle', {
+          groups: tCount(groupCount, 'group'),
+          extras: tCount(totalExtras, 'extraCopy'),
+        })
+      : t('popup.dupTabTitleEmpty');
   shell.allTabCount.textContent = String(data.allTabs.length);
   const historyTotal = data.undoBatches
     ? data.undoBatches.reduce((sum, batch) => sum + batch.tabs.length, 0)

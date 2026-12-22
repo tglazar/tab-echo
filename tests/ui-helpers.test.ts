@@ -1,28 +1,28 @@
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import { downloadTextFile } from '../src/ui/download';
-import { formatExactDateTimePl, formatRelativeTimePl } from '../src/ui/time';
+import { formatExactDateTime, formatRelativeTime } from '../src/ui/time';
 
-describe('formatRelativeTimePl', () => {
+describe('formatRelativeTime', () => {
   const now = new Date('2026-12-22T12:00:00.000Z').getTime();
 
-  it('handles sub-minute, minute, hour, multi-day, and future timestamps', () => {
-    expect(formatRelativeTimePl(now, now)).toBe('przed chwilą');
-    expect(formatRelativeTimePl(now - 44_000, now)).toBe('przed chwilą');
-    expect(formatRelativeTimePl(now + 10_000, now)).toBe('przed chwilą');
+  it('handles sub-minute, minute, hour, multi-day, and future timestamps in PL and EN', () => {
+    expect(formatRelativeTime(now, now, 'pl')).toBe('przed chwilą');
+    expect(formatRelativeTime(now - 44_000, now, 'pl')).toBe('przed chwilą');
+    expect(formatRelativeTime(now + 10_000, now, 'pl')).toBe('przed chwilą');
 
-    const oneMinAgo = formatRelativeTimePl(now - 45_000, now);
-    expect(oneMinAgo).toMatch(/minut/i);
+    expect(formatRelativeTime(now, now, 'en')).toBe('just now');
+    expect(formatRelativeTime(now - 44_000, now, 'en')).toBe('just now');
+    expect(formatRelativeTime(now + 10_000, now, 'en')).toBe('just now');
 
-    const fiftyNineMinAgo = formatRelativeTimePl(now - 59 * 60_000, now);
-    expect(fiftyNineMinAgo).toMatch(/59/);
+    expect(formatRelativeTime(now - 45_000, now, 'pl')).toMatch(/minut/i);
+    expect(formatRelativeTime(now - 45_000, now, 'en')).toMatch(/minute/i);
 
-    const twentyThreeHoursAgo = formatRelativeTimePl(now - 23 * 3_600_000, now);
-    expect(twentyThreeHoursAgo).toMatch(/23/);
+    expect(formatRelativeTime(now - 59 * 60_000, now, 'pl')).toMatch(/59/);
+    expect(formatRelativeTime(now - 23 * 3_600_000, now, 'en')).toMatch(/23/);
+    expect(formatRelativeTime(now - 2 * 24 * 3_600_000, now, 'en')).toMatch(/20/);
 
-    const twoDaysAgo = formatRelativeTimePl(now - 2 * 24 * 3_600_000, now);
-    expect(twoDaysAgo).toMatch(/20/);
-
-    expect(formatExactDateTimePl(now).length).toBeGreaterThan(5);
+    expect(formatExactDateTime(now, 'pl').length).toBeGreaterThan(5);
+    expect(formatExactDateTime(now, 'en').length).toBeGreaterThan(5);
   });
 });
 

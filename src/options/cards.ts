@@ -6,24 +6,31 @@ import {
   serializeSettingsBackup,
   type TabExportFormat,
 } from '../shared/export-import';
-import { countLabelPl } from '../shared/pluralize';
-import { clampMinTabs, parseWhitelistInput } from '../shared/settings';
 import {
-  DENSITY_MODE_LABELS,
-  KEEP_STRATEGY_LABELS,
-  OPEN_SURFACE_LABELS,
-  SCOPE_LABELS,
-  THEME_MODE_LABELS,
-  type DedupScope,
-  type DensityMode,
-  type DuplicateGroup,
-  type KeepStrategy,
-  type OpenSurface,
-  type TabEchoSettings,
-  type TabEchoSettingsPatch,
-  type TabSnapshot,
-  type ThemeMode,
-  type UrlMatchMode,
+  detectSystemLocale,
+  getDensityModeLabel,
+  getKeepStrategyLabel,
+  getLanguageModeLabel,
+  getOpenSurfaceLabel,
+  getResolvedLocaleName,
+  getScopeLabel,
+  getThemeModeLabel,
+  t,
+  tCount,
+} from '../shared/i18n';
+import { clampMinTabs, parseWhitelistInput } from '../shared/settings';
+import type {
+  DedupScope,
+  DensityMode,
+  DuplicateGroup,
+  KeepStrategy,
+  LanguageMode,
+  OpenSurface,
+  TabEchoSettings,
+  TabEchoSettingsPatch,
+  TabSnapshot,
+  ThemeMode,
+  UrlMatchMode,
 } from '../shared/types';
 import { copyTextToClipboard } from '../ui/clipboard';
 import { createButton } from '../ui/components/button';
@@ -31,51 +38,64 @@ import { createIcon, el, type IconName } from '../ui/components/dom';
 import type { ToastController } from '../ui/components/toast';
 import { createToggleRow } from '../ui/components/toggle-switch';
 import { downloadTextFile } from '../ui/download';
+import { applyLanguage } from '../ui/locale';
 import { sendExtensionMessage } from '../ui/messaging';
-import { applyDensity, applyTheme, getSystemScheme } from '../ui/theme';
+import { applyDensity, applyTheme } from '../ui/theme';
 
-const MATCH_MODE_OPTIONS: Array<{ value: UrlMatchMode; title: string; desc: string }> = [
+const MATCH_MODE_OPTIONS: Array<{
+  value: UrlMatchMode;
+  titleKey:
+    | 'options.matching.exact.title'
+    | 'options.matching.ignoreHash.title'
+    | 'options.matching.stripTracking.title'
+    | 'options.matching.ignoreQuery.title';
+  descKey:
+    | 'options.matching.exact.desc'
+    | 'options.matching.ignoreHash.desc'
+    | 'options.matching.stripTracking.desc'
+    | 'options.matching.ignoreQuery.desc';
+}> = [
   {
     value: 'exact',
-    title: 'Dokładny URL (jak Opera)',
-    desc: 'Porównuje pełny adres znak po znaku (z ignorowaniem wielkości liter schematu i domeny).',
+    titleKey: 'options.matching.exact.title',
+    descKey: 'options.matching.exact.desc',
   },
   {
     value: 'ignore-hash',
-    title: 'Ignoruj #hash',
-    desc: 'Traktuje linki do różnych sekcji tej samej strony jako duplikaty.',
+    titleKey: 'options.matching.ignoreHash.title',
+    descKey: 'options.matching.ignoreHash.desc',
   },
   {
     value: 'strip-tracking',
-    title: 'Bez parametrów śledzących',
-    desc: 'Pomija #hash, utm_*, fbclid, gclid i sortuje pozostałe parametry.',
+    titleKey: 'options.matching.stripTracking.title',
+    descKey: 'options.matching.stripTracking.desc',
   },
   {
     value: 'ignore-query',
-    title: 'Ignoruj cały query string',
-    desc: 'Porównuje wyłącznie domenę i ścieżkę (bez ?param=...).',
+    titleKey: 'options.matching.ignoreQuery.title',
+    descKey: 'options.matching.ignoreQuery.desc',
   },
 ];
 
-const THEME_OPTIONS: Array<{ value: ThemeMode; icon: IconName }> = [
-  { value: 'system', icon: 'monitor' },
-  { value: 'light', icon: 'sun' },
-  { value: 'dark', icon: 'moon' },
-];
-
-const DENSITY_OPTIONS: Array<{ value: DensityMode; icon: IconName }> = [
-  { value: 'comfortable', icon: 'density-comfortable' },
-  { value: 'compact', icon: 'density-compact' },
-];
+const THEME_OPTIONS: readonly ThemeMode[] = ['system', 'light', 'dark'];
 
 const SURFACE_OPTIONS: Array<{ value: OpenSurface; icon: IconName }> = [
   { value: 'popup', icon: 'popup-window' },
   { value: 'sidepanel', icon: 'side-panel' },
 ];
 
+const SCOPE_ORDER: readonly DedupScope[] = ['window', 'tab-group', 'all-windows'];
+const KEEP_STRATEGY_ORDER: readonly KeepStrategy[] = [
+  'active-or-oldest',
+  'active-or-newest',
+  'oldest',
+  'newest',
+];
+
 export interface CardContext {
   settings: TabEchoSettings;
   getSettings: () => TabEchoSettings | null;
+  setLanguageLocal: (mode: LanguageMode) => void;
   setThemeLocal: (mode: ThemeMode) => void;
   setDensityLocal: (mode: DensityMode) => void;
   setSurfaceLocal: (mode: OpenSurface) => void;
@@ -84,7 +104,10 @@ export interface CardContext {
     successMsg?: string,
     showToast?: boolean
   ) => Promise<TabEchoSettings>;
-  onReplaceSettings: (settings: TabEchoSettings) => void;
+  onReplaceSettings: (
+    settings: TabEchoSettings,
+    options?: { focusSelector?: string; anchorSelector?: string }
+  ) => void;
   toast: ToastController;
   setWhitelistTimer: (timer: number | undefined) => void;
   getWhitelistTimer: () => number | undefined;
@@ -100,12 +123,16 @@ function wrapSelect(selectEl: HTMLSelectElement): HTMLElement {
 }
 
 interface SegmentedRadioGroupConfig<T extends string> {
-  label: string;
+  labelledById: string;
   describedById?: string;
-  options: Array<{ value: T; label: string; icon: IconName }>;
+  options: Array<{
+    value: T;
+    label: string;
+    icon?: IconName;
+  }>;
   initialValue: T;
   getCurrentValue: () => T;
-  onSelect: (value: T, focusButton: boolean) => void;
+  onSelect: (value: T) => void;
 }
 
 function createSegmentedRadioGroup<T extends string>(
@@ -118,10 +145,10 @@ function createSegmentedRadioGroup<T extends string>(
   const order = config.options.map((opt) => opt.value);
 
   const group = el('div', {
-    className: 'segmented-control segmented-control--lg',
+    className: 'segmented-control segmented-control--compact',
     attrs: {
       role: 'radiogroup',
-      'aria-label': config.label,
+      'aria-labelledby': config.labelledById,
       'aria-describedby': config.describedById,
     },
   });
@@ -136,6 +163,10 @@ function createSegmentedRadioGroup<T extends string>(
 
   for (const opt of config.options) {
     const active = config.initialValue === opt.value;
+    const children: Array<Node | null> = [
+      opt.icon ? createIcon(opt.icon, 14) : null,
+      el('span', { text: opt.label }),
+    ];
     const btn = el(
       'button',
       {
@@ -147,9 +178,9 @@ function createSegmentedRadioGroup<T extends string>(
           tabindex: active ? '0' : '-1',
         },
       },
-      [createIcon(opt.icon, 14), el('span', { text: opt.label })]
+      children
     );
-    btn.addEventListener('click', () => config.onSelect(opt.value, false));
+    btn.addEventListener('click', () => config.onSelect(opt.value));
     buttons.set(opt.value, btn);
     group.append(btn);
   }
@@ -169,8 +200,133 @@ function createSegmentedRadioGroup<T extends string>(
 
     if (nextValue !== undefined) {
       event.preventDefault();
-      config.onSelect(nextValue, true);
-      buttons.get(nextValue)?.focus();
+      config.onSelect(nextValue);
+      buttons.get(nextValue)?.focus({ preventScroll: true });
+    }
+  });
+
+  return { group, sync };
+}
+
+function createMiniWindowMock(scheme: 'light' | 'dark'): HTMLElement {
+  return el('span', { className: `theme-mock theme-mock--${scheme}` }, [
+    el('span', { className: 'theme-mock__chrome' }, [
+      el('span', { className: 'theme-mock__dots' }, [
+        el('span', { className: 'theme-mock__dot' }),
+        el('span', { className: 'theme-mock__dot' }),
+        el('span', { className: 'theme-mock__dot' }),
+      ]),
+      el('span', { className: 'theme-mock__bar' }),
+    ]),
+    el('span', { className: 'theme-mock__body' }, [
+      el('span', { className: 'theme-mock__card' }, [
+        el('span', { className: 'theme-mock__row' }, [
+          el('span', { className: 'theme-mock__accent' }),
+          el('span', { className: 'theme-mock__line theme-mock__line--long' }),
+        ]),
+        el('span', { className: 'theme-mock__row' }, [
+          el('span', { className: 'theme-mock__pill' }),
+          el('span', { className: 'theme-mock__line theme-mock__line--mid' }),
+        ]),
+        el('span', { className: 'theme-mock__row' }, [
+          el('span', { className: 'theme-mock__pill' }),
+          el('span', { className: 'theme-mock__line theme-mock__line--short' }),
+        ]),
+      ]),
+    ]),
+  ]);
+}
+
+function createThemeTileGroup(config: {
+  labelledById: string;
+  initialValue: ThemeMode;
+  getCurrentValue: () => ThemeMode;
+  onSelect: (value: ThemeMode) => void;
+}): {
+  group: HTMLElement;
+  sync: (value: ThemeMode) => void;
+} {
+  const buttons = new Map<ThemeMode, HTMLButtonElement>();
+
+  const group = el('div', {
+    className: 'theme-tiles',
+    attrs: {
+      role: 'radiogroup',
+      'aria-labelledby': config.labelledById,
+    },
+  });
+
+  const sync = (activeValue: ThemeMode) => {
+    for (const [value, btn] of buttons.entries()) {
+      const active = value === activeValue;
+      btn.setAttribute('aria-checked', String(active));
+      btn.setAttribute('tabindex', active ? '0' : '-1');
+    }
+  };
+
+  for (const value of THEME_OPTIONS) {
+    const active = config.initialValue === value;
+    const preview =
+      value === 'system'
+        ? el(
+            'span',
+            {
+              className: 'theme-tile__preview theme-tile__preview--system',
+              attrs: { 'aria-hidden': 'true' },
+            },
+            [
+              el('span', { className: 'theme-tile__half theme-tile__half--light' }, [
+                createMiniWindowMock('light'),
+              ]),
+              el('span', { className: 'theme-tile__half theme-tile__half--dark' }, [
+                createMiniWindowMock('dark'),
+              ]),
+            ]
+          )
+        : el(
+            'span',
+            {
+              className: `theme-tile__preview theme-tile__preview--${value}`,
+              attrs: { 'aria-hidden': 'true' },
+            },
+            [createMiniWindowMock(value)]
+          );
+
+    const btn = el(
+      'button',
+      {
+        className: 'theme-tile',
+        attrs: {
+          type: 'button',
+          role: 'radio',
+          'aria-checked': String(active),
+          tabindex: active ? '0' : '-1',
+        },
+      },
+      [preview, el('span', { className: 'theme-tile__label', text: getThemeModeLabel(value) })]
+    );
+    btn.addEventListener('click', () => config.onSelect(value));
+    buttons.set(value, btn);
+    group.append(btn);
+  }
+
+  group.addEventListener('keydown', (event) => {
+    const index = THEME_OPTIONS.indexOf(config.getCurrentValue());
+    let nextValue: ThemeMode | undefined;
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+      nextValue = THEME_OPTIONS[(index + 1) % THEME_OPTIONS.length];
+    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+      nextValue = THEME_OPTIONS[(index - 1 + THEME_OPTIONS.length) % THEME_OPTIONS.length];
+    } else if (event.key === 'Home') {
+      nextValue = THEME_OPTIONS[0];
+    } else if (event.key === 'End') {
+      nextValue = THEME_OPTIONS[THEME_OPTIONS.length - 1];
+    }
+
+    if (nextValue !== undefined) {
+      event.preventDefault();
+      config.onSelect(nextValue);
+      buttons.get(nextValue)?.focus({ preventScroll: true });
     }
   });
 
@@ -179,27 +335,12 @@ function createSegmentedRadioGroup<T extends string>(
 
 export function buildAppearanceCard(ctx: CardContext): {
   card: HTMLElement;
+  syncLanguageControls: (mode: LanguageMode) => void;
   syncThemeControls: (mode: ThemeMode) => void;
   syncDensityControls: (mode: DensityMode) => void;
-  updateThemeHint: () => void;
 } {
-  const themeHint = el('p', { id: 'theme-hint', className: 'field__hint' });
-  const refreshThemeHint = () => {
-    const scheme = getSystemScheme() === 'dark' ? 'ciemnego' : 'jasnego';
-    themeHint.textContent =
-      ctx.getSettings()?.theme === 'system'
-        ? `Tryb systemowy korzysta obecnie z motywu ${scheme}.`
-        : `Motyw systemu: ${getSystemScheme() === 'dark' ? 'ciemny' : 'jasny'}. Ręczny wybór jest zapamiętany.`;
-  };
-
-  const themeControl = createSegmentedRadioGroup<ThemeMode>({
-    label: 'Motyw interfejsu',
-    describedById: 'theme-hint',
-    options: THEME_OPTIONS.map((opt) => ({
-      value: opt.value,
-      label: THEME_MODE_LABELS[opt.value],
-      icon: opt.icon,
-    })),
+  const themeControl = createThemeTileGroup({
+    labelledById: 'theme-label',
     initialValue: ctx.settings.theme,
     getCurrentValue: () => ctx.getSettings()?.theme ?? 'system',
     onSelect: (mode) => {
@@ -207,51 +348,111 @@ export function buildAppearanceCard(ctx: CardContext): {
       applyTheme(mode);
       ctx.setThemeLocal(mode);
       themeControl.sync(mode);
-      refreshThemeHint();
-      void ctx.persistPatch({ theme: mode }, `Motyw: ${THEME_MODE_LABELS[mode]}`).catch((err) => {
-        applyTheme(previous);
-        ctx.setThemeLocal(previous);
-        themeControl.sync(previous);
-        refreshThemeHint();
-        ctx.toast.show(err instanceof Error ? err.message : 'Błąd zapisu motywu', 'error');
-      });
+      void ctx
+        .persistPatch({ theme: mode }, t('options.theme.toast', { theme: getThemeModeLabel(mode) }))
+        .catch((err) => {
+          applyTheme(previous);
+          ctx.setThemeLocal(previous);
+          themeControl.sync(previous);
+          ctx.toast.show(err instanceof Error ? err.message : t('error.themeSave'), 'error');
+        });
     },
   });
 
-  refreshThemeHint();
+  const detectedLocale = detectSystemLocale();
+  const languageSelect = el(
+    'select',
+    {
+      id: 'language-select',
+      className: 'field__select field__select--compact',
+      attrs: {
+        name: 'language',
+        'aria-describedby': 'language-hint',
+      },
+    },
+    [
+      el('option', {
+        text: t('options.language.optionSystem', {
+          locale: getResolvedLocaleName(detectedLocale),
+        }),
+        attrs: { value: 'system', selected: ctx.settings.language === 'system' },
+      }),
+      el('option', {
+        text: 'English',
+        attrs: { value: 'en', selected: ctx.settings.language === 'en' },
+      }),
+      el('option', {
+        text: 'Polski',
+        attrs: { value: 'pl', selected: ctx.settings.language === 'pl' },
+      }),
+    ]
+  );
 
-  const densityControl = createSegmentedRadioGroup<DensityMode>({
-    label: 'Gęstość listy kart',
-    describedById: 'density-hint',
-    options: DENSITY_OPTIONS.map((opt) => ({
-      value: opt.value,
-      label: DENSITY_MODE_LABELS[opt.value],
-      icon: opt.icon,
-    })),
-    initialValue: ctx.settings.density,
-    getCurrentValue: () => ctx.getSettings()?.density ?? 'comfortable',
-    onSelect: (mode) => {
+  languageSelect.addEventListener('change', () => {
+    const mode = languageSelect.value as LanguageMode;
+    const current = ctx.getSettings() ?? ctx.settings;
+    const previous = current.language;
+    if (previous === mode) return;
+    applyLanguage(mode);
+    ctx.setLanguageLocal(mode);
+    const nextLocal: TabEchoSettings = { ...current, language: mode };
+    ctx.onReplaceSettings(nextLocal, {
+      focusSelector: '#language-select',
+      anchorSelector: '#language-select',
+    });
+    void ctx
+      .persistPatch(
+        { language: mode },
+        t('toast.languageChanged', { language: getLanguageModeLabel(mode) })
+      )
+      .catch((err) => {
+        applyLanguage(previous);
+        ctx.setLanguageLocal(previous);
+        ctx.onReplaceSettings(
+          { ...nextLocal, language: previous },
+          { anchorSelector: '#language-select' }
+        );
+        ctx.toast.show(err instanceof Error ? err.message : t('error.languageSave'), 'error');
+      });
+  });
+
+  const languageSelectWrap = el('div', { className: 'select-wrap select-wrap--compact' }, [
+    languageSelect,
+    el('span', { className: 'select-wrap__icon', attrs: { 'aria-hidden': 'true' } }, [
+      createIcon('chevron-down', 14),
+    ]),
+  ]);
+
+  const compactToggle = createToggleRow({
+    id: 'density-compact',
+    label: t('options.density.label'),
+    description: t('options.density.hint'),
+    checked: ctx.settings.density === 'compact',
+    onChange: (checked) => {
+      const mode: DensityMode = checked ? 'compact' : 'comfortable';
       const previous = ctx.getSettings()?.density ?? 'comfortable';
       applyDensity(mode);
       ctx.setDensityLocal(mode);
-      densityControl.sync(mode);
       void ctx
-        .persistPatch({ density: mode }, `Gęstość: ${DENSITY_MODE_LABELS[mode]}`)
+        .persistPatch(
+          { density: mode },
+          t('options.density.toast', { density: getDensityModeLabel(mode) })
+        )
         .catch((err) => {
           applyDensity(previous);
           ctx.setDensityLocal(previous);
-          densityControl.sync(previous);
-          ctx.toast.show(err instanceof Error ? err.message : 'Błąd zapisu gęstości', 'error');
+          compactToggle.setChecked(previous === 'compact');
+          ctx.toast.show(err instanceof Error ? err.message : t('error.densitySave'), 'error');
         });
     },
   });
 
   const surfaceControl = createSegmentedRadioGroup<OpenSurface>({
-    label: 'Domyślny widok po kliknięciu ikony',
+    labelledById: 'surface-label',
     describedById: 'surface-hint',
     options: SURFACE_OPTIONS.map((opt) => ({
       value: opt.value,
-      label: OPEN_SURFACE_LABELS[opt.value],
+      label: getOpenSurfaceLabel(opt.value),
       icon: opt.icon,
     })),
     initialValue: ctx.settings.openSurface,
@@ -261,58 +462,76 @@ export function buildAppearanceCard(ctx: CardContext): {
       ctx.setSurfaceLocal(surface);
       surfaceControl.sync(surface);
       void ctx
-        .persistPatch({ openSurface: surface }, `Domyślny widok: ${OPEN_SURFACE_LABELS[surface]}`)
+        .persistPatch(
+          { openSurface: surface },
+          t('options.surface.toast', { surface: getOpenSurfaceLabel(surface) })
+        )
         .catch((err) => {
           ctx.setSurfaceLocal(previous);
           surfaceControl.sync(previous);
-          ctx.toast.show(err instanceof Error ? err.message : 'Błąd zapisu widoku', 'error');
+          ctx.toast.show(err instanceof Error ? err.message : t('error.surfaceSave'), 'error');
         });
     },
   });
 
   const card = el('section', { className: 'options-card' }, [
     el('div', { className: 'options-card__header' }, [
-      el('h2', { className: 'options-card__title', text: 'Wygląd i wyświetlanie' }),
+      el('h2', { className: 'options-card__title', text: t('options.appearance.title') }),
       el('p', {
         className: 'options-card__desc',
-        text: 'Wybierz motyw kolorystyczny, gęstość listy oraz domyślny sposób otwierania rozszerzenia.',
+        text: t('options.appearance.desc'),
       }),
     ]),
     el('div', { className: 'field' }, [
-      el('span', { className: 'field__label', text: 'Motyw interfejsu' }),
+      el('span', { id: 'theme-label', className: 'field__label', text: t('options.theme.label') }),
       themeControl.group,
-      themeHint,
     ]),
-    el('hr', { className: 'divider' }),
-    el('div', { className: 'field' }, [
-      el('span', { className: 'field__label', text: 'Gęstość listy kart' }),
-      densityControl.group,
-      el('p', {
-        id: 'density-hint',
-        className: 'field__hint',
-        text: 'Tryb kompaktowy mieści więcej kart na ekranie, zachowując pełny rozmiar obszarów kliknięcia.',
-      }),
-    ]),
-    el('hr', { className: 'divider' }),
-    el('div', { className: 'field' }, [
-      el('span', { className: 'field__label', text: 'Domyślny widok po kliknięciu ikony' }),
-      surfaceControl.group,
-      el('p', {
-        id: 'surface-hint',
-        className: 'field__hint',
-        text: 'Panel boczny pozostaje otwarty obok stron podczas przeglądania i porządkowania kart. W każdej chwili możesz go też otworzyć przyciskiem w nagłówku popupu.',
-      }),
+    el('div', { className: 'setting-list' }, [
+      el('div', { className: 'setting-row' }, [
+        el('div', { className: 'setting-row__info' }, [
+          el('label', {
+            className: 'field__label',
+            text: t('options.language.label'),
+            attrs: { for: 'language-select' },
+          }),
+          el('p', {
+            id: 'language-hint',
+            className: 'field__hint',
+            text: t('options.language.hint'),
+          }),
+        ]),
+        el('div', { className: 'setting-row__control' }, [languageSelectWrap]),
+      ]),
+      el('div', { className: 'setting-row setting-row--toggle' }, [compactToggle.element]),
+      el('div', { className: 'setting-row' }, [
+        el('div', { className: 'setting-row__info' }, [
+          el('span', {
+            id: 'surface-label',
+            className: 'field__label',
+            text: t('options.surface.label'),
+          }),
+          el('p', {
+            id: 'surface-hint',
+            className: 'field__hint',
+            text: t('options.surface.hint'),
+          }),
+        ]),
+        el('div', { className: 'setting-row__control' }, [surfaceControl.group]),
+      ]),
     ]),
   ]);
 
   return {
     card,
+    syncLanguageControls: (mode) => {
+      languageSelect.value = mode;
+    },
     syncThemeControls: (mode) => {
       themeControl.sync(mode);
-      refreshThemeHint();
     },
-    syncDensityControls: densityControl.sync,
-    updateThemeHint: refreshThemeHint,
+    syncDensityControls: (mode) => {
+      compactToggle.setChecked(mode === 'compact');
+    },
   };
 }
 
@@ -330,7 +549,7 @@ export function buildMatchingCard(ctx: CardContext): HTMLElement {
     input.addEventListener('change', () => {
       if (input.checked) {
         void ctx.persistPatch({ matchMode: opt.value }).catch((err) => {
-          ctx.toast.show(err instanceof Error ? err.message : 'Błąd zapisu', 'error');
+          ctx.toast.show(err instanceof Error ? err.message : t('error.saveSettings'), 'error');
         });
       }
     });
@@ -338,8 +557,8 @@ export function buildMatchingCard(ctx: CardContext): HTMLElement {
       el('label', { className: 'radio-card' }, [
         input,
         el('span', {}, [
-          el('span', { className: 'radio-card__title', text: opt.title }),
-          el('span', { className: 'radio-card__desc', text: opt.desc }),
+          el('span', { className: 'radio-card__title', text: t(opt.titleKey) }),
+          el('span', { className: 'radio-card__desc', text: t(opt.descKey) }),
         ]),
       ])
     );
@@ -348,33 +567,36 @@ export function buildMatchingCard(ctx: CardContext): HTMLElement {
   const scopeSelect = el(
     'select',
     { id: 'scope-select', className: 'field__select', attrs: { name: 'scope' } },
-    (Object.entries(SCOPE_LABELS) as Array<[DedupScope, string]>).map(([value, label]) =>
-      el('option', { text: label, attrs: { value, selected: ctx.settings.scope === value } })
+    SCOPE_ORDER.map((value) =>
+      el('option', {
+        text: getScopeLabel(value),
+        attrs: { value, selected: ctx.settings.scope === value },
+      })
     )
   );
   scopeSelect.addEventListener('change', () => {
     void ctx.persistPatch({ scope: scopeSelect.value as DedupScope }).catch((err) => {
-      ctx.toast.show(err instanceof Error ? err.message : 'Błąd zapisu', 'error');
+      ctx.toast.show(err instanceof Error ? err.message : t('error.saveSettings'), 'error');
     });
   });
 
   return el('section', { className: 'options-card' }, [
     el('div', { className: 'options-card__header' }, [
-      el('h2', { className: 'options-card__title', text: 'Dopasowanie i zakres' }),
+      el('h2', { className: 'options-card__title', text: t('options.matching.title') }),
       el('p', {
         className: 'options-card__desc',
-        text: 'Domyślnie TabEcho działa jak Opera: porównuje dokładny URL w bieżącym oknie.',
+        text: t('options.matching.desc'),
       }),
     ]),
     el('fieldset', { className: 'field field--fieldset' }, [
-      el('legend', { className: 'field__label', text: 'Tryb porównywania adresów URL' }),
+      el('legend', { className: 'field__label', text: t('options.matching.modeLegend') }),
       matchRadios,
     ]),
     el('hr', { className: 'divider' }),
     el('div', { className: 'field' }, [
       el('label', {
         className: 'field__label',
-        text: 'Zakres wyszukiwania duplikatów',
+        text: t('options.matching.scopeLabel'),
         attrs: { for: 'scope-select' },
       }),
       wrapSelect(scopeSelect),
@@ -386,46 +608,46 @@ export function buildProtectionCard(ctx: CardContext): HTMLElement {
   const keepSelect = el(
     'select',
     { id: 'keep-select', className: 'field__select', attrs: { name: 'keepStrategy' } },
-    (Object.entries(KEEP_STRATEGY_LABELS) as Array<[KeepStrategy, string]>).map(([value, label]) =>
+    KEEP_STRATEGY_ORDER.map((value) =>
       el('option', {
-        text: label,
+        text: getKeepStrategyLabel(value),
         attrs: { value, selected: ctx.settings.keepStrategy === value },
       })
     )
   );
   keepSelect.addEventListener('change', () => {
     void ctx.persistPatch({ keepStrategy: keepSelect.value as KeepStrategy }).catch((err) => {
-      ctx.toast.show(err instanceof Error ? err.message : 'Błąd zapisu', 'error');
+      ctx.toast.show(err instanceof Error ? err.message : t('error.saveSettings'), 'error');
     });
   });
 
   const protectPinnedToggle = createToggleRow({
     id: 'protect-pinned',
-    label: 'Chroń przypięte karty',
-    description: 'Nigdy nie zamykaj automatycznie kart przypiętych do paska.',
+    label: t('options.protection.pinnedLabel'),
+    description: t('options.protection.pinnedDesc'),
     checked: ctx.settings.protectPinned,
     onChange: (checked) => {
       void ctx.persistPatch({ protectPinned: checked }).catch((err) => {
-        ctx.toast.show(err instanceof Error ? err.message : 'Błąd zapisu', 'error');
+        ctx.toast.show(err instanceof Error ? err.message : t('error.saveSettings'), 'error');
       });
     },
   });
 
   const protectAudibleToggle = createToggleRow({
     id: 'protect-audible',
-    label: 'Chroń karty odtwarzające dźwięk',
-    description: 'Nie zamykaj kart, które aktualnie grają audio lub wideo.',
+    label: t('options.protection.audibleLabel'),
+    description: t('options.protection.audibleDesc'),
     checked: ctx.settings.protectAudible,
     onChange: (checked) => {
       void ctx.persistPatch({ protectAudible: checked }).catch((err) => {
-        ctx.toast.show(err instanceof Error ? err.message : 'Błąd zapisu', 'error');
+        ctx.toast.show(err instanceof Error ? err.message : t('error.saveSettings'), 'error');
       });
     },
   });
 
   const whitelistStatus = el('span', {
     className: 'save-status',
-    text: 'Auto-zapis włączony',
+    text: t('options.protection.autoSaveOn'),
     attrs: { 'aria-live': 'polite' },
   });
 
@@ -453,27 +675,31 @@ export function buildProtectionCard(ctx: CardContext): HTMLElement {
       whitelistTextarea.value = serialized;
     }
     if (serialized === lastSavedWhitelist) {
-      whitelistStatus.textContent = 'Zapisano';
+      whitelistStatus.textContent = t('options.protection.saved');
       whitelistStatus.className = 'save-status save-status--saved';
       return;
     }
 
-    whitelistStatus.textContent = 'Zapisywanie…';
+    whitelistStatus.textContent = t('options.protection.saving');
     whitelistStatus.className = 'save-status';
     try {
-      await ctx.persistPatch({ whitelistDomains: parsed }, 'Zapisano białą listę domen', false);
+      await ctx.persistPatch(
+        { whitelistDomains: parsed },
+        t('options.protection.whitelistToast'),
+        false
+      );
       lastSavedWhitelist = serialized;
-      whitelistStatus.textContent = 'Zapisano';
+      whitelistStatus.textContent = t('options.protection.saved');
       whitelistStatus.className = 'save-status save-status--saved';
     } catch (err) {
-      whitelistStatus.textContent = 'Błąd zapisu';
+      whitelistStatus.textContent = t('error.saveSettings');
       whitelistStatus.className = 'save-status save-status--error';
-      ctx.toast.show(err instanceof Error ? err.message : 'Błąd zapisu', 'error');
+      ctx.toast.show(err instanceof Error ? err.message : t('error.saveSettings'), 'error');
     }
   };
 
   whitelistTextarea.addEventListener('input', () => {
-    whitelistStatus.textContent = 'Zapisywanie…';
+    whitelistStatus.textContent = t('options.protection.saving');
     whitelistStatus.className = 'save-status';
     const existingTimer = ctx.getWhitelistTimer();
     if (existingTimer !== undefined) {
@@ -492,16 +718,16 @@ export function buildProtectionCard(ctx: CardContext): HTMLElement {
 
   return el('section', { className: 'options-card' }, [
     el('div', { className: 'options-card__header' }, [
-      el('h2', { className: 'options-card__title', text: 'Wybór karty i ochrona' }),
+      el('h2', { className: 'options-card__title', text: t('options.protection.title') }),
       el('p', {
         className: 'options-card__desc',
-        text: 'Decyduje, która kopia pozostanie otwarta podczas czyszczenia duplikatów.',
+        text: t('options.protection.desc'),
       }),
     ]),
     el('div', { className: 'field' }, [
       el('label', {
         className: 'field__label',
-        text: 'Którą kartę zachować',
+        text: t('options.protection.keepLabel'),
         attrs: { for: 'keep-select' },
       }),
       wrapSelect(keepSelect),
@@ -513,7 +739,7 @@ export function buildProtectionCard(ctx: CardContext): HTMLElement {
     el('div', { className: 'field' }, [
       el('label', {
         className: 'field__label',
-        text: 'Biała lista domen (ignoruj duplikaty)',
+        text: t('options.protection.whitelistLabel'),
         attrs: { for: 'whitelist-input' },
       }),
       whitelistTextarea,
@@ -521,7 +747,7 @@ export function buildProtectionCard(ctx: CardContext): HTMLElement {
         el('p', {
           id: 'whitelist-hint',
           className: 'field__hint',
-          text: 'Jedna domena na linię. Dopasowanie obejmuje również subdomeny.',
+          text: t('options.protection.whitelistHint'),
         }),
         whitelistStatus,
       ]),
@@ -532,27 +758,25 @@ export function buildProtectionCard(ctx: CardContext): HTMLElement {
 export function buildAutomationCard(ctx: CardContext): HTMLElement {
   const focusExistingToggle = createToggleRow({
     id: 'auto-focus-existing',
-    label: 'Przełącz na istniejącą kartę',
-    description:
-      'Po zamknięciu nowego duplikatu automatycznie przenieś fokus na otwartą już kartę.',
+    label: t('options.automation.focusLabel'),
+    description: t('options.automation.focusDesc'),
     checked: ctx.settings.autoDedup.focusExisting,
     onChange: (checked) => {
       void ctx.persistPatch({ autoDedup: { focusExisting: checked } }).catch((err) => {
-        ctx.toast.show(err instanceof Error ? err.message : 'Błąd zapisu', 'error');
+        ctx.toast.show(err instanceof Error ? err.message : t('error.saveSettings'), 'error');
       });
     },
   });
 
   const autoDedupToggle = createToggleRow({
     id: 'auto-dedup-enabled',
-    label: 'Automatycznie zamykaj nowe duplikaty',
-    description:
-      'Domyślnie wyłączone (jak w Operze). Gdy włączone, otwarcie już istniejącego URL-a zamknie nową kartę.',
+    label: t('options.automation.enabledLabel'),
+    description: t('options.automation.enabledDesc'),
     checked: ctx.settings.autoDedup.enabled,
     onChange: (checked) => {
       focusExistingToggle.input.disabled = !checked;
       void ctx.persistPatch({ autoDedup: { enabled: checked } }).catch((err) => {
-        ctx.toast.show(err instanceof Error ? err.message : 'Błąd zapisu', 'error');
+        ctx.toast.show(err instanceof Error ? err.message : t('error.saveSettings'), 'error');
       });
     },
   });
@@ -560,10 +784,10 @@ export function buildAutomationCard(ctx: CardContext): HTMLElement {
 
   return el('section', { className: 'options-card' }, [
     el('div', { className: 'options-card__header' }, [
-      el('h2', { className: 'options-card__title', text: 'Automatyzacja (Auto-dedup)' }),
+      el('h2', { className: 'options-card__title', text: t('options.automation.title') }),
       el('p', {
         className: 'options-card__desc',
-        text: 'Opcjonalna ochrona przed otwieraniem kopii tej samej strony.',
+        text: t('options.automation.desc'),
       }),
     ]),
     autoDedupToggle.element,
@@ -587,18 +811,18 @@ export function buildGroupingCard(ctx: CardContext): HTMLElement {
     const value = clampMinTabs(Number(minTabsInput.value));
     minTabsInput.value = String(value);
     void ctx.persistPatch({ domainGrouping: { minTabsPerDomain: value } }).catch((err) => {
-      ctx.toast.show(err instanceof Error ? err.message : 'Błąd zapisu', 'error');
+      ctx.toast.show(err instanceof Error ? err.message : t('error.saveSettings'), 'error');
     });
   });
 
   const collapseGroupsToggle = createToggleRow({
     id: 'grouping-collapse',
-    label: 'Zwijaj nowo utworzone grupy',
-    description: 'Po pogrupowaniu kart domenami od razu zwija grupy na pasku.',
+    label: t('options.grouping.collapseLabel'),
+    description: t('options.grouping.collapseDesc'),
     checked: ctx.settings.domainGrouping.collapseGroups,
     onChange: (checked) => {
       void ctx.persistPatch({ domainGrouping: { collapseGroups: checked } }).catch((err) => {
-        ctx.toast.show(err instanceof Error ? err.message : 'Błąd zapisu', 'error');
+        ctx.toast.show(err instanceof Error ? err.message : t('error.saveSettings'), 'error');
       });
     },
   });
@@ -608,12 +832,12 @@ export function buildGroupingCard(ctx: CardContext): HTMLElement {
       el('div', { className: 'field' }, [
         el('label', {
           className: 'field__label',
-          text: 'Minimalna liczba kart dla domeny',
+          text: t('options.grouping.minTabsLabel'),
           attrs: { for: 'grouping-min-tabs' },
         }),
         el('p', {
           className: 'field__hint',
-          text: 'Przypięte karty są zawsze pomijane (ograniczenie grup kart w Chrome).',
+          text: t('options.grouping.minTabsHint'),
         }),
       ]),
       minTabsInput,
@@ -630,24 +854,23 @@ export function buildGroupingCard(ctx: CardContext): HTMLElement {
 
   const domainGroupingToggle = createToggleRow({
     id: 'grouping-enabled',
-    label: 'Włącz opcję grupowania kart wg domeny',
-    description:
-      'Dodaje przyciski „Grupuj wg domeny” / „Rozgrupuj” w popupie oraz pozycję w menu kontekstowym.',
+    label: t('options.grouping.enabledLabel'),
+    description: t('options.grouping.enabledDesc'),
     checked: ctx.settings.domainGrouping.enabled,
     onChange: (checked) => {
       setGroupingDetailsState(checked);
       void ctx.persistPatch({ domainGrouping: { enabled: checked } }).catch((err) => {
-        ctx.toast.show(err instanceof Error ? err.message : 'Błąd zapisu', 'error');
+        ctx.toast.show(err instanceof Error ? err.message : t('error.saveSettings'), 'error');
       });
     },
   });
 
   return el('section', { className: 'options-card' }, [
     el('div', { className: 'options-card__header' }, [
-      el('h2', { className: 'options-card__title', text: 'Grupowanie kart domenami (opcja)' }),
+      el('h2', { className: 'options-card__title', text: t('options.grouping.title') }),
       el('p', {
         className: 'options-card__desc',
-        text: 'Opcjonalne porządkowanie otwartych kart w natywne grupy Chrome.',
+        text: t('options.grouping.desc'),
       }),
     ]),
     domainGroupingToggle.element,
@@ -673,7 +896,7 @@ export function buildBackupCard(ctx: CardContext): HTMLElement {
     if (!file) return;
 
     if (file.size > MAX_IMPORT_FILE_BYTES) {
-      ctx.toast.show('Plik jest zbyt duży (maks. 1 MB)', 'error', 3000);
+      ctx.toast.show(t('options.backup.fileTooLarge'), 'error', 3000);
       return;
     }
 
@@ -681,7 +904,7 @@ export function buildBackupCard(ctx: CardContext): HTMLElement {
     try {
       rawText = await file.text();
     } catch {
-      ctx.toast.show('Nie udało się odczytać wybranego pliku', 'error', 3000);
+      ctx.toast.show(t('error.readFile'), 'error', 3000);
       return;
     }
 
@@ -693,40 +916,34 @@ export function buildBackupCard(ctx: CardContext): HTMLElement {
 
     const previous = structuredClone(ctx.getSettings() ?? ctx.settings);
     try {
-      const saved = await ctx.persistPatch(parsed.settings, 'Zaimportowano ustawienia', false);
+      const saved = await ctx.persistPatch(
+        parsed.settings,
+        t('options.backup.settingsImported'),
+        false
+      );
       ctx.onReplaceSettings(saved);
-      ctx.toast.show('Zaimportowano ustawienia i białą listę domen', 'success', {
+      ctx.toast.show(t('options.backup.settingsImported'), 'success', {
         durationMs: 6000,
         action: {
-          label: 'Cofnij',
+          label: t('common.undo'),
           onClick: async () => {
             try {
-              const restored = await ctx.persistPatch(
-                previous,
-                'Przywrócono poprzednie ustawienia',
-                false
-              );
+              const restored = await ctx.persistPatch(previous, t('options.resetUndone'), false);
               ctx.onReplaceSettings(restored);
-              ctx.toast.show('Przywrócono poprzednie ustawienia', 'success', 2000);
+              ctx.toast.show(t('options.resetUndone'), 'success', 2000);
             } catch (err) {
-              ctx.toast.show(
-                err instanceof Error ? err.message : 'Nie udało się cofnąć importu',
-                'error'
-              );
+              ctx.toast.show(err instanceof Error ? err.message : t('error.undoImport'), 'error');
             }
           },
         },
       });
     } catch (err) {
-      ctx.toast.show(
-        err instanceof Error ? err.message : 'Nie udało się zapisać zaimportowanych ustawień',
-        'error'
-      );
+      ctx.toast.show(err instanceof Error ? err.message : t('error.saveImportedSettings'), 'error');
     }
   });
 
   const exportSettingsBtn = createButton({
-    label: 'Eksportuj ustawienia (.json)',
+    label: t('options.backup.exportSettingsBtn'),
     icon: 'download',
     variant: 'secondary',
     size: 'sm',
@@ -736,7 +953,7 @@ export function buildBackupCard(ctx: CardContext): HTMLElement {
       const filename = buildExportFilename('settings', 'json');
       const ok = downloadTextFile(filename, content, 'application/json;charset=utf-8');
       ctx.toast.show(
-        ok ? `Pobrano kopię ustawień (${filename})` : 'Nie udało się pobrać pliku ustawień',
+        ok ? t('options.backup.settingsDownloaded', { filename }) : t('error.downloadSettings'),
         ok ? 'success' : 'error',
         2600
       );
@@ -744,7 +961,7 @@ export function buildBackupCard(ctx: CardContext): HTMLElement {
   });
 
   const importSettingsBtn = createButton({
-    label: 'Importuj ustawienia (.json)',
+    label: t('options.backup.importSettingsBtn'),
     icon: 'upload',
     variant: 'secondary',
     size: 'sm',
@@ -758,11 +975,11 @@ export function buildBackupCard(ctx: CardContext): HTMLElement {
     { id: 'export-scope-select', className: 'field__select', attrs: { name: 'exportScope' } },
     [
       el('option', {
-        text: 'Otwarte karty (wszystkie okna)',
+        text: t('options.backup.scopeAll'),
         attrs: { value: 'all' },
       }),
       el('option', {
-        text: 'Grupy duplikatów (wszystkie okna)',
+        text: t('options.backup.scopeDuplicates'),
         attrs: { value: 'duplicates' },
       }),
     ]
@@ -772,9 +989,9 @@ export function buildBackupCard(ctx: CardContext): HTMLElement {
     'select',
     { id: 'export-format-select', className: 'field__select', attrs: { name: 'exportFormat' } },
     [
-      el('option', { text: 'Markdown (.md)', attrs: { value: 'markdown' } }),
-      el('option', { text: 'Lista URL (.txt)', attrs: { value: 'urls' } }),
-      el('option', { text: 'JSON (.json)', attrs: { value: 'json' } }),
+      el('option', { text: t('options.backup.formatMarkdown'), attrs: { value: 'markdown' } }),
+      el('option', { text: t('options.backup.formatUrls'), attrs: { value: 'urls' } }),
+      el('option', { text: t('options.backup.formatJson'), attrs: { value: 'json' } }),
     ]
   );
 
@@ -802,9 +1019,7 @@ export function buildBackupCard(ctx: CardContext): HTMLElement {
 
       if (exported.count === 0) {
         ctx.toast.show(
-          scope === 'duplicates'
-            ? 'Brak duplikatów do wyeksportowania'
-            : 'Brak otwartych kart do wyeksportowania',
+          scope === 'duplicates' ? t('options.backup.noDuplicates') : t('options.backup.noTabs'),
           'info',
           2200
         );
@@ -815,8 +1030,8 @@ export function buildBackupCard(ctx: CardContext): HTMLElement {
         const ok = await copyTextToClipboard(exported.content);
         ctx.toast.show(
           ok
-            ? `Skopiowano ${countLabelPl(exported.count, ['kartę', 'karty', 'kart'])}`
-            : 'Nie udało się skopiować do schowka',
+            ? t('toast.copiedItems', { count: tCount(exported.count, 'tab') })
+            : t('error.copyClipboard'),
           ok ? 'success' : 'error',
           2200
         );
@@ -828,43 +1043,40 @@ export function buildBackupCard(ctx: CardContext): HTMLElement {
       const ok = downloadTextFile(filename, exported.content, exported.mimeType);
       ctx.toast.show(
         ok
-          ? `Wyeksportowano ${countLabelPl(exported.count, ['kartę', 'karty', 'kart'])} (${filename})`
-          : 'Nie udało się pobrać pliku eksportu',
+          ? t('toast.exportedTabs', { count: tCount(exported.count, 'tab'), filename })
+          : t('error.downloadExport'),
         ok ? 'success' : 'error',
         2600
       );
     } catch (err) {
-      ctx.toast.show(
-        err instanceof Error ? err.message : 'Nie udało się pobrać listy kart',
-        'error'
-      );
+      ctx.toast.show(err instanceof Error ? err.message : t('error.fetchTabs'), 'error');
     }
   };
 
   return el('section', { className: 'options-card' }, [
     el('div', { className: 'options-card__header' }, [
-      el('h2', { className: 'options-card__title', text: 'Kopia zapasowa i eksport' }),
+      el('h2', { className: 'options-card__title', text: t('options.backup.title') }),
       el('p', {
         className: 'options-card__desc',
-        text: 'Wszystkie operacje działają w 100% lokalnie — bez wysyłania danych poza przeglądarkę.',
+        text: t('options.backup.desc'),
       }),
     ]),
     el('div', { className: 'field' }, [
-      el('span', { className: 'field__label', text: 'Ustawienia i biała lista domen' }),
+      el('span', { className: 'field__label', text: t('options.backup.settingsLabel') }),
       el('p', {
         className: 'field__hint',
-        text: 'Zapisz aktualną konfigurację do pliku JSON lub przywróć ją z kopii zapasowej (maks. 1 MB).',
+        text: t('options.backup.settingsHint'),
       }),
       el('div', { className: 'backup-actions' }, [exportSettingsBtn, importSettingsBtn, fileInput]),
     ]),
     el('hr', { className: 'divider' }),
     el('div', { className: 'field' }, [
-      el('span', { className: 'field__label', text: 'Eksport otwartych kart i duplikatów' }),
+      el('span', { className: 'field__label', text: t('options.backup.exportTabsLabel') }),
       el('div', { className: 'export-controls' }, [
         el('div', { className: 'field export-controls__field' }, [
           el('label', {
             className: 'visually-hidden',
-            text: 'Zakres eksportu kart',
+            text: t('options.backup.scopeAria'),
             attrs: { for: 'export-scope-select' },
           }),
           wrapSelect(exportScopeSelect),
@@ -872,7 +1084,7 @@ export function buildBackupCard(ctx: CardContext): HTMLElement {
         el('div', { className: 'field export-controls__field' }, [
           el('label', {
             className: 'visually-hidden',
-            text: 'Format eksportu kart',
+            text: t('options.backup.formatAria'),
             attrs: { for: 'export-format-select' },
           }),
           wrapSelect(exportFormatSelect),
@@ -880,14 +1092,14 @@ export function buildBackupCard(ctx: CardContext): HTMLElement {
       ]),
       el('div', { className: 'backup-actions' }, [
         createButton({
-          label: 'Pobierz plik',
+          label: t('options.backup.downloadBtn'),
           icon: 'download',
           variant: 'bezeled',
           size: 'sm',
           onClick: () => void runTabsExport('download'),
         }),
         createButton({
-          label: 'Kopiuj',
+          label: t('options.backup.copyBtn'),
           icon: 'copy',
           variant: 'secondary',
           size: 'sm',
@@ -901,29 +1113,29 @@ export function buildBackupCard(ctx: CardContext): HTMLElement {
 export function buildShortcutsCard(): HTMLElement {
   return el('section', { className: 'options-card' }, [
     el('div', { className: 'options-card__header' }, [
-      el('h2', { className: 'options-card__title', text: 'Skróty klawiszowe' }),
+      el('h2', { className: 'options-card__title', text: t('options.shortcuts.title') }),
       el('p', {
         className: 'options-card__desc',
-        text: 'Szybkie akcje bez otwierania popupu. Skróty możesz zmienić w ustawieniach Chrome.',
+        text: t('options.shortcuts.desc'),
       }),
     ]),
     el('div', { className: 'shortcut-list' }, [
       el('div', { className: 'shortcut-row' }, [
-        el('span', { text: 'Zamknij zduplikowane zakładki' }),
+        el('span', { text: t('options.shortcuts.closeDuplicates') }),
         el('kbd', { className: 'shortcut-kbd', text: 'Alt+Shift+D' }),
       ]),
       el('div', { className: 'shortcut-row' }, [
-        el('span', { text: 'Podświetl duplikaty bieżącej zakładki' }),
+        el('span', { text: t('options.shortcuts.highlightDuplicates') }),
         el('kbd', { className: 'shortcut-kbd', text: 'Alt+Shift+H' }),
       ]),
     ]),
     el('div', { className: 'field-row' }, [
       el('span', {
         className: 'field__hint',
-        text: 'Personalizacja odbywa się na stronie skrótów przeglądarki.',
+        text: t('options.shortcuts.hint'),
       }),
       createButton({
-        label: 'Zmień skróty w Chrome',
+        label: t('options.shortcuts.button'),
         icon: 'external',
         variant: 'bezeled',
         size: 'sm',

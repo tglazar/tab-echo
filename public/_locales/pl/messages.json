@@ -1,0 +1,11 @@
+{
+  "extDescription": {
+    "message": "Wykrywaj, podświetlaj i zamykaj duplikaty kart z inteligentnym dopasowaniem URL, cofaniem jednym kliknięciem, panelem bocznym i grupowaniem domen."
+  },
+  "cmdCloseDuplicates": {
+    "message": "Zamknij zduplikowane zakładki"
+  },
+  "cmdHighlightDuplicates": {
+    "message": "Podświetl duplikaty bieżącej zakładki"
+  }
+}

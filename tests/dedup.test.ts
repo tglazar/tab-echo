@@ -188,21 +188,24 @@ describe('applyKeeperOverride', () => {
 });
 
 describe('getKeeperReasonLabel', () => {
-  it('reports manual override, active, pinned, oldest, and newest reasons', () => {
+  it('reports manual override, active, pinned, oldest, and newest reasons in EN and PL', () => {
     const activeTabs = [
       makeTab({ id: 1, index: 0, url: 'https://a.com' }),
       makeTab({ id: 2, index: 1, active: true, url: 'https://a.com' }),
     ];
     const [activeGroup] = findDuplicateGroups(activeTabs, DEFAULT_SETTINGS, 1);
-    expect(getKeeperReasonLabel(activeGroup, DEFAULT_SETTINGS, true)).toBe('Wybrana');
-    expect(getKeeperReasonLabel(activeGroup, DEFAULT_SETTINGS)).toBe('Aktywna');
+    expect(getKeeperReasonLabel(activeGroup, DEFAULT_SETTINGS, true, 'pl')).toBe('Wybrana');
+    expect(getKeeperReasonLabel(activeGroup, DEFAULT_SETTINGS, false, 'pl')).toBe('Aktywna');
+    expect(getKeeperReasonLabel(activeGroup, DEFAULT_SETTINGS, true, 'en')).toBe('Selected');
+    expect(getKeeperReasonLabel(activeGroup, DEFAULT_SETTINGS, false, 'en')).toBe('Active');
 
     const pinnedTabs = [
       makeTab({ id: 1, index: 0, pinned: true, url: 'https://a.com' }),
       makeTab({ id: 2, index: 1, url: 'https://a.com' }),
     ];
     const [pinnedGroup] = findDuplicateGroups(pinnedTabs, DEFAULT_SETTINGS, 1);
-    expect(getKeeperReasonLabel(pinnedGroup, DEFAULT_SETTINGS)).toBe('Przypięta');
+    expect(getKeeperReasonLabel(pinnedGroup, DEFAULT_SETTINGS, false, 'pl')).toBe('Przypięta');
+    expect(getKeeperReasonLabel(pinnedGroup, DEFAULT_SETTINGS, false, 'en')).toBe('Pinned');
 
     const plainTabs = [
       makeTab({ id: 1, index: 0, url: 'https://a.com' }),
@@ -211,24 +214,55 @@ describe('getKeeperReasonLabel', () => {
     const oldestSettings = mergeSettings({ keepStrategy: 'oldest' });
     const newestSettings = mergeSettings({ keepStrategy: 'newest' });
     expect(
-      getKeeperReasonLabel(findDuplicateGroups(plainTabs, oldestSettings, 1)[0], oldestSettings)
+      getKeeperReasonLabel(
+        findDuplicateGroups(plainTabs, oldestSettings, 1)[0],
+        oldestSettings,
+        false,
+        'pl'
+      )
     ).toBe('Najstarsza');
     expect(
-      getKeeperReasonLabel(findDuplicateGroups(plainTabs, newestSettings, 1)[0], newestSettings)
+      getKeeperReasonLabel(
+        findDuplicateGroups(plainTabs, newestSettings, 1)[0],
+        newestSettings,
+        false,
+        'pl'
+      )
     ).toBe('Najnowsza');
+    expect(
+      getKeeperReasonLabel(
+        findDuplicateGroups(plainTabs, oldestSettings, 1)[0],
+        oldestSettings,
+        false,
+        'en'
+      )
+    ).toBe('Oldest');
+    expect(
+      getKeeperReasonLabel(
+        findDuplicateGroups(plainTabs, newestSettings, 1)[0],
+        newestSettings,
+        false,
+        'en'
+      )
+    ).toBe('Newest');
   });
 });
 
 describe('buildWindowLabelMap', () => {
-  it('maps current window to Bieżące and other windows to sequential friendly labels', () => {
+  it('maps current window and other windows to localized friendly labels', () => {
     const tabs = [
       makeTab({ id: 1, windowId: 198400, url: 'https://a.com' }),
       makeTab({ id: 2, windowId: 198402, url: 'https://b.com' }),
       makeTab({ id: 3, windowId: 198401, url: 'https://c.com' }),
     ];
-    const labels = buildWindowLabelMap(tabs, 198401);
-    expect(labels.get(198401)).toBe('Bieżące');
-    expect(labels.get(198400)).toBe('Okno 2');
-    expect(labels.get(198402)).toBe('Okno 3');
+    const plLabels = buildWindowLabelMap(tabs, 198401, 'pl');
+    expect(plLabels.get(198401)).toBe('Bieżące');
+    expect(plLabels.get(198400)).toBe('Okno 2');
+    expect(plLabels.get(198402)).toBe('Okno 3');
+
+    const enLabels = buildWindowLabelMap(tabs, 198401, 'en');
+    expect(enLabels.get(198401)).toBe('Current');
+    expect(enLabels.get(198400)).toBe('Window 2');
+    expect(enLabels.get(198402)).toBe('Window 3');
   });
 });

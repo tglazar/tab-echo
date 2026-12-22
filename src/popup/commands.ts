@@ -2,16 +2,21 @@ import { countTotalClosable } from '../shared/dedup';
 import { planDomainGroups } from '../shared/domain-grouping';
 import type { TabExportFormat, TabExportScope } from '../shared/export-import';
 import { fuzzyMatchFields, prepareFuzzyQuery } from '../shared/fuzzy';
-import { countLabelPl } from '../shared/pluralize';
+import {
+  getDensityModeLabel,
+  getLanguageModeLabel,
+  getScopeLabel,
+  getThemeModeLabel,
+  t,
+  tCount,
+} from '../shared/i18n';
 import { getSelectionSummary } from '../shared/selection';
 import {
-  DENSITY_MODE_LABELS,
-  SCOPE_LABELS,
-  THEME_MODE_LABELS,
   WINDOW_ID_NONE,
   type DedupScope,
   type DensityMode,
   type DuplicateGroup,
+  type LanguageMode,
   type PopupStatePayload,
   type ThemeMode,
 } from '../shared/types';
@@ -26,6 +31,7 @@ export interface CommandItem {
   icon: IconName;
   shortcutHint?: string;
   badge?: string;
+  badgeTone?: 'brand' | 'danger' | 'neutral';
   tone?: 'default' | 'danger';
   disabled?: boolean;
   disabledReason?: string;
@@ -49,6 +55,7 @@ export interface CommandActions {
   onSetScope: (scope: DedupScope) => void;
   onSwitchView: (view: ActiveView) => void;
   onSidePanelAction: () => void;
+  onSetLanguage: (language: LanguageMode) => void;
   onSetTheme: (theme: ThemeMode) => void;
   onSetDensity: (density: DensityMode) => void;
   onOpenOptions: () => void;
@@ -116,16 +123,18 @@ export function buildCommands(ctx: CommandContext): CommandItem[] {
   const selection = getSelectionSummary(ctx.selectedTabIds, ctx.visibleTabIds, data.allTabs);
   const uniqueVisibleCount = new Set(ctx.visibleTabIds).size;
   const hasSelection = selection.selectedCount > 0;
-  const noSelectionReason = 'Najpierw zaznacz co najmniej jedną kartę';
+  const busyReason = t('cmd.reason.busy');
+  const noSelectionReason = t('cmd.reason.noSelection');
+  const activeBadge = t('common.active');
 
   return [
     {
       id: 'close-duplicates',
-      label: 'Zamknij wszystkie duplikaty',
+      label: t('cmd.closeDuplicates.label'),
       description:
         closableTotal > 0
-          ? `Zamknij ${countLabelPl(closableTotal, ['nadmiarową kartę', 'nadmiarowe karty', 'nadmiarowych kart'])} z możliwością cofnięcia`
-          : 'Brak duplikatów do zamknięcia w wybranym zakresie',
+          ? t('cmd.closeDuplicates.desc', { count: tCount(closableTotal, 'extraTab') })
+          : t('cmd.closeDuplicates.empty'),
       keywords: [
         'close',
         'dedup',
@@ -141,17 +150,18 @@ export function buildCommands(ctx: CommandContext): CommandItem[] {
       icon: 'trash',
       shortcutHint: 'Alt+Shift+D',
       badge: closableTotal > 0 ? String(closableTotal) : undefined,
+      badgeTone: closableTotal > 0 ? 'danger' : undefined,
       tone: 'danger',
       disabled: closableTotal === 0 || busy,
-      disabledReason: busy ? 'Trwa wykonywanie innej akcji' : 'Brak duplikatów do zamknięcia',
+      disabledReason: busy ? busyReason : t('toast.noDuplicatesToClose'),
       run: () => ctx.onCloseAll(),
     },
     {
       id: 'highlight-current-duplicates',
-      label: 'Podświetl duplikaty bieżącej karty',
+      label: t('cmd.highlightCurrent.label'),
       description: activeGroup
-        ? `Podświetl ${countLabelPl(activeGroup.tabs.length, ['kopię', 'kopie', 'kopii'])} na pasku zakładek`
-        : 'Bieżąca karta nie ma duplikatów w wybranym zakresie',
+        ? t('cmd.highlightCurrent.desc', { count: tCount(activeGroup.tabs.length, 'copy') })
+        : t('cmd.highlightCurrent.empty'),
       keywords: [
         'highlight',
         'find',
@@ -165,33 +175,31 @@ export function buildCommands(ctx: CommandContext): CommandItem[] {
       icon: 'highlight',
       shortcutHint: 'Alt+Shift+H',
       disabled: !activeGroup,
-      disabledReason: 'Bieżąca karta nie ma duplikatów',
+      disabledReason: t('toast.activeNoDuplicates'),
       run: () => ctx.onHighlightActiveDuplicates(),
     },
     {
       id: 'undo-last-close',
-      label: 'Cofnij ostatnie zamknięcie',
+      label: t('cmd.undoLast.label'),
       description: latestUndo
-        ? `Przywróć ${countLabelPl(latestUndo.tabCount, ['ostatnio zamkniętą kartę', 'ostatnio zamknięte karty', 'ostatnio zamkniętych kart'])}`
-        : 'Brak ostatnio zamkniętych kart do przywrócenia',
+        ? t('cmd.undoLast.desc', { count: tCount(latestUndo.tabCount, 'recentClosedTab') })
+        : t('cmd.undoLast.empty'),
       keywords: ['undo', 'restore', 'reopen', 'cofnij', 'przywroc', 'ostatnie', 'zamkniete'],
       icon: 'undo',
-      badge: latestUndo ? countLabelPl(latestUndo.tabCount, ['karta', 'karty', 'kart']) : undefined,
+      badge: latestUndo ? tCount(latestUndo.tabCount, 'tabNom') : undefined,
       disabled: !latestUndo || busy,
-      disabledReason: busy
-        ? 'Trwa wykonywanie innej akcji'
-        : 'Brak ostatnio zamkniętych kart do przywrócenia',
+      disabledReason: busy ? busyReason : t('cmd.undoLast.empty'),
       run: () => {
         if (latestUndo) ctx.onRestoreUndo(latestUndo.id);
       },
     },
     {
       id: 'group-by-domain',
-      label: 'Grupuj karty według domeny',
+      label: t('cmd.groupByDomain.label'),
       description:
         domainCount > 0
-          ? `Utwórz lub zaktualizuj ${countLabelPl(domainCount, ['grupę', 'grupy', 'grup'])} w bieżącym oknie`
-          : `Brak domen z min. ${data.settings.domainGrouping.minTabsPerDomain} kartami w tym oknie`,
+          ? t('cmd.groupByDomain.desc', { count: tCount(domainCount, 'groupAcc') })
+          : t('cmd.groupByDomain.empty', { min: data.settings.domainGrouping.minTabsPerDomain }),
       keywords: [
         'group',
         'domain',
@@ -207,191 +215,235 @@ export function buildCommands(ctx: CommandContext): CommandItem[] {
       badge: domainCount > 0 ? String(domainCount) : undefined,
       disabled: domainCount === 0 || busy,
       disabledReason: busy
-        ? 'Trwa wykonywanie innej akcji'
-        : `Brak domen z min. ${data.settings.domainGrouping.minTabsPerDomain} kartami w tym oknie`,
+        ? busyReason
+        : t('cmd.groupByDomain.empty', { min: data.settings.domainGrouping.minTabsPerDomain }),
       run: () => ctx.onGroupByDomain(targetWindowId),
     },
     {
       id: 'ungroup-all',
-      label: 'Rozgrupuj wszystkie karty',
+      label: t('cmd.ungroupAll.label'),
       description:
         groupedTabCount > 0
-          ? `Usuń z grup ${countLabelPl(groupedTabCount, ['kartę', 'karty', 'kart'])} w bieżącym oknie`
-          : 'Brak kart w grupach w bieżącym oknie',
+          ? t('cmd.ungroupAll.desc', { count: tCount(groupedTabCount, 'tab') })
+          : t('cmd.ungroupAll.empty'),
       keywords: ['ungroup', 'flatten', 'rozgrupuj', 'odgrupuj', 'usun grupy'],
       icon: 'ungroup',
       disabled: groupedTabCount === 0 || busy,
-      disabledReason: busy ? 'Trwa wykonywanie innej akcji' : 'Brak kart w grupach w tym oknie',
+      disabledReason: busy ? busyReason : t('cmd.ungroupAll.disabled'),
       run: () => ctx.onUngroupAll(targetWindowId),
     },
     {
       id: 'toggle-auto-dedup',
-      label: autoEnabled ? 'Wyłącz auto-zamykanie duplikatów' : 'Włącz auto-zamykanie duplikatów',
+      label: autoEnabled ? t('cmd.toggleAutoDedup.disable') : t('cmd.toggleAutoDedup.enable'),
       description: autoEnabled
-        ? 'Przestań automatycznie zamykać nowo otwarte duplikaty'
-        : 'Automatycznie zamykaj nowo otwarte duplikaty',
+        ? t('cmd.toggleAutoDedup.disableDesc')
+        : t('cmd.toggleAutoDedup.enableDesc'),
       keywords: ['auto', 'dedup', 'toggle', 'automatycznie', 'auto-zamykanie', 'wlacz', 'wylacz'],
       icon: 'sparkles',
-      badge: autoEnabled ? 'Wł.' : 'Wył.',
+      badge: autoEnabled ? t('common.on') : t('common.off'),
+      badgeTone: autoEnabled ? 'brand' : 'neutral',
       run: () => ctx.onToggleAutoDedup(!autoEnabled),
     },
     {
       id: 'side-panel-action',
       label: isSidePanel
         ? isPinnedSidePanel
-          ? 'Przywróć popup jako domyślny'
-          : 'Ustaw panel boczny jako domyślny'
-        : 'Otwórz w panelu bocznym',
-      description: isSidePanel
-        ? 'Zmień domyślny widok po kliknięciu ikony rozszerzenia'
-        : 'Przenieś TabEcho do natywnego panelu bocznego Chrome',
+          ? t('cmd.sidePanel.restorePopup')
+          : t('cmd.sidePanel.pinSidePanel')
+        : t('cmd.sidePanel.open'),
+      description: isSidePanel ? t('cmd.sidePanel.sidePanelDesc') : t('cmd.sidePanel.popupDesc'),
       keywords: ['sidepanel', 'side panel', 'sidebar', 'panel', 'boczny', 'popup', 'przypnij'],
       icon: 'side-panel',
       run: () => ctx.onSidePanelAction(),
     },
     {
       id: 'view-duplicates',
-      label: 'Widok: Duplikaty',
-      description: `Pokaż grupy duplikatów (${effectiveGroups.length})`,
+      label: t('cmd.viewDuplicates.label'),
+      description: t('cmd.viewDuplicates.desc', { count: effectiveGroups.length }),
       keywords: ['view', 'duplicates', 'widok', 'duplikaty', 'pokaz'],
       icon: 'copy',
-      badge: view === 'duplicates' ? 'Aktywny' : undefined,
+      badge: view === 'duplicates' ? activeBadge : undefined,
+      badgeTone: view === 'duplicates' ? 'brand' : undefined,
       run: () => ctx.onSwitchView('duplicates'),
     },
     {
       id: 'view-all',
-      label: 'Widok: Wszystkie karty',
-      description: `Pokaż listę wszystkich otwartych kart (${data.allTabs.length})`,
+      label: t('cmd.viewAll.label'),
+      description: t('cmd.viewAll.desc', { count: data.allTabs.length }),
       keywords: ['view', 'all', 'tabs', 'widok', 'wszystkie', 'karty', 'lista'],
       icon: 'list',
-      badge: view === 'all' ? 'Aktywny' : undefined,
+      badge: view === 'all' ? activeBadge : undefined,
+      badgeTone: view === 'all' ? 'brand' : undefined,
       run: () => ctx.onSwitchView('all'),
     },
     {
       id: 'view-history',
-      label: 'Widok: Historia zamkniętych',
+      label: t('cmd.viewHistory.label'),
       description:
         historyTabCount > 0
-          ? `Przeglądaj i przywracaj ${countLabelPl(historyTabCount, ['ostatnio zamkniętą kartę', 'ostatnio zamknięte karty', 'ostatnio zamkniętych kart'])}`
-          : 'Brak ostatnio zamkniętych kart w tej sesji',
+          ? t('cmd.viewHistory.desc', { count: tCount(historyTabCount, 'recentClosedTab') })
+          : t('cmd.viewHistory.empty'),
       keywords: ['history', 'recent', 'recently closed', 'undo', 'historia', 'zamkniete', 'cofnij'],
       icon: 'history',
       badge:
-        view === 'history' ? 'Aktywny' : historyTabCount > 0 ? String(historyTabCount) : undefined,
+        view === 'history'
+          ? activeBadge
+          : historyTabCount > 0
+            ? String(historyTabCount)
+            : undefined,
+      badgeTone: view === 'history' ? 'brand' : undefined,
       run: () => ctx.onSwitchView('history'),
     },
     {
       id: 'clear-undo-history',
-      label: 'Wyczyść historię zamkniętych',
+      label: t('cmd.clearHistory.label'),
       description:
         historyTabCount > 0
-          ? `Usuń wszystkie partie z historii sesji (${countLabelPl(historyTabCount, ['karta', 'karty', 'kart'])})`
-          : 'Historia zamkniętych kart jest już pusta',
+          ? t('cmd.clearHistory.desc', { count: tCount(historyTabCount, 'tabNom') })
+          : t('cmd.clearHistory.empty'),
       keywords: ['clear', 'history', 'undo', 'delete', 'wyczysc', 'historia', 'usun'],
       icon: 'trash',
       tone: 'danger',
       disabled: historyTabCount === 0 || busy,
-      disabledReason: busy
-        ? 'Trwa wykonywanie innej akcji'
-        : 'Historia zamkniętych kart jest pusta',
+      disabledReason: busy ? busyReason : t('cmd.clearHistory.disabled'),
       run: () => ctx.onClearUndoHistory(),
     },
     {
       id: 'scope-window',
-      label: `Zakres: ${SCOPE_LABELS.window}`,
-      description: 'Wykrywaj duplikaty tylko w aktywnym oknie',
+      label: t('cmd.scope.label', { scope: getScopeLabel('window') }),
+      description: t('cmd.scope.windowDesc'),
       keywords: ['scope', 'window', 'zakres', 'biezace', 'okno'],
       icon: 'popup-window',
-      badge: data.settings.scope === 'window' ? 'Aktywny' : undefined,
+      badge: data.settings.scope === 'window' ? activeBadge : undefined,
+      badgeTone: data.settings.scope === 'window' ? 'brand' : undefined,
       run: () => ctx.onSetScope('window'),
     },
     {
       id: 'scope-tab-group',
-      label: `Zakres: ${SCOPE_LABELS['tab-group']}`,
-      description: 'Porównuj karty wyłącznie wewnątrz grup kart',
+      label: t('cmd.scope.label', { scope: getScopeLabel('tab-group') }),
+      description: t('cmd.scope.tabGroupDesc'),
       keywords: ['scope', 'tab group', 'groups', 'zakres', 'grupy', 'grupach'],
       icon: 'layers',
-      badge: data.settings.scope === 'tab-group' ? 'Aktywny' : undefined,
+      badge: data.settings.scope === 'tab-group' ? activeBadge : undefined,
+      badgeTone: data.settings.scope === 'tab-group' ? 'brand' : undefined,
       run: () => ctx.onSetScope('tab-group'),
     },
     {
       id: 'scope-all-windows',
-      label: `Zakres: ${SCOPE_LABELS['all-windows']}`,
-      description: 'Wykrywaj duplikaty pomiędzy wszystkimi oknami Chrome',
+      label: t('cmd.scope.label', { scope: getScopeLabel('all-windows') }),
+      description: t('cmd.scope.allWindowsDesc'),
       keywords: ['scope', 'all windows', 'zakres', 'wszystkie', 'okna'],
       icon: 'globe',
-      badge: data.settings.scope === 'all-windows' ? 'Aktywny' : undefined,
+      badge: data.settings.scope === 'all-windows' ? activeBadge : undefined,
+      badgeTone: data.settings.scope === 'all-windows' ? 'brand' : undefined,
       run: () => ctx.onSetScope('all-windows'),
     },
     {
+      id: 'language-system',
+      label: t('cmd.language.label', { language: getLanguageModeLabel('system') }),
+      description: t('cmd.language.systemDesc'),
+      keywords: ['language', 'locale', 'system', 'jezyk', 'systemowy', 'auto', 'i18n'],
+      icon: 'globe',
+      badge: data.settings.language === 'system' ? activeBadge : undefined,
+      badgeTone: data.settings.language === 'system' ? 'brand' : undefined,
+      run: () => ctx.onSetLanguage('system'),
+    },
+    {
+      id: 'language-en',
+      label: t('cmd.language.label', { language: getLanguageModeLabel('en') }),
+      description: t('cmd.language.enDesc'),
+      keywords: ['language', 'english', 'en', 'jezyk', 'angielski', 'i18n'],
+      icon: 'globe',
+      badge: data.settings.language === 'en' ? activeBadge : undefined,
+      badgeTone: data.settings.language === 'en' ? 'brand' : undefined,
+      run: () => ctx.onSetLanguage('en'),
+    },
+    {
+      id: 'language-pl',
+      label: t('cmd.language.label', { language: getLanguageModeLabel('pl') }),
+      description: t('cmd.language.plDesc'),
+      keywords: ['language', 'polish', 'polski', 'pl', 'jezyk', 'i18n'],
+      icon: 'globe',
+      badge: data.settings.language === 'pl' ? activeBadge : undefined,
+      badgeTone: data.settings.language === 'pl' ? 'brand' : undefined,
+      run: () => ctx.onSetLanguage('pl'),
+    },
+    {
       id: 'theme-system',
-      label: `Motyw: ${THEME_MODE_LABELS.system}`,
-      description: 'Dopasuj wygląd do ustawień systemu operacyjnego',
+      label: t('cmd.theme.label', { theme: getThemeModeLabel('system') }),
+      description: t('cmd.theme.systemDesc'),
       keywords: ['theme', 'system', 'auto', 'motyw', 'systemowy', 'wyglad'],
       icon: 'monitor',
-      badge: data.settings.theme === 'system' ? 'Aktywny' : undefined,
+      badge: data.settings.theme === 'system' ? activeBadge : undefined,
+      badgeTone: data.settings.theme === 'system' ? 'brand' : undefined,
       run: () => ctx.onSetTheme('system'),
     },
     {
       id: 'theme-light',
-      label: `Motyw: ${THEME_MODE_LABELS.light}`,
-      description: 'Wymuś jasną kolorystykę interfejsu',
+      label: t('cmd.theme.label', { theme: getThemeModeLabel('light') }),
+      description: t('cmd.theme.lightDesc'),
       keywords: ['theme', 'light', 'jasny', 'motyw', 'wyglad'],
       icon: 'sun',
-      badge: data.settings.theme === 'light' ? 'Aktywny' : undefined,
+      badge: data.settings.theme === 'light' ? activeBadge : undefined,
+      badgeTone: data.settings.theme === 'light' ? 'brand' : undefined,
       run: () => ctx.onSetTheme('light'),
     },
     {
       id: 'theme-dark',
-      label: `Motyw: ${THEME_MODE_LABELS.dark}`,
-      description: 'Wymuś ciemną kolorystykę interfejsu',
+      label: t('cmd.theme.label', { theme: getThemeModeLabel('dark') }),
+      description: t('cmd.theme.darkDesc'),
       keywords: ['theme', 'dark', 'ciemny', 'motyw', 'wyglad', 'night'],
       icon: 'moon',
-      badge: data.settings.theme === 'dark' ? 'Aktywny' : undefined,
+      badge: data.settings.theme === 'dark' ? activeBadge : undefined,
+      badgeTone: data.settings.theme === 'dark' ? 'brand' : undefined,
       run: () => ctx.onSetTheme('dark'),
     },
     {
       id: 'density-comfortable',
-      label: `Gęstość: ${DENSITY_MODE_LABELS.comfortable}`,
-      description: 'Więcej odstępów i większa czytelność wierszy',
+      label: t('cmd.density.label', { density: getDensityModeLabel('comfortable') }),
+      description: t('cmd.density.comfortableDesc'),
       keywords: ['density', 'comfortable', 'gestosc', 'wygodny', 'widok', 'spacing'],
       icon: 'density-comfortable',
-      badge: data.settings.density === 'comfortable' ? 'Aktywny' : undefined,
+      badge: data.settings.density === 'comfortable' ? activeBadge : undefined,
+      badgeTone: data.settings.density === 'comfortable' ? 'brand' : undefined,
       run: () => ctx.onSetDensity('comfortable'),
     },
     {
       id: 'density-compact',
-      label: `Gęstość: ${DENSITY_MODE_LABELS.compact}`,
-      description: 'Więcej kart widocznych jednocześnie na ekranie',
+      label: t('cmd.density.label', { density: getDensityModeLabel('compact') }),
+      description: t('cmd.density.compactDesc'),
       keywords: ['density', 'compact', 'gestosc', 'kompaktowy', 'ciasny', 'widok'],
       icon: 'density-compact',
-      badge: data.settings.density === 'compact' ? 'Aktywny' : undefined,
+      badge: data.settings.density === 'compact' ? activeBadge : undefined,
+      badgeTone: data.settings.density === 'compact' ? 'brand' : undefined,
       run: () => ctx.onSetDensity('compact'),
     },
     {
       id: 'select-all-visible',
       label: selection.allVisibleSelected
-        ? 'Odznacz wszystkie widoczne karty'
-        : 'Zaznacz wszystkie widoczne karty',
+        ? t('cmd.selectAll.deselectLabel')
+        : t('cmd.selectAll.selectLabel'),
       description:
         uniqueVisibleCount > 0
           ? selection.allVisibleSelected
-            ? `Usuń zaznaczenie z ${countLabelPl(uniqueVisibleCount, ['widocznej karty', 'widocznych kart', 'widocznych kart'])}`
-            : `Zaznacz ${countLabelPl(uniqueVisibleCount, ['widoczną kartę', 'widoczne karty', 'widocznych kart'])} w tym widoku`
-          : 'Brak widocznych kart do zaznaczenia',
+            ? t('cmd.selectAll.deselectDesc', {
+                count: tCount(uniqueVisibleCount, 'visibleTabGen'),
+              })
+            : t('cmd.selectAll.selectDesc', { count: tCount(uniqueVisibleCount, 'visibleTab') })
+          : t('cmd.selectAll.empty'),
       keywords: ['select', 'all', 'check', 'zaznacz', 'wszystkie', 'odznacz', 'bulk'],
       icon: 'check-square',
       shortcutHint: /mac/i.test(navigator.userAgent) ? '⌘A' : 'Ctrl+A',
       disabled: uniqueVisibleCount === 0,
-      disabledReason: 'Brak widocznych kart do zaznaczenia',
+      disabledReason: t('cmd.selectAll.empty'),
       run: () => ctx.onToggleSelectAllVisible(),
     },
     {
       id: 'clear-selection',
-      label: 'Wyczyść zaznaczenie',
+      label: t('cmd.clearSelection.label'),
       description: hasSelection
-        ? `Odznacz ${countLabelPl(selection.selectedCount, ['zaznaczoną kartę', 'zaznaczone karty', 'zaznaczonych kart'])}`
-        : 'Brak zaznaczonych kart',
+        ? t('cmd.clearSelection.desc', { count: tCount(selection.selectedCount, 'selectedTab') })
+        : t('cmd.clearSelection.empty'),
       keywords: ['clear', 'deselect', 'unselect', 'wyczysc', 'odznacz', 'zaznaczenie'],
       icon: 'x',
       disabled: !hasSelection,
@@ -400,56 +452,57 @@ export function buildCommands(ctx: CommandContext): CommandItem[] {
     },
     {
       id: 'bulk-close-selected',
-      label: 'Zamknij zaznaczone karty',
+      label: t('cmd.bulkClose.label'),
       description: hasSelection
-        ? `Zamknij ${countLabelPl(selection.selectedCount, ['zaznaczoną kartę', 'zaznaczone karty', 'zaznaczonych kart'])} z możliwością cofnięcia`
+        ? t('cmd.bulkClose.desc', { count: tCount(selection.selectedCount, 'selectedTab') })
         : noSelectionReason,
       keywords: ['close', 'selected', 'bulk', 'remove', 'zamknij', 'zaznaczone', 'usun', 'masowe'],
       icon: 'trash',
       badge: hasSelection ? String(selection.selectedCount) : undefined,
+      badgeTone: hasSelection ? 'danger' : undefined,
       tone: 'danger',
       disabled: !hasSelection || busy,
-      disabledReason: busy ? 'Trwa wykonywanie innej akcji' : noSelectionReason,
+      disabledReason: busy ? busyReason : noSelectionReason,
       run: () => ctx.onCloseSelected(),
     },
     {
       id: 'bulk-group-selected',
-      label: 'Grupuj zaznaczone karty',
+      label: t('cmd.bulkGroup.label'),
       description: !hasSelection
         ? noSelectionReason
         : selection.groupableCount === 0
-          ? 'Przypiętych kart nie można grupować w Chrome'
-          : `Utwórz grupę kart (${countLabelPl(selection.groupableCount, ['karta', 'karty', 'kart'])})`,
+          ? t('toast.cannotGroupPinned')
+          : t('cmd.bulkGroup.desc', { count: tCount(selection.groupableCount, 'tabNom') }),
       keywords: ['group', 'selected', 'bulk', 'grupuj', 'zaznaczone', 'grupa'],
       icon: 'folder',
       badge: selection.groupableCount > 0 ? String(selection.groupableCount) : undefined,
       disabled: !hasSelection || selection.groupableCount === 0 || busy,
       disabledReason: busy
-        ? 'Trwa wykonywanie innej akcji'
+        ? busyReason
         : !hasSelection
           ? noSelectionReason
-          : 'Przypiętych kart nie można grupować w Chrome',
+          : t('toast.cannotGroupPinned'),
       run: () => ctx.onGroupSelected(),
     },
     {
       id: 'bulk-pin-selected',
-      label: selection.allSelectedPinned ? 'Odepnij zaznaczone karty' : 'Przypnij zaznaczone karty',
+      label: selection.allSelectedPinned ? t('cmd.bulkPin.unpinLabel') : t('cmd.bulkPin.pinLabel'),
       description: hasSelection
         ? selection.allSelectedPinned
-          ? `Odepnij ${countLabelPl(selection.selectedCount, ['kartę', 'karty', 'kart'])}`
-          : `Przypnij ${countLabelPl(selection.selectedCount, ['kartę', 'karty', 'kart'])}`
+          ? t('cmd.bulkPin.unpinDesc', { count: tCount(selection.selectedCount, 'tab') })
+          : t('cmd.bulkPin.pinDesc', { count: tCount(selection.selectedCount, 'tab') })
         : noSelectionReason,
       keywords: ['pin', 'unpin', 'selected', 'bulk', 'przypnij', 'odepnij', 'zaznaczone'],
       icon: selection.allSelectedPinned ? 'pin-off' : 'pin',
       disabled: !hasSelection || busy,
-      disabledReason: busy ? 'Trwa wykonywanie innej akcji' : noSelectionReason,
+      disabledReason: busy ? busyReason : noSelectionReason,
       run: () => ctx.onTogglePinSelected(),
     },
     {
       id: 'bulk-copy-urls',
-      label: 'Kopiuj zaznaczone jako listę URL',
+      label: t('cmd.bulkCopyUrls.label'),
       description: hasSelection
-        ? `Skopiuj ${countLabelPl(selection.selectedCount, ['adres URL', 'adresy URL', 'adresów URL'])} do schowka`
+        ? t('cmd.bulkCopyUrls.desc', { count: tCount(selection.selectedCount, 'url') })
         : noSelectionReason,
       keywords: ['copy', 'url', 'links', 'clipboard', 'kopiuj', 'adresy', 'linki', 'schowek'],
       icon: 'link',
@@ -459,9 +512,9 @@ export function buildCommands(ctx: CommandContext): CommandItem[] {
     },
     {
       id: 'bulk-copy-markdown',
-      label: 'Kopiuj zaznaczone jako Markdown',
+      label: t('cmd.bulkCopyMd.label'),
       description: hasSelection
-        ? `Skopiuj ${countLabelPl(selection.selectedCount, ['kartę', 'karty', 'kart'])} jako listę Markdown`
+        ? t('cmd.bulkCopyMd.desc', { count: tCount(selection.selectedCount, 'tab') })
         : noSelectionReason,
       keywords: ['copy', 'markdown', 'md', 'export', 'kopiuj', 'lista', 'schowek'],
       icon: 'file-text',
@@ -471,9 +524,9 @@ export function buildCommands(ctx: CommandContext): CommandItem[] {
     },
     {
       id: 'bulk-export-json',
-      label: 'Eksportuj zaznaczone jako JSON (.json)',
+      label: t('cmd.bulkExportJson.label'),
       description: hasSelection
-        ? `Pobierz ${countLabelPl(selection.selectedCount, ['zaznaczoną kartę', 'zaznaczone karty', 'zaznaczonych kart'])} jako plik JSON`
+        ? t('cmd.bulkExportJson.desc', { count: tCount(selection.selectedCount, 'selectedTab') })
         : noSelectionReason,
       keywords: ['export', 'selected', 'json', 'download', 'eksportuj', 'zaznaczone', 'pobierz'],
       icon: 'file-json',
@@ -483,73 +536,77 @@ export function buildCommands(ctx: CommandContext): CommandItem[] {
     },
     {
       id: 'export-tabs-markdown',
-      label: 'Eksportuj otwarte karty jako Markdown (.md)',
+      label: t('cmd.exportTabsMd.label'),
       description:
         data.allTabs.length > 0
-          ? `Pobierz ${countLabelPl(data.allTabs.length, ['otwartą kartę', 'otwarte karty', 'otwartych kart'])} jako plik .md`
-          : 'Brak otwartych kart do eksportu',
+          ? t('cmd.exportTabsMd.desc', { count: tCount(data.allTabs.length, 'openTab') })
+          : t('cmd.exportTabs.empty'),
       keywords: ['export', 'markdown', 'md', 'tabs', 'download', 'eksportuj', 'karty', 'pobierz'],
       icon: 'download',
       disabled: data.allTabs.length === 0,
-      disabledReason: 'Brak otwartych kart do eksportu',
+      disabledReason: t('cmd.exportTabs.empty'),
       run: () => ctx.onExportTabs('all', 'markdown'),
     },
     {
       id: 'export-tabs-urls',
-      label: 'Eksportuj otwarte karty jako listę URL (.txt)',
+      label: t('cmd.exportTabsUrls.label'),
       description:
         data.allTabs.length > 0
-          ? `Pobierz ${countLabelPl(data.allTabs.length, ['adres URL', 'adresy URL', 'adresów URL'])} jako plik .txt`
-          : 'Brak otwartych kart do eksportu',
+          ? t('cmd.exportTabsUrls.desc', { count: tCount(data.allTabs.length, 'url') })
+          : t('cmd.exportTabs.empty'),
       keywords: ['export', 'url', 'txt', 'links', 'download', 'eksportuj', 'adresy', 'pobierz'],
       icon: 'download',
       disabled: data.allTabs.length === 0,
-      disabledReason: 'Brak otwartych kart do eksportu',
+      disabledReason: t('cmd.exportTabs.empty'),
       run: () => ctx.onExportTabs('all', 'urls'),
     },
     {
       id: 'export-tabs-json',
-      label: 'Eksportuj otwarte karty jako JSON (.json)',
+      label: t('cmd.exportTabsJson.label'),
       description:
         data.allTabs.length > 0
-          ? `Pobierz ${countLabelPl(data.allTabs.length, ['otwartą kartę', 'otwarte karty', 'otwartych kart'])} jako plik .json`
-          : 'Brak otwartych kart do eksportu',
+          ? t('cmd.exportTabsJson.desc', { count: tCount(data.allTabs.length, 'openTab') })
+          : t('cmd.exportTabs.empty'),
       keywords: ['export', 'json', 'tabs', 'download', 'backup', 'eksportuj', 'karty', 'pobierz'],
       icon: 'file-json',
       disabled: data.allTabs.length === 0,
-      disabledReason: 'Brak otwartych kart do eksportu',
+      disabledReason: t('cmd.exportTabs.empty'),
       run: () => ctx.onExportTabs('all', 'json'),
     },
     {
       id: 'export-duplicates-markdown',
-      label: 'Eksportuj duplikaty jako Markdown (.md)',
+      label: t('cmd.exportDupMd.label'),
       description:
         effectiveGroups.length > 0
-          ? `Pobierz ${countLabelPl(effectiveGroups.length, ['grupę duplikatów', 'grupy duplikatów', 'grup duplikatów'])} jako plik .md`
-          : 'Brak grup duplikatów do eksportu',
+          ? t('cmd.exportDupMd.desc', {
+              count: tCount(effectiveGroups.length, 'duplicateGroup'),
+            })
+          : t('cmd.exportDup.empty'),
       keywords: ['export', 'duplicates', 'markdown', 'md', 'eksportuj', 'duplikaty', 'pobierz'],
       icon: 'download',
       disabled: effectiveGroups.length === 0,
-      disabledReason: 'Brak grup duplikatów do eksportu',
+      disabledReason: t('cmd.exportDup.empty'),
       run: () => ctx.onExportTabs('duplicates', 'markdown'),
     },
     {
       id: 'export-duplicates-json',
-      label: 'Eksportuj duplikaty jako JSON (.json)',
+      label: t('cmd.exportDupJson.label'),
       description:
         effectiveGroups.length > 0
-          ? `Pobierz ${countLabelPl(effectiveGroups.length, ['grupę duplikatów', 'grupy duplikatów', 'grup duplikatów'])} jako plik .json`
-          : 'Brak grup duplikatów do eksportu',
+          ? t('cmd.exportDupJson.desc', {
+              count: tCount(effectiveGroups.length, 'duplicateGroup'),
+            })
+          : t('cmd.exportDup.empty'),
       keywords: ['export', 'duplicates', 'json', 'eksportuj', 'duplikaty', 'pobierz'],
       icon: 'file-json',
       disabled: effectiveGroups.length === 0,
-      disabledReason: 'Brak grup duplikatów do eksportu',
+      disabledReason: t('cmd.exportDup.empty'),
       run: () => ctx.onExportTabs('duplicates', 'json'),
     },
     {
       id: 'open-options',
-      label: 'Otwórz ustawienia',
-      description: 'Konfiguracja reguł dopasowania, wyjątków i whitelisty',
+      label: t('cmd.openOptions.label'),
+      description: t('cmd.openOptions.desc'),
       keywords: [
         'settings',
         'options',

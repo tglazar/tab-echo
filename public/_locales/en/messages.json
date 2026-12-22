@@ -1,0 +1,11 @@
+{
+  "extDescription": {
+    "message": "Detect, highlight, and close duplicate tabs with smart URL matching, one-click undo, Side Panel mode, and domain grouping."
+  },
+  "cmdCloseDuplicates": {
+    "message": "Close duplicate tabs"
+  },
+  "cmdHighlightDuplicates": {
+    "message": "Highlight duplicates of the current tab"
+  }
+}

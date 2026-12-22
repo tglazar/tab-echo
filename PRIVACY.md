@@ -9,7 +9,7 @@ TabEcho is an open-source Chrome extension designed to detect, highlight, and cl
 To perform its core features, TabEcho reads the following information **strictly locally** inside your browser:
 
 - **Open tab metadata** (tab URLs, titles, window IDs, tab group IDs, pinned state, and audio playback state) — used solely in real time to detect duplicate tabs, highlight them, protect pinned/audible tabs, and optionally group tabs by domain.
-- **User preferences** (selected theme, URL matching mode, duplicate scope, keep strategy, whitelisted domains, auto-dedup settings, domain grouping settings, and popup/Side Panel preference).
+- **User preferences** (selected language, theme, density, URL matching mode, duplicate scope, keep strategy, whitelisted domains, auto-dedup settings, domain grouping settings, and popup/Side Panel preference).
 - **Temporary undo history** (URLs, titles, window IDs, positions, and group IDs of tabs closed by TabEcho) — kept temporarily so you can restore accidentally closed tabs individually or in batches.
 
 ## How Data Is Stored

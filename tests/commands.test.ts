@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import {
   buildCommands,
   extractCommandQuery,
@@ -10,6 +10,7 @@ import {
 } from '../src/popup/commands';
 import { isTextEntryElement } from '../src/popup/keyboard';
 import { createInitialUiState, getVisibleTabIds } from '../src/popup/state';
+import { setLocale } from '../src/shared/i18n';
 import { DEFAULT_SETTINGS } from '../src/shared/settings';
 import type { DuplicateGroup, PopupStatePayload, TabSnapshot } from '../src/shared/types';
 
@@ -95,6 +96,7 @@ function makeContext(overrides?: Partial<CommandContext>): CommandContext {
     onSetScope: vi.fn(),
     onSwitchView: vi.fn(),
     onSidePanelAction: vi.fn(),
+    onSetLanguage: vi.fn(),
     onSetTheme: vi.fn(),
     onSetDensity: vi.fn(),
     onOpenOptions: vi.fn(),
@@ -130,6 +132,14 @@ describe('command query parsing', () => {
 });
 
 describe('buildCommands', () => {
+  beforeEach(() => {
+    setLocale('pl');
+  });
+
+  afterEach(() => {
+    setLocale('en');
+  });
+
   it('enables actions when duplicates, active group, grouped tabs, and undo batch exist', () => {
     const ctx = makeContext();
     const commands = buildCommands(ctx);
@@ -149,6 +159,9 @@ describe('buildCommands', () => {
     expect(byId.get('scope-all-windows')?.icon).toBe('globe');
     expect(byId.get('scope-window')?.badge).toBe('Aktywny');
     expect(byId.get('theme-system')?.badge).toBe('Aktywny');
+    expect(byId.get('language-system')?.badge).toBe('Aktywny');
+    expect(byId.get('language-en')?.badge).toBeUndefined();
+    expect(byId.get('language-pl')?.badge).toBeUndefined();
     expect(byId.get('density-comfortable')?.badge).toBe('Aktywny');
     expect(byId.get('density-compact')?.badge).toBeUndefined();
     expect(byId.get('view-history')?.disabled).toBeFalsy();
@@ -206,9 +219,28 @@ describe('buildCommands', () => {
     expect(pinnedMap.get('bulk-copy-urls')?.disabled).toBe(false);
     expect(pinnedMap.get('bulk-copy-markdown')?.disabled).toBe(false);
   });
+
+  it('renders localized English command labels and badgeTone metadata', () => {
+    setLocale('en');
+    const byId = new Map(buildCommands(makeContext()).map((c) => [c.id, c]));
+    expect(byId.get('side-panel-action')?.label).toBe('Open in Side Panel');
+    expect(byId.get('undo-last-close')?.badge).toBe('2 tabs');
+    expect(byId.get('scope-window')?.badge).toBe('Active');
+    expect(byId.get('scope-window')?.badgeTone).toBe('brand');
+    expect(byId.get('language-system')?.badgeTone).toBe('brand');
+    expect(byId.get('close-duplicates')?.badgeTone).toBe('danger');
+  });
 });
 
 describe('filterCommands', () => {
+  beforeEach(() => {
+    setLocale('pl');
+  });
+
+  afterEach(() => {
+    setLocale('en');
+  });
+
   it('partitions enabled commands before disabled ones for empty query', () => {
     const ctx = makeContext({ effectiveGroups: [] });
     ctx.data.groups = [];

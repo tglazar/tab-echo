@@ -1,4 +1,9 @@
 export type PluralForms = readonly [one: string, few: string, many: string];
+export type PluralFormsEn = readonly [one: string, other: string];
+
+export function pluralizeEn(count: number, forms: PluralFormsEn): string {
+  return Math.abs(Math.trunc(count)) === 1 ? forms[0] : forms[1];
+}
 
 export function pluralizePl(count: number, forms: PluralForms): string {
   const abs = Math.abs(Math.trunc(count));

@@ -1,4 +1,5 @@
 import { getTabDisplayTitle } from './fuzzy';
+import { t, tCount, type ResolvedLocale } from './i18n';
 import { formatTabMarkdownLine } from './selection';
 import { DEFAULT_SETTINGS, mergeSettings } from './settings';
 import type {
@@ -6,6 +7,7 @@ import type {
   DensityMode,
   DuplicateGroup,
   KeepStrategy,
+  LanguageMode,
   OpenSurface,
   TabEchoSettings,
   TabSnapshot,
@@ -53,9 +55,11 @@ export interface FormatTabsExportOptions {
   format: TabExportFormat;
   scope: TabExportScope;
   exportedAt?: Date;
+  locale?: ResolvedLocale;
 }
 
 const KNOWN_SETTINGS_KEYS = new Set(Object.keys(DEFAULT_SETTINGS));
+const VALID_LANGUAGES = new Set<LanguageMode>(['system', 'en', 'pl']);
 const VALID_THEMES = new Set<ThemeMode>(['system', 'light', 'dark']);
 const VALID_DENSITIES = new Set<DensityMode>(['comfortable', 'compact']);
 const VALID_OPEN_SURFACES = new Set<OpenSurface>(['popup', 'sidepanel']);
@@ -78,6 +82,13 @@ function utf8ByteLength(text: string): number {
 }
 
 function hasValidRawSettingsFields(candidate: Record<string, unknown>): boolean {
+  if (
+    'language' in candidate &&
+    (typeof candidate.language !== 'string' ||
+      !VALID_LANGUAGES.has(candidate.language as LanguageMode))
+  ) {
+    return false;
+  }
   if (
     'theme' in candidate &&
     (typeof candidate.theme !== 'string' || !VALID_THEMES.has(candidate.theme as ThemeMode))
@@ -168,9 +179,9 @@ function hasValidRawSettingsFields(candidate: Record<string, unknown>): boolean 
   return true;
 }
 
-function toExportedTabItem(tab: TabSnapshot): ExportedTabItem {
+function toExportedTabItem(tab: TabSnapshot, locale?: ResolvedLocale): ExportedTabItem {
   return {
-    title: getTabDisplayTitle(tab),
+    title: getTabDisplayTitle(tab, locale),
     url: tab.url.trim(),
     windowId: tab.windowId,
     pinned: tab.pinned,
@@ -178,8 +189,8 @@ function toExportedTabItem(tab: TabSnapshot): ExportedTabItem {
   };
 }
 
-function formatMarkdownLine(tab: TabSnapshot): string {
-  return formatTabMarkdownLine({ title: getTabDisplayTitle(tab), url: tab.url });
+function formatMarkdownLine(tab: TabSnapshot, locale?: ResolvedLocale): string {
+  return formatTabMarkdownLine({ title: getTabDisplayTitle(tab, locale), url: tab.url }, locale);
 }
 
 export function serializeSettingsBackup(
@@ -196,26 +207,27 @@ export function serializeSettingsBackup(
 }
 
 export function parseSettingsBackup(
-  rawText: string
+  rawText: string,
+  locale?: ResolvedLocale
 ): { ok: true; settings: TabEchoSettings } | { ok: false; error: string } {
   if (utf8ByteLength(rawText) > MAX_IMPORT_FILE_BYTES) {
-    return { ok: false, error: 'Plik jest zbyt duży (maks. 1 MB)' };
+    return { ok: false, error: t('export.error.fileTooLarge', undefined, locale) };
   }
 
   const trimmed = rawText.trim();
   if (!trimmed) {
-    return { ok: false, error: 'Plik kopii zapasowej jest pusty' };
+    return { ok: false, error: t('export.error.empty', undefined, locale) };
   }
 
   let parsed: unknown;
   try {
     parsed = JSON.parse(trimmed);
   } catch {
-    return { ok: false, error: 'Nieprawidłowy format JSON' };
+    return { ok: false, error: t('export.error.invalidJson', undefined, locale) };
   }
 
   if (!isPlainObject(parsed)) {
-    return { ok: false, error: 'Plik kopii zapasowej musi zawierać obiekt JSON' };
+    return { ok: false, error: t('export.error.mustBeObject', undefined, locale) };
   }
 
   let candidate: Record<string, unknown>;
@@ -224,7 +236,7 @@ export function parseSettingsBackup(
     if (parsed.schema !== SETTINGS_BACKUP_SCHEMA) {
       return {
         ok: false,
-        error: 'Ten plik nie jest kopią zapasową ustawień TabEcho',
+        error: t('export.error.notTabEchoBackup', undefined, locale),
       };
     }
     if (
@@ -235,13 +247,13 @@ export function parseSettingsBackup(
     ) {
       return {
         ok: false,
-        error: 'Nieobsługiwana wersja pliku kopii zapasowej',
+        error: t('export.error.unsupportedVersion', undefined, locale),
       };
     }
     if (!isPlainObject(parsed.settings)) {
       return {
         ok: false,
-        error: 'Brak sekcji „settings” w pliku kopii zapasowej',
+        error: t('export.error.missingSettings', undefined, locale),
       };
     }
     candidate = parsed.settings;
@@ -253,14 +265,14 @@ export function parseSettingsBackup(
   if (!hasKnownKey) {
     return {
       ok: false,
-      error: 'Plik nie zawiera żadnych rozpoznanych ustawień TabEcho',
+      error: t('export.error.noRecognizedSettings', undefined, locale),
     };
   }
 
   if (!hasEnvelope && !hasValidRawSettingsFields(candidate)) {
     return {
       ok: false,
-      error: 'Plik nie jest poprawną konfiguracją TabEcho',
+      error: t('export.error.invalidConfig', undefined, locale),
     };
   }
 
@@ -268,7 +280,7 @@ export function parseSettingsBackup(
   if (utf8ByteLength(JSON.stringify(merged)) > MAX_SYNC_SETTINGS_BYTES) {
     return {
       ok: false,
-      error: 'Konfiguracja przekracza limit synchronizacji Chrome (maks. 8 KB)',
+      error: t('export.error.exceedsSyncQuota', undefined, locale),
     };
   }
 
@@ -279,7 +291,7 @@ export function parseSettingsBackup(
 }
 
 export function formatTabsExport(options: FormatTabsExportOptions): TabsExportResult {
-  const { format, scope, exportedAt = new Date() } = options;
+  const { format, scope, exportedAt = new Date(), locale } = options;
   const groups = options.groups ?? [];
   const validTabs = options.tabs.filter((tab) => tab.url.trim().length > 0);
   const validGroups = groups
@@ -312,12 +324,20 @@ export function formatTabsExport(options: FormatTabsExportOptions): TabsExportRe
         };
       }
       const sections = validGroups.map((group) => {
-        const heading = group.hostname || 'Strona';
-        const lines = group.tabs.map(formatMarkdownLine);
+        const heading = group.hostname || t('common.page', undefined, locale);
+        const lines = group.tabs.map((tab) => formatMarkdownLine(tab, locale));
         return `## ${heading} (${group.tabs.length}×)\n\n${lines.join('\n')}`;
       });
+      const title = t(
+        'export.md.duplicatesTitle',
+        {
+          groups: tCount(validGroups.length, 'group', locale),
+          tabs: tCount(totalTabs, 'tabNom', locale),
+        },
+        locale
+      );
       return {
-        content: `# TabEcho — Duplikaty (${validGroups.length} grup, ${totalTabs} kart)\n\n${sections.join('\n\n')}\n`,
+        content: `${title}\n\n${sections.join('\n\n')}\n`,
         count: totalTabs,
         mimeType: 'text/markdown;charset=utf-8',
         extension: 'md',
@@ -332,11 +352,12 @@ export function formatTabsExport(options: FormatTabsExportOptions): TabsExportRe
         extension: 'md',
       };
     }
-    const title =
-      scope === 'selected'
-        ? `# TabEcho — Zaznaczone karty (${validTabs.length})`
-        : `# TabEcho — Otwarte karty (${validTabs.length})`;
-    const lines = validTabs.map(formatMarkdownLine);
+    const title = t(
+      scope === 'selected' ? 'export.md.selectedTitle' : 'export.md.openTitle',
+      { count: validTabs.length },
+      locale
+    );
+    const lines = validTabs.map((tab) => formatMarkdownLine(tab, locale));
     return {
       content: `${title}\n\n${lines.join('\n')}\n`,
       count: validTabs.length,
@@ -361,7 +382,7 @@ export function formatTabsExport(options: FormatTabsExportOptions): TabsExportRe
     exportedAt: exportedAt.toISOString(),
     scope,
     tabCount: sourceTabs.length,
-    tabs: sourceTabs.map(toExportedTabItem),
+    tabs: sourceTabs.map((tab) => toExportedTabItem(tab, locale)),
   };
 
   if (scope === 'duplicates') {
@@ -369,7 +390,7 @@ export function formatTabsExport(options: FormatTabsExportOptions): TabsExportRe
       key: group.key,
       hostname: group.hostname,
       displayUrl: group.displayUrl,
-      tabs: group.tabs.map(toExportedTabItem),
+      tabs: group.tabs.map((tab) => toExportedTabItem(tab, locale)),
     }));
   }
 

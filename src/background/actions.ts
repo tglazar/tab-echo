@@ -6,7 +6,7 @@ import {
   findExistingDuplicateForNewTab,
 } from '../shared/dedup';
 import { pickGroupColor, planDomainGroups } from '../shared/domain-grouping';
-import { countLabelPl } from '../shared/pluralize';
+import { resolveLocale, t, tCount } from '../shared/i18n';
 import { loadSettings } from '../shared/settings';
 import type {
   CloseDuplicatesResult,
@@ -145,6 +145,7 @@ export async function highlightTabs(
 
 export async function highlightDuplicatesForTab(tabId?: number): Promise<HighlightTabsResult> {
   const settings = await loadSettings();
+  const locale = resolveLocale(settings.language);
   const allTabs = await queryTabSnapshots({});
   const focusedWindowId = await getFocusedWindowId();
 
@@ -159,7 +160,11 @@ export async function highlightDuplicatesForTab(tabId?: number): Promise<Highlig
 
   const group = findDuplicatesForTab(allTabs, targetId, settings);
   if (!group) {
-    await flashBadgeFeedback('0', 'TabEcho — bieżąca karta nie ma duplikatów', BADGE_COLOR_MUTED);
+    await flashBadgeFeedback(
+      '0',
+      t('badge.activeNoDuplicates', undefined, locale),
+      BADGE_COLOR_MUTED
+    );
     return { highlightedCount: 0 };
   }
 
@@ -170,7 +175,7 @@ export async function highlightDuplicatesForTab(tabId?: number): Promise<Highlig
   const result = await highlightTabs(windowId, idsInWindow);
   await flashBadgeFeedback(
     `=${result.highlightedCount}`,
-    `TabEcho — podświetlono ${countLabelPl(result.highlightedCount, ['kartę', 'karty', 'kart'])}`,
+    t('badge.highlighted', { count: tCount(result.highlightedCount, 'tab', locale) }, locale),
     BADGE_COLOR_NORMAL
   );
   return result;
@@ -460,7 +465,7 @@ export async function maybeAutoDedup(rawTab: chrome.tabs.Tab): Promise<void> {
 
     await flashBadgeFeedback(
       '↪1',
-      'TabEcho — zamknięto duplikat i przełączono na istniejącą kartę',
+      t('badge.autoDedupClosed', undefined, resolveLocale(settings.language)),
       BADGE_COLOR_SUCCESS
     );
   } catch (err) {
@@ -471,25 +476,27 @@ export async function maybeAutoDedup(rawTab: chrome.tabs.Tab): Promise<void> {
 }
 
 export async function handleCloseFeedback(result: CloseDuplicatesResult): Promise<void> {
+  const settings = await loadSettings();
+  const locale = resolveLocale(settings.language);
   if (result.closedCount > 0) {
     await flashBadgeFeedback(
       `✓${result.closedCount}`,
-      `TabEcho — zamknięto ${countLabelPl(result.closedCount, [
-        'duplikat',
-        'duplikaty',
-        'duplikatów',
-      ])}`,
+      t(
+        'badge.closedDuplicates',
+        { count: tCount(result.closedCount, 'duplicate', locale) },
+        locale
+      ),
       BADGE_COLOR_SUCCESS
     );
   } else {
     const msg =
       result.protectedCount > 0
-        ? `TabEcho — brak kart do zamknięcia (${countLabelPl(result.protectedCount, [
-            'chroniona',
-            'chronione',
-            'chronionych',
-          ])})`
-        : 'TabEcho — brak duplikatów do zamknięcia';
+        ? t(
+            'badge.noneClosableProtected',
+            { count: tCount(result.protectedCount, 'protectedTab', locale) },
+            locale
+          )
+        : t('badge.noDuplicatesToClose', undefined, locale);
     await flashBadgeFeedback('0', msg, BADGE_COLOR_MUTED);
   }
 }
