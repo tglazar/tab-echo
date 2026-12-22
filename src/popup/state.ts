@@ -1,5 +1,6 @@
 import { applyKeeperOverride } from '../shared/dedup';
 import {
+  fuzzyMatchFields,
   fuzzyMatchGroupDetailed,
   fuzzyMatchTab,
   fuzzyMatchTabFields,
@@ -12,13 +13,30 @@ import type {
   ClosedTabRecord,
   DuplicateGroup,
   PopupStatePayload,
+  SavedSession,
+  SavedSessionTab,
   TabSnapshot,
   UndoBatch,
 } from '../shared/types';
 import { formatDisplayUrl } from '../shared/url-normalizer';
 import { isCommandQuery, type CommandItem } from './commands';
 
-export type ActiveView = 'duplicates' | 'all' | 'history';
+export type ActiveView = 'duplicates' | 'all' | 'saved' | 'history';
+
+export interface SavedSessionTabMatch {
+  tab: SavedSessionTab;
+  displayTitle: string;
+  displayUrl: string;
+  titleIndices: number[];
+  urlIndices: number[];
+}
+
+export interface SavedSessionMatch {
+  session: SavedSession;
+  titleIndices: number[];
+  tabs: SavedSessionTabMatch[];
+  partialTabMatch: boolean;
+}
 
 export interface HistoryRecordMatch {
   record: ClosedTabRecord;
@@ -44,6 +62,8 @@ export interface UiState {
   focusedRowIndex: number;
   renderedCommands: CommandItem[];
   confirmClearHistory: boolean;
+  editingSessionId: string | null;
+  editingSessionDraft: string;
 }
 
 export function createInitialUiState(): UiState {
@@ -58,6 +78,8 @@ export function createInitialUiState(): UiState {
     focusedRowIndex: -1,
     renderedCommands: [],
     confirmClearHistory: false,
+    editingSessionId: null,
+    editingSessionDraft: '',
   };
 }
 
@@ -212,9 +234,79 @@ export function getFilteredUndoBatches(
   return results;
 }
 
+export function getFilteredSavedSessions(
+  sessions: readonly SavedSession[],
+  query: string
+): SavedSessionMatch[] {
+  const prepared = prepareFuzzyQuery(getTabSearchQuery(query));
+  const hasTokens = prepared.tokens.length > 0;
+  const results: SavedSessionMatch[] = [];
+
+  for (const session of sessions) {
+    const titleMatch = hasTokens
+      ? fuzzyMatchFields(prepared, [{ text: session.title, weight: 1.3 }])
+      : null;
+
+    const matchedTabs: SavedSessionTabMatch[] = [];
+    for (const tab of session.tabs) {
+      const match = fuzzyMatchTabFields(prepared, tab, formatDisplayUrl(tab.url, 60));
+      if (!match) continue;
+      matchedTabs.push({
+        tab,
+        displayTitle: match.displayTitle,
+        displayUrl: match.displayUrl,
+        titleIndices: match.titleIndices,
+        urlIndices: match.urlIndices,
+      });
+    }
+
+    if (!hasTokens) {
+      results.push({
+        session,
+        titleIndices: [],
+        tabs: matchedTabs,
+        partialTabMatch: false,
+      });
+      continue;
+    }
+
+    if (matchedTabs.length > 0) {
+      results.push({
+        session,
+        titleIndices: titleMatch?.fieldIndices[0] ?? [],
+        tabs: matchedTabs,
+        partialTabMatch: matchedTabs.length < session.tabs.length,
+      });
+    } else if (titleMatch) {
+      const allTabs: SavedSessionTabMatch[] = session.tabs.map((tab) => {
+        const match = fuzzyMatchTabFields(
+          prepareFuzzyQuery(''),
+          tab,
+          formatDisplayUrl(tab.url, 60)
+        );
+        return {
+          tab,
+          displayTitle: match?.displayTitle ?? (tab.title || tab.url),
+          displayUrl: match?.displayUrl ?? formatDisplayUrl(tab.url, 60),
+          titleIndices: [],
+          urlIndices: [],
+        };
+      });
+      results.push({
+        session,
+        titleIndices: titleMatch.fieldIndices[0] ?? [],
+        tabs: allTabs,
+        partialTabMatch: false,
+      });
+    }
+  }
+
+  return results;
+}
+
 export function getVisibleTabIds(ui: UiState, effectiveGroups: DuplicateGroup[]): number[] {
   const data = ui.data;
-  if (!data || ui.view === 'history') return [];
+  if (!data || ui.view === 'history' || ui.view === 'saved') return [];
 
   const searchQuery = getTabSearchQuery(ui.query);
 

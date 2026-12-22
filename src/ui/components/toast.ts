@@ -1,10 +1,12 @@
 import { t } from '../../shared/i18n';
-import { createIcon, el } from './dom';
+import { createIcon, el, type IconName } from './dom';
 
 export type ToastTone = 'info' | 'success' | 'error';
 
 export interface ToastAction {
   label: string;
+  icon?: IconName | null;
+  restoreFocus?: boolean;
   onClick: () => void | Promise<void>;
 }
 
@@ -145,17 +147,22 @@ export function createToastController(parent: HTMLElement): ToastController {
       toast.append(msgEl);
 
       if (opts.action) {
+        const iconName = opts.action.icon === undefined ? 'undo' : opts.action.icon;
+        const actionChildren: Array<Node | null> = [
+          iconName ? createIcon(iconName, 12) : null,
+          el('span', { text: opts.action.label }),
+        ];
         const actionBtn = el(
           'button',
           {
             className: 'toast__action',
             attrs: { type: 'button' },
           },
-          [createIcon('undo', 12), el('span', { text: opts.action.label })]
+          actionChildren
         );
         actionBtn.addEventListener('click', () => {
           const handler = opts.action!.onClick;
-          dismissToast(toast, true);
+          dismissToast(toast, opts.action!.restoreFocus !== false);
           void handler();
         });
         toast.append(actionBtn);

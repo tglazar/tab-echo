@@ -1,5 +1,7 @@
 import {
   AppWindow,
+  Bookmark,
+  BookmarkPlus,
   Check,
   ChevronDown,
   Copy,
@@ -9,6 +11,7 @@ import {
   FileJson,
   FileText,
   Folder,
+  FolderOpen,
   Globe,
   History,
   Layers,
@@ -17,6 +20,7 @@ import {
   Monitor,
   Moon,
   PanelRight,
+  Pencil,
   Pin,
   PinOff,
   RotateCcw,
@@ -111,7 +115,11 @@ export type IconName =
   | 'history'
   | 'download'
   | 'upload'
-  | 'file-json';
+  | 'file-json'
+  | 'bookmark'
+  | 'bookmark-plus'
+  | 'folder-open'
+  | 'pencil';
 
 const ICONS: Record<IconName, IconNode> = {
   search: Search,
@@ -149,6 +157,10 @@ const ICONS: Record<IconName, IconNode> = {
   download: Download,
   upload: Upload,
   'file-json': FileJson,
+  bookmark: Bookmark,
+  'bookmark-plus': BookmarkPlus,
+  'folder-open': FolderOpen,
+  pencil: Pencil,
 };
 
 export function createIcon(name: IconName, size = 14): SVGElement {

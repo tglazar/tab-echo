@@ -16,17 +16,19 @@ import type {
   GroupTabsResult,
   HighlightTabsResult,
   PopupStatePayload,
+  SaveSessionResult,
   SetTabsPinnedResult,
   TabSnapshot,
   UngroupAllResult,
 } from '../shared/types';
-import { extractHostname, isGroupableHttpUrl } from '../shared/url-normalizer';
+import { extractHostname, isGroupableHttpUrl, isOptionsPageUrl } from '../shared/url-normalizer';
 import {
   BADGE_COLOR_MUTED,
   BADGE_COLOR_NORMAL,
   BADGE_COLOR_SUCCESS,
   flashBadgeFeedback,
 } from './badge';
+import { getSavedSessions, saveTabsAsSession } from './sessions';
 import { getFocusedWindowId, queryTabSnapshots, toTabSnapshot } from './snapshots';
 import { getUndoBatches, isRecentlyRestoredTab, recordUndoBatch } from './undo';
 
@@ -76,7 +78,10 @@ export async function buildPopupState(requestedWindowId?: number): Promise<Popup
     currentWindowTabs.length > 0
       ? currentWindowTabs.some((tab) => tab.incognito === true)
       : await resolveWindowIncognito(scopedWindowId);
-  const undoBatches = await getUndoBatches(isIncognitoWindow);
+  const [undoBatches, savedSessions] = await Promise.all([
+    getUndoBatches(isIncognitoWindow),
+    getSavedSessions(),
+  ]);
 
   return {
     settings,
@@ -90,6 +95,7 @@ export async function buildPopupState(requestedWindowId?: number): Promise<Popup
       return a.index - b.index;
     }),
     undoBatches,
+    savedSessions,
   };
 }
 
@@ -232,6 +238,49 @@ export async function closeDuplicates(options?: {
     protectedCount,
     undoBatchId,
   };
+}
+
+export async function saveAndCloseTabs(
+  tabIds: number[],
+  options?: { title?: string; closeTabs?: boolean }
+): Promise<SaveSessionResult> {
+  const uniqueIds = new Set(tabIds);
+  if (uniqueIds.size === 0) {
+    return { closedCount: 0, skippedIncognitoCount: 0 };
+  }
+
+  const [settings, allTabs] = await Promise.all([loadSettings(), queryTabSnapshots({})]);
+  const targetTabs = allTabs.filter((tab) => uniqueIds.has(tab.id));
+  const fallbackTitle = t('saved.defaultTitle', undefined, resolveLocale(settings.language));
+
+  return saveTabsAsSession(targetTabs, {
+    title: options?.title,
+    closeTabs: options?.closeTabs ?? true,
+    fallbackTitle,
+  });
+}
+
+export async function saveWindowSession(
+  windowId?: number,
+  options?: { title?: string; closeTabs?: boolean }
+): Promise<SaveSessionResult> {
+  const targetWindowId = windowId ?? (await getFocusedWindowId());
+  if (targetWindowId === undefined || targetWindowId === chrome.windows.WINDOW_ID_NONE) {
+    return { closedCount: 0, skippedIncognitoCount: 0 };
+  }
+
+  const [settings, tabs] = await Promise.all([
+    loadSettings(),
+    queryTabSnapshots({ windowId: targetWindowId }),
+  ]);
+  const filtered = tabs.filter((tab) => !isOptionsPageUrl(tab.url));
+  const fallbackTitle = t('saved.defaultTitle', undefined, resolveLocale(settings.language));
+
+  return saveTabsAsSession(filtered, {
+    title: options?.title,
+    closeTabs: options?.closeTabs ?? false,
+    fallbackTitle,
+  });
 }
 
 export async function closeTabs(tabIds: number[]): Promise<CloseTabsResult> {

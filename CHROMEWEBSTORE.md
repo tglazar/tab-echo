@@ -41,7 +41,7 @@ TabEcho runs entirely in your browser with no external servers, analytics, or tr
 
 PERMISSIONS
 • Read your browsing tabs — needed to compare open tab URLs, highlight duplicates, switch to existing tabs, and close or restore duplicates.
-• Storage — needed to save your preferences and whitelisted domains.
+• Storage — needed to save your preferences, whitelisted domains, and user-initiated local saved sessions.
 • Context menus — needed to add quick right-click actions for closing duplicates and opening the Side Panel.
 • Tab groups — needed to scan duplicates within tab groups, group tabs by domain, and restore closed tabs to their original groups.
 • Alarms — needed to schedule lightweight cleanup of temporary undo history.
@@ -80,14 +80,14 @@ English
 
 ## Permissions Justification
 
-| Permission     | Type        | Justification                                                                                                                                                                                                                                                    |
-| -------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tabs`         | permissions | Required to read open tab URLs, titles, pinned/audible states, and window/group membership so TabEcho can detect duplicate tabs across windows or groups, highlight duplicates on the tab strip, focus existing tabs, close duplicates, and reopen them on undo. |
-| `storage`      | permissions | Required to save user settings (URL matching mode, scope, keep strategy, protected domains, theme, auto-dedup, and domain grouping options) across browser restarts and store temporary session undo snapshots.                                                  |
-| `contextMenus` | permissions | Required to add right-click menu entries allowing users to close duplicates, highlight duplicates of the current tab, or open TabEcho in the Side Panel.                                                                                                         |
-| `tabGroups`    | permissions | Required to scope duplicate detection to individual tab groups, group open tabs by domain while reusing existing groups, and restore closed tabs back into their original tab groups during undo.                                                                |
-| `alarms`       | permissions | Required to schedule periodic expiration/cleanup of temporary undo batches and badge state in the background without keeping persistent timers running.                                                                                                          |
-| `sidePanel`    | permissions | Required to allow users to open TabEcho in Chrome's native Side Panel or configure the Side Panel as the default view when clicking the toolbar icon.                                                                                                            |
+| Permission     | Type        | Justification                                                                                                                                                                                                                                                                                                 |
+| -------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tabs`         | permissions | Required to read open tab URLs, titles, pinned/audible states, and window/group membership so TabEcho can detect duplicate tabs across windows or groups, highlight duplicates on the tab strip, focus existing tabs, close duplicates, and reopen them on undo.                                              |
+| `storage`      | permissions | Required to save user settings (URL matching mode, scope, keep strategy, protected domains, theme, auto-dedup, and domain grouping options) across browser restarts, keep user-initiated local saved sessions (`chrome.storage.local`, excluding Incognito tabs), and store temporary session undo snapshots. |
+| `contextMenus` | permissions | Required to add right-click menu entries allowing users to close duplicates, highlight duplicates of the current tab, or open TabEcho in the Side Panel.                                                                                                                                                      |
+| `tabGroups`    | permissions | Required to scope duplicate detection to individual tab groups, group open tabs by domain while reusing existing groups, and restore closed tabs back into their original tab groups during undo.                                                                                                             |
+| `alarms`       | permissions | Required to schedule periodic expiration/cleanup of temporary undo batches and badge state in the background without keeping persistent timers running.                                                                                                                                                       |
+| `sidePanel`    | permissions | Required to allow users to open TabEcho in Chrome's native Side Panel or configure the Side Panel as the default view when clicking the toolbar icon.                                                                                                                                                         |
 
 ## Privacy & Data Use
 
@@ -95,7 +95,7 @@ English
 
 **Does the extension collect user data?** No
 
-TabEcho does not collect, transmit, or sell any personal data, browsing history, or telemetry to the developer or any third-party servers. All tab inspection happens strictly locally in the user's browser. User preferences (theme, matching mode, domain whitelist, and feature toggles) are stored via Chrome's built-in `chrome.storage.sync` (synced only through the user's own Chrome profile if Chrome Sync is enabled) and temporary undo history is stored only in `chrome.storage.session` (cleared when the browser closes).
+TabEcho does not collect, transmit, or sell any personal data, browsing history, or telemetry to the developer or any third-party servers. All tab inspection happens strictly locally in the user's browser. User preferences (theme, matching mode, domain whitelist, and feature toggles) are stored via Chrome's built-in `chrome.storage.sync` (synced only through the user's own Chrome profile if Chrome Sync is enabled), temporary undo history is stored only in `chrome.storage.session` (cleared when the browser closes), and user-initiated saved sessions are stored strictly locally in `chrome.storage.local` (Incognito tabs are never persisted to disk and sessions can be deleted anytime from the Saved tab).
 
 ### Data Use Certification
 

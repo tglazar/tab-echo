@@ -142,6 +142,22 @@ export function clearRestoredTabGuard(tabId: number): void {
   recentlyRestoredTabs.delete(tabId);
 }
 
+export function markRestoredTab(tabId: number, url: string): void {
+  recentlyRestoredTabs.set(tabId, {
+    url,
+    expiresAt: Date.now() + RESTORED_TAB_GRACE_MS,
+  });
+}
+
+export async function withRestoringGuard<T>(fn: () => Promise<T>): Promise<T> {
+  restoringCount += 1;
+  try {
+    return await fn();
+  } finally {
+    restoringCount = Math.max(0, restoringCount - 1);
+  }
+}
+
 export async function getUndoBatches(includeIncognito = false): Promise<UndoBatch[]> {
   try {
     const data = await chrome.storage.session.get(SESSION_UNDO_KEY);
@@ -382,10 +398,7 @@ export async function restoreClosedTabs(
       }
 
       if (createdTab?.id !== undefined) {
-        recentlyRestoredTabs.set(createdTab.id, {
-          url: record.url,
-          expiresAt: Date.now() + RESTORED_TAB_GRACE_MS,
-        });
+        markRestoredTab(createdTab.id, record.url);
       }
 
       if (

@@ -1,5 +1,8 @@
 export const WINDOW_ID_NONE = -1;
 export const SESSION_UNDO_KEY = 'tabecho_undo_batches';
+export const LOCAL_SAVED_SESSIONS_KEY = 'tabecho_saved_sessions_v1';
+export const MAX_SESSION_TITLE_LEN = 80;
+export const MAX_TABS_PER_SESSION = 200;
 export const POPUP_CACHE_KEY = 'tabecho_popup_cache_v1';
 
 export type UrlMatchMode = 'exact' | 'ignore-hash' | 'strip-tracking' | 'ignore-query';
@@ -85,6 +88,36 @@ export interface DuplicateGroup {
 
 export type UndoBatchSource = 'duplicates' | 'bulk' | 'single';
 
+export interface SavedSessionTab {
+  id: string;
+  url: string;
+  title?: string;
+  pinned: boolean;
+}
+
+export interface SavedSession {
+  id: string;
+  title: string;
+  createdAt: number;
+  updatedAt: number;
+  tabs: SavedSessionTab[];
+}
+
+export interface SaveSessionResult {
+  session?: SavedSession;
+  closedCount: number;
+  skippedIncognitoCount: number;
+  truncatedTabCount?: number;
+}
+
+export interface RestoreSavedSessionResult {
+  restoredCount: number;
+}
+
+export interface DeleteSavedSessionResult {
+  deleted?: SavedSession;
+}
+
 export interface PopupStatePayload {
   settings: TabEchoSettings;
   currentWindowId: number;
@@ -94,6 +127,7 @@ export interface PopupStatePayload {
   allWindowsDuplicateCount: number;
   allTabs: TabSnapshot[];
   undoBatches?: UndoBatch[];
+  savedSessions?: SavedSession[];
 }
 
 export interface ClosedTabRecord {
@@ -177,6 +211,18 @@ export type ExtensionMessage =
   | { type: 'RESTORE_CLOSED_TABS'; batchId: string; recordIds?: string[]; windowId?: number }
   | { type: 'DELETE_UNDO_BATCH'; batchId: string; windowId?: number }
   | { type: 'CLEAR_UNDO_HISTORY'; windowId?: number }
+  | { type: 'SAVE_AND_CLOSE_TABS'; tabIds: number[]; title?: string; closeTabs?: boolean }
+  | { type: 'SAVE_WINDOW_SESSION'; windowId?: number; title?: string; closeTabs?: boolean }
+  | {
+      type: 'RESTORE_SAVED_SESSION';
+      sessionId: string;
+      tabIds?: string[];
+      openInNewWindow?: boolean;
+      windowId?: number;
+    }
+  | { type: 'RENAME_SAVED_SESSION'; sessionId: string; title: string }
+  | { type: 'DELETE_SAVED_SESSION'; sessionId: string }
+  | { type: 'REINSERT_SAVED_SESSION'; session: SavedSession }
   | { type: 'GET_EXPORT_DATA'; scope: 'all' | 'duplicates'; windowId?: number }
   | { type: 'SWITCH_TO_TAB'; tabId: number; windowId: number }
   | { type: 'GROUP_BY_DOMAIN'; windowId?: number }

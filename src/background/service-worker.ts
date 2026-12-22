@@ -26,6 +26,8 @@ import {
   highlightTabs,
   maybeAutoDedup,
   resolveWindowIncognito,
+  saveAndCloseTabs,
+  saveWindowSession,
   setTabsPinned,
   switchToTab,
   ungroupAllTabs,
@@ -47,6 +49,12 @@ import {
   MENU_OPEN_SIDE_PANEL,
   registerContextMenus,
 } from './context-menus';
+import {
+  deleteSavedSession,
+  reinsertSavedSession,
+  renameSavedSession,
+  restoreSavedSession,
+} from './sessions';
 import { syncActionSurface } from './side-panel';
 import { toTabSnapshot } from './snapshots';
 import {
@@ -176,6 +184,46 @@ async function handleMessage(message: ExtensionMessage): Promise<ExtensionRespon
       const includeIncognito = await resolveWindowIncognito(message.windowId);
       await clearUndoHistory(includeIncognito);
       return { ok: true, data: null };
+    }
+    case 'SAVE_AND_CLOSE_TABS': {
+      const data = await saveAndCloseTabs(message.tabIds, {
+        title: message.title,
+        closeTabs: message.closeTabs,
+      });
+      if (data.closedCount > 0) {
+        await refreshBadge(true);
+      }
+      return { ok: true, data };
+    }
+    case 'SAVE_WINDOW_SESSION': {
+      const data = await saveWindowSession(message.windowId, {
+        title: message.title,
+        closeTabs: message.closeTabs,
+      });
+      if (data.closedCount > 0) {
+        await refreshBadge(true);
+      }
+      return { ok: true, data };
+    }
+    case 'RESTORE_SAVED_SESSION': {
+      const data = await restoreSavedSession(message.sessionId, {
+        tabIds: message.tabIds,
+        openInNewWindow: message.openInNewWindow,
+        windowId: message.windowId,
+      });
+      return { ok: true, data };
+    }
+    case 'RENAME_SAVED_SESSION': {
+      const data = await renameSavedSession(message.sessionId, message.title);
+      return { ok: true, data };
+    }
+    case 'DELETE_SAVED_SESSION': {
+      const data = await deleteSavedSession(message.sessionId);
+      return { ok: true, data };
+    }
+    case 'REINSERT_SAVED_SESSION': {
+      const data = await reinsertSavedSession(message.session);
+      return { ok: true, data };
     }
     case 'SWITCH_TO_TAB': {
       await switchToTab(message.tabId, message.windowId);

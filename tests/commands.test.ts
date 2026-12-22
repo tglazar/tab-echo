@@ -103,6 +103,8 @@ function makeContext(overrides?: Partial<CommandContext>): CommandContext {
     onToggleSelectAllVisible: vi.fn(),
     onClearSelection: vi.fn(),
     onCloseSelected: vi.fn(),
+    onSaveAndCloseSelected: vi.fn(),
+    onSaveWindowSession: vi.fn(),
     onGroupSelected: vi.fn(),
     onTogglePinSelected: vi.fn(),
     onCopySelectedUrls: vi.fn(),
@@ -437,5 +439,68 @@ describe('command palette selection integration & keyboard guards', () => {
     expect(isTextEntryElement(new MockHTMLInputElement('radio') as unknown as Element)).toBe(false);
     expect(isTextEntryElement(new MockHTMLElement() as unknown as Element)).toBe(false);
     expect(isTextEntryElement(null)).toBe(false);
+  });
+
+  it('wires view-saved, save-close-selected, and save-window-session commands', () => {
+    const onSwitchView = vi.fn();
+    const onSaveAndCloseSelected = vi.fn();
+    const onSaveWindowSession = vi.fn();
+
+    const base = makeContext({
+      selectedTabIds: new Set([1, 2]),
+      onSwitchView,
+      onSaveAndCloseSelected,
+      onSaveWindowSession,
+    });
+    base.data.savedSessions = [
+      {
+        id: 's1',
+        title: 'Work',
+        createdAt: 1000,
+        updatedAt: 1000,
+        tabs: [{ id: 's1:0', url: 'https://a.example/', pinned: false }],
+      },
+    ];
+
+    const byId = new Map(buildCommands(base).map((c) => [c.id, c]));
+    const viewSaved = byId.get('view-saved');
+    const saveSelected = byId.get('save-close-selected');
+    const saveWindow = byId.get('save-window-session');
+
+    expect(viewSaved?.badge).toBe('1');
+    expect(saveSelected?.disabled).toBe(false);
+    expect(saveWindow?.disabled).toBe(false);
+
+    viewSaved?.run();
+    saveSelected?.run();
+    saveWindow?.run();
+
+    expect(onSwitchView).toHaveBeenCalledWith('saved');
+    expect(onSaveAndCloseSelected).toHaveBeenCalledOnce();
+    expect(onSaveWindowSession).toHaveBeenCalledWith(1);
+
+    // Without selection, save-close-selected is disabled; incognito-only window disables both save commands.
+    const incognitoCtx = makeContext({ selectedTabIds: new Set([1]) });
+    incognitoCtx.data.allTabs = incognitoCtx.data.allTabs.map((t) => ({ ...t, incognito: true }));
+    const incById = new Map(buildCommands(incognitoCtx).map((c) => [c.id, c]));
+    expect(incById.get('save-close-selected')?.disabled).toBe(true);
+    expect(incById.get('save-window-session')?.disabled).toBe(true);
+
+    // Verify Polish and English count = 1 grammar.
+    setLocale('pl');
+    const plCtx = makeContext({ selectedTabIds: new Set([1]) });
+    plCtx.data.savedSessions = base.data.savedSessions;
+    const plById = new Map(buildCommands(plCtx).map((c) => [c.id, c]));
+    expect(plById.get('view-saved')?.description).toBe('Przeglądaj i otwieraj 1 zapisaną sesję');
+    expect(plById.get('save-close-selected')?.description).toBe(
+      'Zapisz lokalnie i zamknij 1 zaznaczoną kartę'
+    );
+
+    setLocale('en');
+    const enCtx = makeContext({ selectedTabIds: new Set([1]) });
+    const enById = new Map(buildCommands(enCtx).map((c) => [c.id, c]));
+    expect(enById.get('save-close-selected')?.description).toBe(
+      'Save and close 1 selected tab locally'
+    );
   });
 });

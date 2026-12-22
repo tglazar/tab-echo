@@ -10,6 +10,7 @@ import {
   type PopupStatePayload,
   type TabSnapshot,
 } from '../shared/types';
+import { isOptionsPageUrl, isSavableTabUrl } from '../shared/url-normalizer';
 import {
   createBulkBar,
   type BulkBarCallbacks,
@@ -23,6 +24,7 @@ import { createToggleRow, type ToggleRowController } from '../ui/components/togg
 import { renderCommandPalette, setComboboxAria } from './command-palette';
 import { isCommandQuery, type CommandActions, type CommandItem } from './commands';
 import { renderHistoryView } from './history-view';
+import { renderSavedView } from './saved-view';
 import {
   buildDuplicateCountByTabId,
   getEffectiveGroups,
@@ -49,14 +51,18 @@ export interface PopupShell {
   tabsBar: HTMLElement;
   dupTabBtn: HTMLButtonElement;
   allTabBtn: HTMLButtonElement;
+  savedTabBtn: HTMLButtonElement;
   historyTabBtn: HTMLButtonElement;
   dupTabLabel: HTMLElement;
   allTabLabelText: Text;
   allTabSr: HTMLElement;
+  savedTabLabelText: Text;
+  savedTabSr: HTMLElement;
   historyTabLabelText: Text;
   historyTabSr: HTMLElement;
   dupTabCount: HTMLElement;
   allTabCount: HTMLElement;
+  savedTabCount: HTMLElement;
   historyTabCount: HTMLElement;
   contentPanel: HTMLElement;
   bulkBar: BulkBarController;
@@ -79,6 +85,14 @@ export interface PopupRenderCallbacks extends CommandActions {
   onDeleteUndoBatch: (batchId: string) => void;
   onRequestClearHistory: () => void;
   onCancelClearHistory: () => void;
+  onRestoreSavedSession: (
+    sessionId: string,
+    options?: { tabIds?: string[]; openInNewWindow?: boolean }
+  ) => void;
+  onStartRenameSession: (sessionId: string) => void;
+  onCommitRenameSession: (sessionId: string, nextTitle: string) => void;
+  onCancelRenameSession: () => void;
+  onDeleteSavedSession: (sessionId: string) => void;
 }
 
 export function createPopupShell(
@@ -137,6 +151,7 @@ export function createPopupShell(
 
   const dupTabCount = el('span', { className: 'view-tab__count', text: '0' });
   const allTabCount = el('span', { className: 'view-tab__count', text: '0' });
+  const savedTabCount = el('span', { className: 'view-tab__count', text: '0' });
   const historyTabCount = el('span', { className: 'view-tab__count', text: '0' });
 
   const dupTabLabel = el('span', {
@@ -145,6 +160,8 @@ export function createPopupShell(
   });
   const allTabLabelText = document.createTextNode(t('popup.tabAll'));
   const allTabSr = el('span', { className: 'visually-hidden', text: t('popup.tabAllSr') });
+  const savedTabLabelText = document.createTextNode(t('popup.tabSaved'));
+  const savedTabSr = el('span', { className: 'visually-hidden', text: t('popup.tabSavedSr') });
   const historyTabLabelText = document.createTextNode(t('popup.tabHistory'));
   const historyTabSr = el('span', {
     className: 'visually-hidden',
@@ -182,6 +199,23 @@ export function createPopupShell(
       },
     },
     [el('span', { className: 'view-tab__label' }, [allTabLabelText, allTabSr]), allTabCount]
+  );
+
+  const savedTabBtn = el(
+    'button',
+    {
+      id: 'tab-btn-saved',
+      className: 'segmented-control__item view-tab',
+      title: t('popup.tabSavedTitle'),
+      attrs: {
+        type: 'button',
+        role: 'tab',
+        'aria-selected': 'false',
+        'aria-controls': 'popup-panel',
+        tabindex: '-1',
+      },
+    },
+    [el('span', { className: 'view-tab__label' }, [savedTabLabelText, savedTabSr]), savedTabCount]
   );
 
   const historyTabBtn = el(
@@ -266,7 +300,7 @@ export function createPopupShell(
       className: 'segmented-control view-tabs',
       attrs: { role: 'tablist', 'aria-label': t('popup.tabListAria') },
     },
-    [dupTabBtn, allTabBtn, historyTabBtn]
+    [dupTabBtn, allTabBtn, savedTabBtn, historyTabBtn]
   );
 
   const controlsStrip = el('div', { className: 'popup-controls' }, [searchWrap, tabsBar]);
@@ -317,14 +351,18 @@ export function createPopupShell(
     tabsBar,
     dupTabBtn,
     allTabBtn,
+    savedTabBtn,
     historyTabBtn,
     dupTabLabel,
     allTabLabelText,
     allTabSr,
+    savedTabLabelText,
+    savedTabSr,
     historyTabLabelText,
     historyTabSr,
     dupTabCount,
     allTabCount,
+    savedTabCount,
     historyTabCount,
     contentPanel,
     bulkBar,
@@ -352,6 +390,9 @@ export function syncPopupShellLocale(shell: PopupShell): void {
   shell.allTabBtn.title = t('popup.tabAllTitle');
   shell.allTabLabelText.nodeValue = t('popup.tabAll');
   shell.allTabSr.textContent = t('popup.tabAllSr');
+  shell.savedTabBtn.title = t('popup.tabSavedTitle');
+  shell.savedTabLabelText.nodeValue = t('popup.tabSaved');
+  shell.savedTabSr.textContent = t('popup.tabSavedSr');
   shell.historyTabBtn.title = t('popup.tabHistoryTitle');
   shell.historyTabLabelText.nodeValue = t('popup.tabHistory');
   shell.historyTabSr.textContent = t('popup.tabHistorySr');
@@ -393,7 +434,7 @@ export function syncSearchDecorations(shell: PopupShell, query: string): void {
 export function getRenderedRows(shell: PopupShell): HTMLElement[] {
   return Array.from(
     shell.contentPanel.querySelectorAll<HTMLElement>(
-      '.tab-row[data-tab-id], .history-row[data-batch-id][data-record-id], .command-row[data-command-id]'
+      '.tab-row[data-tab-id], .saved-row[data-session-id][data-saved-tab-id], .history-row[data-batch-id][data-record-id], .command-row[data-command-id]'
     )
   );
 }
@@ -440,7 +481,7 @@ function renderEmptyState(
   title: string,
   desc: string,
   tone: 'success' | 'neutral' = 'success',
-  icon?: 'sparkles' | 'search' | 'undo'
+  icon?: 'sparkles' | 'search' | 'undo' | 'bookmark'
 ): HTMLElement {
   const iconName = icon ?? (tone === 'success' ? 'sparkles' : 'search');
   return el('div', { className: 'empty-state' }, [
@@ -574,9 +615,12 @@ function buildGroupingActions(
 interface SavedRowFocus {
   rowId?: string;
   tabId?: string;
+  sessionId?: string;
+  savedTabId?: string;
   batchId?: string;
   recordId?: string;
   historyAction?: string;
+  savedAction?: string;
   selector: string;
 }
 
@@ -589,32 +633,74 @@ function captureRowFocus(contentPanel: HTMLElement): SavedRowFocus | null {
   if (historyAction) {
     return { historyAction, selector: `[data-history-action="${CSS.escape(historyAction)}"]` };
   }
+  const savedAction = active.dataset.savedAction;
+  if (savedAction) {
+    const sessionId = active.dataset.sessionId;
+    const selector = sessionId
+      ? `[data-saved-action="${CSS.escape(savedAction)}"][data-session-id="${CSS.escape(sessionId)}"]`
+      : `[data-saved-action="${CSS.escape(savedAction)}"]`;
+    return { savedAction, sessionId, selector };
+  }
   const row = active.closest<HTMLElement>(
-    '.tab-row[data-tab-id], .history-row[data-batch-id][data-record-id]'
+    '.tab-row[data-tab-id], .saved-row[data-session-id][data-saved-tab-id], .history-row[data-batch-id][data-record-id]'
   );
   if (!row) return null;
 
   const rowId = row.id || undefined;
   const tabId = row.dataset.tabId;
+  const sessionId = row.dataset.sessionId;
+  const savedTabId = row.dataset.savedTabId;
   const batchId = row.dataset.batchId;
   const recordId = row.dataset.recordId;
-  if (!tabId && (!batchId || !recordId)) return null;
+  if (!tabId && (!sessionId || !savedTabId) && (!batchId || !recordId)) return null;
 
   if (active.matches('.tab-row__checkbox')) {
-    return { rowId, tabId, batchId, recordId, selector: '.tab-row__checkbox' };
+    return {
+      rowId,
+      tabId,
+      sessionId,
+      savedTabId,
+      batchId,
+      recordId,
+      selector: '.tab-row__checkbox',
+    };
   }
   if (active.matches('.tab-row__action-keep')) {
-    return { rowId, tabId, batchId, recordId, selector: '.tab-row__action-keep' };
+    return {
+      rowId,
+      tabId,
+      sessionId,
+      savedTabId,
+      batchId,
+      recordId,
+      selector: '.tab-row__action-keep',
+    };
   }
   if (active.matches('.tab-row__action-close')) {
-    return { rowId, tabId, batchId, recordId, selector: '.tab-row__action-close' };
+    return {
+      rowId,
+      tabId,
+      sessionId,
+      savedTabId,
+      batchId,
+      recordId,
+      selector: '.tab-row__action-close',
+    };
   }
-  return { rowId, tabId, batchId, recordId, selector: '.tab-row__main' };
+  return {
+    rowId,
+    tabId,
+    sessionId,
+    savedTabId,
+    batchId,
+    recordId,
+    selector: '.tab-row__main',
+  };
 }
 
 function restoreRowFocus(contentPanel: HTMLElement, saved: SavedRowFocus | null): boolean {
   if (!saved) return false;
-  if (saved.historyAction) {
+  if (saved.historyAction || saved.savedAction) {
     const actionBtn = contentPanel.querySelector<HTMLElement>(saved.selector);
     if (!actionBtn) return false;
     actionBtn.focus({ preventScroll: true });
@@ -627,6 +713,11 @@ function restoreRowFocus(contentPanel: HTMLElement, saved: SavedRowFocus | null)
   if (!row && saved.tabId) {
     row = contentPanel.querySelector<HTMLElement>(
       `.tab-row[data-tab-id="${CSS.escape(saved.tabId)}"]`
+    );
+  }
+  if (!row && saved.sessionId && saved.savedTabId) {
+    row = contentPanel.querySelector<HTMLElement>(
+      `.saved-row[data-session-id="${CSS.escape(saved.sessionId)}"][data-saved-tab-id="${CSS.escape(saved.savedTabId)}"]`
     );
   }
   if (!row && saved.batchId && saved.recordId) {
@@ -644,9 +735,13 @@ function restoreRowFocus(contentPanel: HTMLElement, saved: SavedRowFocus | null)
 }
 
 function replaceContentNodes(shell: PopupShell, ui: UiState, nodes: Node[]): void {
+  const activeEl = document.activeElement;
+  const hadRenameFocus =
+    activeEl instanceof HTMLElement &&
+    activeEl.matches('.saved-card__title-input') &&
+    shell.contentPanel.contains(activeEl);
   const hadContentFocus =
-    document.activeElement instanceof HTMLElement &&
-    shell.contentPanel.contains(document.activeElement);
+    !hadRenameFocus && activeEl instanceof HTMLElement && shell.contentPanel.contains(activeEl);
   const savedFocus = hadContentFocus ? captureRowFocus(shell.contentPanel) : null;
 
   shell.contentPanel.replaceChildren(...nodes);
@@ -654,6 +749,14 @@ function replaceContentNodes(shell: PopupShell, ui: UiState, nodes: Node[]): voi
 
   if (hadContentFocus && !restoreRowFocus(shell.contentPanel, savedFocus)) {
     if (savedFocus?.historyAction) {
+      return;
+    }
+    if (savedFocus?.savedAction) {
+      const fallbackSaved =
+        shell.contentPanel.querySelector<HTMLElement>('.saved-empty__cta') ??
+        shell.contentPanel.querySelector<HTMLElement>('[data-saved-action="save-window"]') ??
+        shell.searchInput;
+      fallbackSaved.focus({ preventScroll: true });
       return;
     }
     const rows = getRenderedRows(shell);
@@ -681,7 +784,7 @@ export function renderBulkBar(
     document.activeElement instanceof HTMLElement &&
     shell.bulkBar.element.contains(document.activeElement);
 
-  if (isCommandQuery(ui.query) || ui.view === 'history') {
+  if (isCommandQuery(ui.query) || ui.view === 'history' || ui.view === 'saved') {
     shell.bulkBar.update({
       visible: false,
       summary: {
@@ -692,6 +795,7 @@ export function renderBulkBar(
         someVisibleSelected: false,
         allSelectedPinned: false,
         groupableCount: 0,
+        saveableCount: 0,
       },
       visibleTabCount: 0,
       busy: ui.busy,
@@ -777,6 +881,34 @@ export function renderContent(
   const windowLabels = buildWindowLabelMap(data.allTabs, data.currentWindowId);
   const hasQuery = hasFuzzyTokens(ui.query);
   const dupCountMap = buildDuplicateCountByTabId(effectiveGroups);
+
+  if (ui.view === 'saved') {
+    const currentWindowTabs =
+      data.currentWindowId !== WINDOW_ID_NONE
+        ? data.allTabs.filter((tab) => tab.windowId === data.currentWindowId)
+        : [];
+    const isIncognitoWindow = currentWindowTabs.some((tab) => tab.incognito === true);
+    const canSaveCurrentWindow = currentWindowTabs.some(
+      (tab) => tab.incognito !== true && !isOptionsPageUrl(tab.url) && isSavableTabUrl(tab.url)
+    );
+    const savedNodes = renderSavedView({
+      ui,
+      sessions: data.savedSessions ?? [],
+      hasQuery,
+      canSaveCurrentWindow,
+      isIncognitoWindow,
+      onSaveCurrentWindow: () => callbacks.onSaveWindowSession(data.currentWindowId),
+      onRestoreSavedSession: callbacks.onRestoreSavedSession,
+      onStartRenameSession: callbacks.onStartRenameSession,
+      onCommitRenameSession: callbacks.onCommitRenameSession,
+      onCancelRenameSession: callbacks.onCancelRenameSession,
+      onDeleteSavedSession: callbacks.onDeleteSavedSession,
+      renderEmptyState,
+    });
+    replaceContentNodes(shell, ui, savedNodes);
+    renderBulkBar(shell, ui, data, effectiveGroups, []);
+    return;
+  }
 
   if (ui.view === 'history') {
     const historyNodes = renderHistoryView({
@@ -1039,6 +1171,7 @@ export function renderPopup(shell: PopupShell, ui: UiState, callbacks: PopupRend
   const totalExtras = data.totalDuplicateCount;
 
   shell.dupTabCount.textContent = String(groupCount);
+  shell.dupTabCount.dataset.zero = String(groupCount === 0);
   shell.dupTabCount.className =
     groupCount > 0 ? 'view-tab__count view-tab__count--alert' : 'view-tab__count';
   shell.dupTabBtn.title =
@@ -1049,23 +1182,45 @@ export function renderPopup(shell: PopupShell, ui: UiState, callbacks: PopupRend
         })
       : t('popup.dupTabTitleEmpty');
   shell.allTabCount.textContent = String(data.allTabs.length);
+  shell.allTabCount.dataset.zero = String(data.allTabs.length === 0);
+  const savedSessions = data.savedSessions ?? [];
+  const savedTabTotal = savedSessions.reduce((sum, session) => sum + session.tabs.length, 0);
+  shell.savedTabCount.textContent = String(savedSessions.length);
+  shell.savedTabCount.dataset.zero = String(savedSessions.length === 0);
+  shell.savedTabBtn.title =
+    savedSessions.length > 0
+      ? t('popup.savedTabTitle', {
+          sessions: tCount(savedSessions.length, 'session'),
+          tabs: tCount(savedTabTotal, 'tabNom'),
+        })
+      : t('popup.savedTabTitleEmpty');
   const historyTotal = data.undoBatches
     ? data.undoBatches.reduce((sum, batch) => sum + batch.tabs.length, 0)
     : 0;
   shell.historyTabCount.textContent = String(historyTotal);
+  shell.historyTabCount.dataset.zero = String(historyTotal === 0);
 
   const isDupView = ui.view === 'duplicates';
   const isAllView = ui.view === 'all';
+  const isSavedView = ui.view === 'saved';
   const isHistoryView = ui.view === 'history';
   shell.dupTabBtn.setAttribute('aria-selected', String(isDupView));
   shell.dupTabBtn.setAttribute('tabindex', isDupView ? '0' : '-1');
   shell.allTabBtn.setAttribute('aria-selected', String(isAllView));
   shell.allTabBtn.setAttribute('tabindex', isAllView ? '0' : '-1');
+  shell.savedTabBtn.setAttribute('aria-selected', String(isSavedView));
+  shell.savedTabBtn.setAttribute('tabindex', isSavedView ? '0' : '-1');
   shell.historyTabBtn.setAttribute('aria-selected', String(isHistoryView));
   shell.historyTabBtn.setAttribute('tabindex', isHistoryView ? '0' : '-1');
   shell.contentPanel.setAttribute(
     'aria-labelledby',
-    isDupView ? 'tab-btn-duplicates' : isAllView ? 'tab-btn-all' : 'tab-btn-history'
+    isDupView
+      ? 'tab-btn-duplicates'
+      : isAllView
+        ? 'tab-btn-all'
+        : isSavedView
+          ? 'tab-btn-saved'
+          : 'tab-btn-history'
   );
 
   shell.scopeSelect.value = data.settings.scope;

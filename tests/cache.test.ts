@@ -52,6 +52,15 @@ function makePayload(windowId: number, overrides?: Partial<PopupStatePayload>): 
         ],
       },
     ],
+    savedSessions: [
+      {
+        id: 'session-1',
+        title: 'Saved Research',
+        createdAt: 1_000_000,
+        updatedAt: 1_000_000,
+        tabs: [{ id: 'session-1:0', url: 'https://saved.example/', pinned: false }],
+      },
+    ],
     ...overrides,
   };
 }
@@ -61,15 +70,17 @@ describe('popup zero-latency cache', () => {
     vi.unstubAllGlobals();
   });
 
-  it('stores and reads valid cached payloads while stripping undoBatches', () => {
+  it('stores and reads valid cached payloads while stripping undoBatches and savedSessions', () => {
     const now = 1_000_000;
     const map = buildNextCacheMap(undefined, 1, makePayload(1), now);
     expect(map['1']?.payload).not.toHaveProperty('undoBatches');
+    expect(map['1']?.payload).not.toHaveProperty('savedSessions');
     const cached = readValidCachedPayload(map, 1, now + 5_000);
 
     expect(cached).not.toBeNull();
     expect(cached?.currentWindowId).toBe(1);
     expect(cached?.undoBatches).toBeUndefined();
+    expect(cached?.savedSessions).toBeUndefined();
   });
 
   it('normalizes partial or legacy settings schemas with mergeSettings', () => {

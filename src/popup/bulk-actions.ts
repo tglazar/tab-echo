@@ -6,11 +6,13 @@ import {
   toggleSelectAllVisible,
   toggleTabSelection,
 } from '../shared/selection';
-import type {
-  CloseTabsResult,
-  GroupTabsResult,
-  SetTabsPinnedResult,
-  TabSnapshot,
+import {
+  MAX_TABS_PER_SESSION,
+  type CloseTabsResult,
+  type GroupTabsResult,
+  type SaveSessionResult,
+  type SetTabsPinnedResult,
+  type TabSnapshot,
 } from '../shared/types';
 import { copyTextToClipboard } from '../ui/clipboard';
 import type { ToastController } from '../ui/components/toast';
@@ -23,6 +25,7 @@ export interface BulkActionHandlers {
   onToggleSelectAllVisible: () => void;
   onClearSelection: () => void;
   onCloseSelected: () => void;
+  onSaveAndCloseSelected: () => void;
   onGroupSelected: () => void;
   onTogglePinSelected: () => void;
   onCopySelectedUrls: () => void;
@@ -33,12 +36,17 @@ export interface BulkActionDeps {
   ui: UiState;
   getShell: () => PopupShell;
   toast: ToastController;
-  runAction: <T>(fn: () => Promise<T>, onSuccess: (res: T) => void) => Promise<void>;
+  runAction: <T>(
+    fn: () => Promise<T>,
+    onSuccess: (res: T) => void,
+    fallbackErrorMsg?: string
+  ) => Promise<void>;
   onRestoreBatch: (batchId: string) => Promise<void>;
+  onViewSaved: () => void;
 }
 
 export function createBulkActionHandlers(deps: BulkActionDeps): BulkActionHandlers {
-  const { ui, getShell, toast, runAction, onRestoreBatch } = deps;
+  const { ui, getShell, toast, runAction, onRestoreBatch, onViewSaved } = deps;
 
   const toggleSelect = (tab: TabSnapshot, rangeSelect: boolean): void => {
     if (!ui.data || ui.busy) return;
@@ -99,6 +107,56 @@ export function createBulkActionHandlers(deps: BulkActionDeps): BulkActionHandle
           toast.show(t('toast.noSelectedToClose'), 'info');
         }
       }
+    );
+  };
+
+  const saveAndCloseSelected = async (): Promise<void> => {
+    if (!ui.data || ui.selectedTabIds.size === 0) return;
+    const tabIds = Array.from(ui.selectedTabIds);
+
+    await runAction(
+      () =>
+        sendExtensionMessage<SaveSessionResult>({
+          type: 'SAVE_AND_CLOSE_TABS',
+          tabIds,
+          closeTabs: true,
+        }),
+      (res) => {
+        if (res.session) {
+          ui.selectedTabIds.clear();
+          ui.selectionAnchorId = null;
+          let message =
+            res.closedCount > 0
+              ? t('toast.savedAndClosed', { count: tCount(res.closedCount, 'tab') })
+              : t('toast.savedSession', { count: tCount(res.session.tabs.length, 'tabNom') });
+          if (res.skippedIncognitoCount > 0) {
+            message = t('toast.savedSkippedIncognito', {
+              base: message,
+              count: tCount(res.skippedIncognitoCount, 'tab'),
+            });
+          }
+          if (res.truncatedTabCount && res.truncatedTabCount > 0) {
+            message = t('toast.savedTruncatedSuffix', {
+              base: message,
+              max: MAX_TABS_PER_SESSION,
+            });
+          }
+          toast.show(message, 'success', {
+            durationMs: 5000,
+            action: {
+              label: t('toast.viewSaved'),
+              icon: 'bookmark',
+              restoreFocus: false,
+              onClick: onViewSaved,
+            },
+          });
+        } else if (res.skippedIncognitoCount > 0) {
+          toast.show(t('toast.incognitoCannotSave'), 'info', 2800);
+        } else {
+          toast.show(t('toast.noTabsToSave'), 'info', 2200);
+        }
+      },
+      t('error.saveSession')
     );
   };
 
@@ -196,6 +254,7 @@ export function createBulkActionHandlers(deps: BulkActionDeps): BulkActionHandle
     onToggleSelectAllVisible: handleToggleSelectAllVisible,
     onClearSelection: clearSelection,
     onCloseSelected: () => void closeSelected(),
+    onSaveAndCloseSelected: () => void saveAndCloseSelected(),
     onGroupSelected: () => void groupSelected(),
     onTogglePinSelected: () => void togglePinSelected(),
     onCopySelectedUrls: () => void copySelectedTabs('urls'),

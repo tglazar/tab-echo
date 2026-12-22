@@ -1,6 +1,7 @@
 import { getTabDisplayTitle } from './fuzzy';
 import { t, type ResolvedLocale } from './i18n';
 import type { TabSnapshot } from './types';
+import { isSavableTabUrl } from './url-normalizer';
 
 export interface SelectionUpdateResult {
   selectedIds: Set<number>;
@@ -15,6 +16,7 @@ export interface SelectionSummary {
   someVisibleSelected: boolean;
   allSelectedPinned: boolean;
   groupableCount: number;
+  saveableCount: number;
 }
 
 export function toggleTabSelection(
@@ -129,6 +131,9 @@ export function getSelectionSummary(
     visibleSelectedCount > 0 && visibleSelectedCount < uniqueVisible.length;
   const allSelectedPinned = selectedTabs.length > 0 && selectedTabs.every((tab) => tab.pinned);
   const groupableCount = selectedTabs.filter((tab) => !tab.pinned).length;
+  const saveableCount = selectedTabs.filter(
+    (tab) => tab.incognito !== true && isSavableTabUrl(tab.url)
+  ).length;
 
   return {
     selectedTabs,
@@ -138,6 +143,7 @@ export function getSelectionSummary(
     someVisibleSelected,
     allSelectedPinned,
     groupableCount,
+    saveableCount,
   };
 }
 

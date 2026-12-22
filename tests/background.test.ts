@@ -7,6 +7,8 @@ import {
   groupSelectedTabs,
   groupTabsByDomain,
   maybeAutoDedup,
+  saveAndCloseTabs,
+  saveWindowSession,
   setTabsPinned,
 } from '../src/background/actions';
 import { refreshBadge, scheduleBadgeRefresh } from '../src/background/badge';
@@ -29,6 +31,7 @@ import type { TabEchoSettings, UndoBatch } from '../src/shared/types';
 interface MockState {
   sync: Record<string, unknown>;
   session: Record<string, unknown>;
+  local: Record<string, unknown>;
   tabs: chrome.tabs.Tab[];
   groups: chrome.tabGroups.TabGroup[];
   windows: chrome.windows.Window[];
@@ -61,6 +64,7 @@ function setupMockChrome(initialSettings: TabEchoSettings = DEFAULT_SETTINGS) {
   const state: MockState = {
     sync: { [STORAGE_KEY]: initialSettings },
     session: {},
+    local: {},
     tabs: [],
     groups: [],
     windows: [{ id: 1, focused: true, alwaysOnTop: false, incognito: false }],
@@ -89,6 +93,17 @@ function setupMockChrome(initialSettings: TabEchoSettings = DEFAULT_SETTINGS) {
         }),
         remove: vi.fn(async (key: string) => {
           delete state.session[key];
+        }),
+      },
+      local: {
+        get: vi.fn(async (key?: string) =>
+          key ? { [key]: state.local[key] } : { ...state.local }
+        ),
+        set: vi.fn(async (items: Record<string, unknown>) => {
+          Object.assign(state.local, items);
+        }),
+        remove: vi.fn(async (key: string) => {
+          delete state.local[key];
         }),
       },
     },
@@ -806,5 +821,35 @@ describe('background actions and concurrency', () => {
     await registerContextMenus();
     const sysPlTitles = mockChrome.contextMenus.create.mock.calls.map(([item]) => item.title);
     expect(sysPlTitles).toContain('Otwórz w panelu bocznym');
+  });
+
+  it('saves window and selected sessions via actions while excluding options.html and exposing savedSessions in buildPopupState', async () => {
+    const { state } = setupMockChrome({ ...DEFAULT_SETTINGS, language: 'pl' });
+    state.tabs.push(
+      makeChromeTab({
+        id: 1,
+        windowId: 1,
+        index: 0,
+        url: 'chrome-extension://test-id/options.html',
+      }),
+      makeChromeTab({ id: 2, windowId: 1, index: 1, url: 'https://github.com/tglazar/tab-echo' }),
+      makeChromeTab({ id: 3, windowId: 1, index: 2, url: 'https://docs.example/' })
+    );
+
+    const winRes = await saveWindowSession(1);
+    expect(winRes.session?.tabs.map((t) => t.url)).toEqual([
+      'https://github.com/tglazar/tab-echo',
+      'https://docs.example/',
+    ]);
+    expect(winRes.closedCount).toBe(0);
+
+    const popupState = await buildPopupState(1);
+    expect(popupState.savedSessions).toHaveLength(1);
+    expect(popupState.savedSessions![0]!.id).toBe(winRes.session!.id);
+
+    const selRes = await saveAndCloseTabs([2, 2], { closeTabs: true });
+    expect(selRes.session?.tabs).toHaveLength(1);
+    expect(selRes.closedCount).toBe(1);
+    expect(state.tabs.map((t) => t.id)).toEqual([1, 3]);
   });
 });
