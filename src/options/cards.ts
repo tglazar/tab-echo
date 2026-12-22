@@ -88,6 +88,7 @@ const SCOPE_ORDER: readonly DedupScope[] = ['window', 'tab-group', 'all-windows'
 const KEEP_STRATEGY_ORDER: readonly KeepStrategy[] = [
   'active-or-oldest',
   'active-or-newest',
+  'last-accessed',
   'oldest',
   'newest',
 ];
@@ -645,6 +646,18 @@ export function buildProtectionCard(ctx: CardContext): HTMLElement {
     },
   });
 
+  const protectSplitViewToggle = createToggleRow({
+    id: 'protect-split-view',
+    label: t('options.protection.splitViewLabel'),
+    description: t('options.protection.splitViewDesc'),
+    checked: ctx.settings.protectSplitView,
+    onChange: (checked) => {
+      void ctx.persistPatch({ protectSplitView: checked }).catch((err) => {
+        ctx.toast.show(err instanceof Error ? err.message : t('error.saveSettings'), 'error');
+      });
+    },
+  });
+
   const whitelistStatus = el('span', {
     className: 'save-status',
     text: t('options.protection.autoSaveOn'),
@@ -735,6 +748,7 @@ export function buildProtectionCard(ctx: CardContext): HTMLElement {
     el('hr', { className: 'divider' }),
     protectPinnedToggle.element,
     protectAudibleToggle.element,
+    protectSplitViewToggle.element,
     el('hr', { className: 'divider' }),
     el('div', { className: 'field' }, [
       el('label', {

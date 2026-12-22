@@ -73,6 +73,7 @@ const VALID_SCOPES = new Set<DedupScope>(['window', 'tab-group', 'all-windows'])
 const VALID_KEEP_STRATEGIES = new Set<KeepStrategy>([
   'active-or-oldest',
   'active-or-newest',
+  'last-accessed',
   'oldest',
   'newest',
 ]);
@@ -133,6 +134,9 @@ function hasValidRawSettingsFields(candidate: Record<string, unknown>): boolean 
     return false;
   }
   if ('protectAudible' in candidate && typeof candidate.protectAudible !== 'boolean') {
+    return false;
+  }
+  if ('protectSplitView' in candidate && typeof candidate.protectSplitView !== 'boolean') {
     return false;
   }
   if (

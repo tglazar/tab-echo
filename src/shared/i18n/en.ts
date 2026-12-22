@@ -70,6 +70,7 @@ export const EN_MESSAGES = {
   'label.scope.all-windows': 'All windows',
   'label.keep.active-or-oldest': 'Active or oldest (leftmost)',
   'label.keep.active-or-newest': 'Active or newest (rightmost)',
+  'label.keep.last-accessed': 'Most recently used',
   'label.keep.oldest': 'Oldest (leftmost)',
   'label.keep.newest': 'Newest (rightmost)',
 
@@ -77,6 +78,7 @@ export const EN_MESSAGES = {
   'keeper.selected': 'Selected',
   'keeper.active': 'Active',
   'keeper.pinned': 'Pinned',
+  'keeper.lastAccessed': 'Last used',
   'keeper.newest': 'Newest',
   'keeper.oldest': 'Oldest',
   'window.current': 'Current',
@@ -129,6 +131,7 @@ export const EN_MESSAGES = {
   'tab.keepTitleDefault': 'This tab will stay open',
   'tab.pinned': 'Pinned',
   'tab.audible': 'Audio',
+  'tab.splitView': 'Split View',
   'tab.protected': 'Protected',
   'tab.dupCountTitle': 'Identical tabs: {count}',
   'tab.indexTitle': 'Tab strip position: {index}',
@@ -144,7 +147,7 @@ export const EN_MESSAGES = {
   // Duplicate card
   'card.copyCountTitle': 'Copies: {count}',
   'card.protectedPill': '{count} prot.',
-  'card.protectedPillTitle': 'Pinned or audible tabs will not be closed automatically',
+  'card.protectedPillTitle': 'Pinned, audible, or Split View tabs will not be closed automatically',
   'card.highlightMultiTitle': 'Highlight this group’s duplicates across all windows',
   'card.highlightTitle': 'Highlight duplicates on the Chrome tab strip',
   'card.highlightAria': 'Highlight duplicates: {title}',
@@ -153,7 +156,8 @@ export const EN_MESSAGES = {
   'card.closeAria': 'Close {count} for {title}',
   'card.protectedAria': 'All remaining copies of {title} are protected',
   'card.closeTitle': 'Close {count} and keep one ({reason})',
-  'card.protectedTitle': 'All remaining copies are protected (pinned or playing audio)',
+  'card.protectedTitle':
+    'All remaining copies are protected (pinned, playing audio, or in Split View)',
 
   // Bulk bar
   'bulk.selectAllAria': 'Select or deselect all visible tabs',
@@ -501,6 +505,9 @@ export const EN_MESSAGES = {
   'options.protection.pinnedDesc': 'Never automatically close tabs pinned to the tab strip.',
   'options.protection.audibleLabel': 'Protect tabs playing audio',
   'options.protection.audibleDesc': 'Do not close tabs currently playing audio or video.',
+  'options.protection.splitViewLabel': 'Protect Split View tabs',
+  'options.protection.splitViewDesc':
+    'Do not automatically close tabs opened side by side in Chrome Split View (Chrome 140+).',
   'options.protection.whitelistLabel': 'Domain whitelist (ignore duplicates)',
   'options.protection.whitelistHint': 'One domain per line. Matching also includes subdomains.',
   'options.protection.autoSaveOn': 'Auto-save enabled',

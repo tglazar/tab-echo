@@ -1,4 +1,5 @@
 export const WINDOW_ID_NONE = -1;
+export const SPLIT_VIEW_ID_NONE = -1;
 export const SESSION_UNDO_KEY = 'tabecho_undo_batches';
 export const LOCAL_SAVED_SESSIONS_KEY = 'tabecho_saved_sessions_v1';
 export const MAX_SESSION_TITLE_LEN = 80;
@@ -9,7 +10,12 @@ export type UrlMatchMode = 'exact' | 'ignore-hash' | 'strip-tracking' | 'ignore-
 
 export type DedupScope = 'window' | 'tab-group' | 'all-windows';
 
-export type KeepStrategy = 'active-or-oldest' | 'active-or-newest' | 'oldest' | 'newest';
+export type KeepStrategy =
+  | 'active-or-oldest'
+  | 'active-or-newest'
+  | 'last-accessed'
+  | 'oldest'
+  | 'newest';
 
 export interface AutoDedupSettings {
   enabled: boolean;
@@ -40,6 +46,7 @@ export interface TabEchoSettings {
   keepStrategy: KeepStrategy;
   protectPinned: boolean;
   protectAudible: boolean;
+  protectSplitView: boolean;
   whitelistDomains: string[];
   autoDedup: AutoDedupSettings;
   domainGrouping: DomainGroupingSettings;
@@ -55,6 +62,7 @@ export interface TabEchoSettingsPatch {
   keepStrategy?: KeepStrategy;
   protectPinned?: boolean;
   protectAudible?: boolean;
+  protectSplitView?: boolean;
   whitelistDomains?: string[];
   autoDedup?: Partial<AutoDedupSettings>;
   domainGrouping?: Partial<DomainGroupingSettings>;
@@ -72,6 +80,7 @@ export interface TabSnapshot {
   audible: boolean;
   incognito?: boolean;
   groupId: number;
+  splitViewId?: number;
   lastAccessed?: number;
 }
 
@@ -138,6 +147,7 @@ export interface ClosedTabRecord {
   index: number;
   pinned: boolean;
   groupId: number;
+  splitViewId?: number;
   incognito?: boolean;
 }
 

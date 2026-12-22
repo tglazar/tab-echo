@@ -852,4 +852,56 @@ describe('background actions and concurrency', () => {
     expect(selRes.closedCount).toBe(1);
     expect(state.tabs.map((t) => t.id)).toEqual([1, 3]);
   });
+
+  it('captures valid splitViewId in toTabSnapshot and protects Split View tabs in closeDuplicates and maybeAutoDedup', async () => {
+    const { state } = setupMockChrome({
+      ...DEFAULT_SETTINGS,
+      autoDedup: { enabled: true, focusExisting: false },
+      protectSplitView: true,
+    });
+
+    const inSplit = toTabSnapshot(
+      makeChromeTab({ id: 1, url: 'https://split.example/', splitViewId: 0 })
+    );
+    const inPositiveSplit = toTabSnapshot(
+      makeChromeTab({ id: 2, url: 'https://split.example/', splitViewId: 5 })
+    );
+    const notInSplit = toTabSnapshot(
+      makeChromeTab({ id: 3, url: 'https://split.example/', splitViewId: -1 })
+    );
+    const omittedSplit = toTabSnapshot(makeChromeTab({ id: 4, url: 'https://split.example/' }));
+
+    expect(inSplit?.splitViewId).toBe(0);
+    expect(inPositiveSplit?.splitViewId).toBe(5);
+    expect(notInSplit).not.toHaveProperty('splitViewId');
+    expect(omittedSplit).not.toHaveProperty('splitViewId');
+
+    state.tabs.push(
+      makeChromeTab({
+        id: 1,
+        windowId: 1,
+        index: 0,
+        url: 'https://split.example/',
+        splitViewId: 5,
+      }),
+      makeChromeTab({
+        id: 2,
+        windowId: 1,
+        index: 1,
+        url: 'https://split.example/',
+        splitViewId: 5,
+      }),
+      makeChromeTab({ id: 3, windowId: 1, index: 2, url: 'https://split.example/' })
+    );
+
+    const closeRes = await closeDuplicates();
+    expect(closeRes.closedCount).toBe(1);
+    expect(closeRes.protectedCount).toBe(1);
+    expect(state.tabs.map((t) => t.id)).toEqual([1, 2]);
+
+    await maybeAutoDedup(
+      makeChromeTab({ id: 4, windowId: 1, index: 3, url: 'https://split.example/', splitViewId: 8 })
+    );
+    expect(state.tabs.map((t) => t.id)).toEqual([1, 2]);
+  });
 });

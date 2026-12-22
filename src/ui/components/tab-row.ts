@@ -1,3 +1,4 @@
+import { isInSplitView } from '../../shared/dedup';
 import { getTabDisplayTitle } from '../../shared/fuzzy';
 import { t } from '../../shared/i18n';
 import type { TabSnapshot } from '../../shared/types';
@@ -91,7 +92,10 @@ export function createTabRow(options: TabRowOptions): HTMLElement {
   if (tab.audible) {
     pills.push(el('span', { className: 'pill pill--warning', text: t('tab.audible') }));
   }
-  if (options.isProtected && !tab.pinned && !tab.audible) {
+  if (isInSplitView(tab)) {
+    pills.push(el('span', { className: 'pill pill--warning', text: t('tab.splitView') }));
+  }
+  if (options.isProtected && !tab.pinned && !tab.audible && !isInSplitView(tab)) {
     pills.push(el('span', { className: 'pill pill--neutral', text: t('tab.protected') }));
   }
   if (options.duplicateCount && options.duplicateCount > 1) {
