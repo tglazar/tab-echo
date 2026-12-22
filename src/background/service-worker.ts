@@ -15,6 +15,7 @@ import {
   type TabEchoSettings,
 } from '../shared/types';
 import {
+  buildExportData,
   buildPopupState,
   closeDuplicates,
   closeTabs,
@@ -24,6 +25,7 @@ import {
   highlightDuplicatesForTab,
   highlightTabs,
   maybeAutoDedup,
+  resolveWindowIncognito,
   setTabsPinned,
   switchToTab,
   ungroupAllTabs,
@@ -47,7 +49,13 @@ import {
 } from './context-menus';
 import { syncActionSurface } from './side-panel';
 import { toTabSnapshot } from './snapshots';
-import { clearRestoredTabGuard, recordUndoBatch, restoreClosedTabs } from './undo';
+import {
+  clearRestoredTabGuard,
+  clearUndoHistory,
+  deleteUndoBatch,
+  recordUndoBatch,
+  restoreClosedTabs,
+} from './undo';
 
 let suppressNextSyncChange = false;
 
@@ -119,7 +127,7 @@ async function handleMessage(message: ExtensionMessage): Promise<ExtensionRespon
         const rawTab = await chrome.tabs.get(message.tabId);
         const snapshot = toTabSnapshot(rawTab);
         if (snapshot) {
-          undoBatchId = await recordUndoBatch([snapshot]);
+          undoBatchId = await recordUndoBatch([snapshot], 'single');
         }
       } catch {
         // Tab may already be closing or inaccessible
@@ -150,8 +158,23 @@ async function handleMessage(message: ExtensionMessage): Promise<ExtensionRespon
       return { ok: true, data };
     }
     case 'RESTORE_CLOSED_TABS': {
-      const data = await restoreClosedTabs(message.batchId);
+      const includeIncognito = await resolveWindowIncognito(message.windowId);
+      const data = await restoreClosedTabs(message.batchId, message.recordIds, includeIncognito);
       return { ok: true, data };
+    }
+    case 'GET_EXPORT_DATA': {
+      const data = await buildExportData(message.scope, message.windowId);
+      return { ok: true, data };
+    }
+    case 'DELETE_UNDO_BATCH': {
+      const includeIncognito = await resolveWindowIncognito(message.windowId);
+      await deleteUndoBatch(message.batchId, includeIncognito);
+      return { ok: true, data: null };
+    }
+    case 'CLEAR_UNDO_HISTORY': {
+      const includeIncognito = await resolveWindowIncognito(message.windowId);
+      await clearUndoHistory(includeIncognito);
+      return { ok: true, data: null };
     }
     case 'SWITCH_TO_TAB': {
       await switchToTab(message.tabId, message.windowId);

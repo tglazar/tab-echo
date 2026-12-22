@@ -1,3 +1,12 @@
+import {
+  MAX_IMPORT_FILE_BYTES,
+  buildExportFilename,
+  formatTabsExport,
+  parseSettingsBackup,
+  serializeSettingsBackup,
+  type TabExportFormat,
+} from '../shared/export-import';
+import { countLabelPl } from '../shared/pluralize';
 import { clampMinTabs, parseWhitelistInput } from '../shared/settings';
 import {
   DENSITY_MODE_LABELS,
@@ -7,17 +16,22 @@ import {
   THEME_MODE_LABELS,
   type DedupScope,
   type DensityMode,
+  type DuplicateGroup,
   type KeepStrategy,
   type OpenSurface,
   type TabEchoSettings,
   type TabEchoSettingsPatch,
+  type TabSnapshot,
   type ThemeMode,
   type UrlMatchMode,
 } from '../shared/types';
+import { copyTextToClipboard } from '../ui/clipboard';
 import { createButton } from '../ui/components/button';
 import { createIcon, el, type IconName } from '../ui/components/dom';
 import type { ToastController } from '../ui/components/toast';
 import { createToggleRow } from '../ui/components/toggle-switch';
+import { downloadTextFile } from '../ui/download';
+import { sendExtensionMessage } from '../ui/messaging';
 import { applyDensity, applyTheme, getSystemScheme } from '../ui/theme';
 
 const MATCH_MODE_OPTIONS: Array<{ value: UrlMatchMode; title: string; desc: string }> = [
@@ -70,6 +84,7 @@ export interface CardContext {
     successMsg?: string,
     showToast?: boolean
   ) => Promise<TabEchoSettings>;
+  onReplaceSettings: (settings: TabEchoSettings) => void;
   toast: ToastController;
   setWhitelistTimer: (timer: number | undefined) => void;
   getWhitelistTimer: () => number | undefined;
@@ -638,6 +653,248 @@ export function buildGroupingCard(ctx: CardContext): HTMLElement {
     domainGroupingToggle.element,
     el('hr', { className: 'divider' }),
     groupingDetails,
+  ]);
+}
+
+export function buildBackupCard(ctx: CardContext): HTMLElement {
+  const fileInput = el('input', {
+    className: 'visually-hidden',
+    attrs: {
+      type: 'file',
+      accept: '.json,application/json',
+      tabindex: '-1',
+      'aria-hidden': 'true',
+    },
+  });
+
+  fileInput.addEventListener('change', async () => {
+    const file = fileInput.files?.[0];
+    fileInput.value = '';
+    if (!file) return;
+
+    if (file.size > MAX_IMPORT_FILE_BYTES) {
+      ctx.toast.show('Plik jest zbyt duży (maks. 1 MB)', 'error', 3000);
+      return;
+    }
+
+    let rawText: string;
+    try {
+      rawText = await file.text();
+    } catch {
+      ctx.toast.show('Nie udało się odczytać wybranego pliku', 'error', 3000);
+      return;
+    }
+
+    const parsed = parseSettingsBackup(rawText);
+    if (!parsed.ok) {
+      ctx.toast.show(parsed.error, 'error', 3600);
+      return;
+    }
+
+    const previous = structuredClone(ctx.getSettings() ?? ctx.settings);
+    try {
+      const saved = await ctx.persistPatch(parsed.settings, 'Zaimportowano ustawienia', false);
+      ctx.onReplaceSettings(saved);
+      ctx.toast.show('Zaimportowano ustawienia i białą listę domen', 'success', {
+        durationMs: 6000,
+        action: {
+          label: 'Cofnij',
+          onClick: async () => {
+            try {
+              const restored = await ctx.persistPatch(
+                previous,
+                'Przywrócono poprzednie ustawienia',
+                false
+              );
+              ctx.onReplaceSettings(restored);
+              ctx.toast.show('Przywrócono poprzednie ustawienia', 'success', 2000);
+            } catch (err) {
+              ctx.toast.show(
+                err instanceof Error ? err.message : 'Nie udało się cofnąć importu',
+                'error'
+              );
+            }
+          },
+        },
+      });
+    } catch (err) {
+      ctx.toast.show(
+        err instanceof Error ? err.message : 'Nie udało się zapisać zaimportowanych ustawień',
+        'error'
+      );
+    }
+  });
+
+  const exportSettingsBtn = createButton({
+    label: 'Eksportuj ustawienia (.json)',
+    icon: 'download',
+    variant: 'secondary',
+    size: 'sm',
+    onClick: () => {
+      const current = ctx.getSettings() ?? ctx.settings;
+      const content = serializeSettingsBackup(current);
+      const filename = buildExportFilename('settings', 'json');
+      const ok = downloadTextFile(filename, content, 'application/json;charset=utf-8');
+      ctx.toast.show(
+        ok ? `Pobrano kopię ustawień (${filename})` : 'Nie udało się pobrać pliku ustawień',
+        ok ? 'success' : 'error',
+        2600
+      );
+    },
+  });
+
+  const importSettingsBtn = createButton({
+    label: 'Importuj ustawienia (.json)',
+    icon: 'upload',
+    variant: 'secondary',
+    size: 'sm',
+    onClick: () => {
+      fileInput.click();
+    },
+  });
+
+  const exportScopeSelect = el(
+    'select',
+    { id: 'export-scope-select', className: 'field__select', attrs: { name: 'exportScope' } },
+    [
+      el('option', {
+        text: 'Otwarte karty (wszystkie okna)',
+        attrs: { value: 'all' },
+      }),
+      el('option', {
+        text: 'Grupy duplikatów (wszystkie okna)',
+        attrs: { value: 'duplicates' },
+      }),
+    ]
+  );
+
+  const exportFormatSelect = el(
+    'select',
+    { id: 'export-format-select', className: 'field__select', attrs: { name: 'exportFormat' } },
+    [
+      el('option', { text: 'Markdown (.md)', attrs: { value: 'markdown' } }),
+      el('option', { text: 'Lista URL (.txt)', attrs: { value: 'urls' } }),
+      el('option', { text: 'JSON (.json)', attrs: { value: 'json' } }),
+    ]
+  );
+
+  const runTabsExport = async (mode: 'download' | 'copy') => {
+    const scope = exportScopeSelect.value as 'all' | 'duplicates';
+    const format = exportFormatSelect.value as TabExportFormat;
+    let windowId: number | undefined;
+    try {
+      const win = await chrome.windows?.getCurrent?.();
+      windowId = win?.id;
+    } catch {
+      windowId = undefined;
+    }
+    try {
+      const exportData = await sendExtensionMessage<{
+        tabs: TabSnapshot[];
+        groups: DuplicateGroup[];
+      }>({ type: 'GET_EXPORT_DATA', scope, windowId });
+      const exported = formatTabsExport({
+        tabs: exportData.tabs,
+        groups: scope === 'duplicates' ? exportData.groups : undefined,
+        format,
+        scope,
+      });
+
+      if (exported.count === 0) {
+        ctx.toast.show(
+          scope === 'duplicates'
+            ? 'Brak duplikatów do wyeksportowania'
+            : 'Brak otwartych kart do wyeksportowania',
+          'info',
+          2200
+        );
+        return;
+      }
+
+      if (mode === 'copy') {
+        const ok = await copyTextToClipboard(exported.content);
+        ctx.toast.show(
+          ok
+            ? `Skopiowano ${countLabelPl(exported.count, ['kartę', 'karty', 'kart'])}`
+            : 'Nie udało się skopiować do schowka',
+          ok ? 'success' : 'error',
+          2200
+        );
+        return;
+      }
+
+      const prefix = scope === 'duplicates' ? 'duplicates' : 'tabs';
+      const filename = buildExportFilename(prefix, exported.extension);
+      const ok = downloadTextFile(filename, exported.content, exported.mimeType);
+      ctx.toast.show(
+        ok
+          ? `Wyeksportowano ${countLabelPl(exported.count, ['kartę', 'karty', 'kart'])} (${filename})`
+          : 'Nie udało się pobrać pliku eksportu',
+        ok ? 'success' : 'error',
+        2600
+      );
+    } catch (err) {
+      ctx.toast.show(
+        err instanceof Error ? err.message : 'Nie udało się pobrać listy kart',
+        'error'
+      );
+    }
+  };
+
+  return el('section', { className: 'options-card' }, [
+    el('div', { className: 'options-card__header' }, [
+      el('h2', { className: 'options-card__title', text: 'Kopia zapasowa i eksport' }),
+      el('p', {
+        className: 'options-card__desc',
+        text: 'Wszystkie operacje działają w 100% lokalnie — bez wysyłania danych poza przeglądarkę.',
+      }),
+    ]),
+    el('div', { className: 'field' }, [
+      el('span', { className: 'field__label', text: 'Ustawienia i biała lista domen' }),
+      el('p', {
+        className: 'field__hint',
+        text: 'Zapisz aktualną konfigurację do pliku JSON lub przywróć ją z kopii zapasowej (maks. 1 MB).',
+      }),
+      el('div', { className: 'backup-actions' }, [exportSettingsBtn, importSettingsBtn, fileInput]),
+    ]),
+    el('hr', { className: 'divider' }),
+    el('div', { className: 'field' }, [
+      el('span', { className: 'field__label', text: 'Eksport otwartych kart i duplikatów' }),
+      el('div', { className: 'export-controls' }, [
+        el('div', { className: 'field export-controls__field' }, [
+          el('label', {
+            className: 'visually-hidden',
+            text: 'Zakres eksportu kart',
+            attrs: { for: 'export-scope-select' },
+          }),
+          wrapSelect(exportScopeSelect),
+        ]),
+        el('div', { className: 'field export-controls__field' }, [
+          el('label', {
+            className: 'visually-hidden',
+            text: 'Format eksportu kart',
+            attrs: { for: 'export-format-select' },
+          }),
+          wrapSelect(exportFormatSelect),
+        ]),
+      ]),
+      el('div', { className: 'backup-actions' }, [
+        createButton({
+          label: 'Pobierz plik',
+          icon: 'download',
+          variant: 'bezeled',
+          size: 'sm',
+          onClick: () => void runTabsExport('download'),
+        }),
+        createButton({
+          label: 'Kopiuj',
+          icon: 'copy',
+          variant: 'secondary',
+          size: 'sm',
+          onClick: () => void runTabsExport('copy'),
+        }),
+      ]),
+    ]),
   ]);
 }
 

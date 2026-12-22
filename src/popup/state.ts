@@ -2,16 +2,36 @@ import { applyKeeperOverride } from '../shared/dedup';
 import {
   fuzzyMatchGroupDetailed,
   fuzzyMatchTab,
+  fuzzyMatchTabFields,
   hasFuzzyTokens,
   prepareFuzzyQuery,
   type GroupFuzzyMatch,
   type TabFuzzyMatch,
 } from '../shared/fuzzy';
-import type { DuplicateGroup, PopupStatePayload, TabSnapshot } from '../shared/types';
+import type {
+  ClosedTabRecord,
+  DuplicateGroup,
+  PopupStatePayload,
+  TabSnapshot,
+  UndoBatch,
+} from '../shared/types';
 import { formatDisplayUrl } from '../shared/url-normalizer';
 import { isCommandQuery, type CommandItem } from './commands';
 
-export type ActiveView = 'duplicates' | 'all';
+export type ActiveView = 'duplicates' | 'all' | 'history';
+
+export interface HistoryRecordMatch {
+  record: ClosedTabRecord;
+  displayTitle: string;
+  displayUrl: string;
+  titleIndices: number[];
+  urlIndices: number[];
+}
+
+export interface HistoryBatchMatch {
+  batch: UndoBatch;
+  records: HistoryRecordMatch[];
+}
 
 export interface UiState {
   data: PopupStatePayload | null;
@@ -23,6 +43,7 @@ export interface UiState {
   selectionAnchorId: number | null;
   focusedRowIndex: number;
   renderedCommands: CommandItem[];
+  confirmClearHistory: boolean;
 }
 
 export function createInitialUiState(): UiState {
@@ -36,6 +57,7 @@ export function createInitialUiState(): UiState {
     selectionAnchorId: null,
     focusedRowIndex: -1,
     renderedCommands: [],
+    confirmClearHistory: false,
   };
 }
 
@@ -160,9 +182,39 @@ export function getRemainingMatchingTabs(
   return getFilteredTabResults(ui).filter((match) => !groupTabIds.has(match.tab.id));
 }
 
+export function getFilteredUndoBatches(
+  batches: readonly UndoBatch[],
+  query: string
+): HistoryBatchMatch[] {
+  const prepared = prepareFuzzyQuery(getTabSearchQuery(query));
+  const results: HistoryBatchMatch[] = [];
+
+  for (const batch of batches) {
+    const records: HistoryRecordMatch[] = [];
+    for (const record of batch.tabs) {
+      const match = fuzzyMatchTabFields(prepared, record, formatDisplayUrl(record.url, 60));
+      if (!match) continue;
+
+      records.push({
+        record,
+        displayTitle: match.displayTitle,
+        displayUrl: match.displayUrl,
+        titleIndices: match.titleIndices,
+        urlIndices: match.urlIndices,
+      });
+    }
+
+    if (records.length > 0) {
+      results.push({ batch, records });
+    }
+  }
+
+  return results;
+}
+
 export function getVisibleTabIds(ui: UiState, effectiveGroups: DuplicateGroup[]): number[] {
   const data = ui.data;
-  if (!data) return [];
+  if (!data || ui.view === 'history') return [];
 
   const searchQuery = getTabSearchQuery(ui.query);
 

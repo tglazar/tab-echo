@@ -1,5 +1,11 @@
+import {
+  buildExportFilename,
+  formatTabsExport,
+  type TabExportFormat,
+  type TabExportScope,
+} from '../shared/export-import';
 import { countLabelPl } from '../shared/pluralize';
-import { pruneSelection } from '../shared/selection';
+import { getOrderedSelectedTabs, pruneSelection } from '../shared/selection';
 import {
   DENSITY_MODE_LABELS,
   OPEN_SURFACE_LABELS,
@@ -23,6 +29,7 @@ import {
   type UngroupAllResult,
 } from '../shared/types';
 import { createToastController } from '../ui/components/toast';
+import { downloadTextFile } from '../ui/download';
 import { sendExtensionMessage } from '../ui/messaging';
 import {
   applyDensity,
@@ -37,6 +44,7 @@ import { bindKeyboardShortcuts } from './keyboard';
 import {
   createInitialUiState,
   getEffectiveGroups,
+  getVisibleTabIds,
   pruneKeeperOverrides,
   type ActiveView,
 } from './state';
@@ -58,10 +66,12 @@ if (!root) {
 
 const isSidePanel = document.documentElement.classList.contains('is-sidepanel');
 let hostWindowId: number | undefined;
+let isHostWindowIncognito = false;
 let canUsePopupCache = false;
 let didCacheInSidePanel = false;
 let hasLiveState = false;
 let windowContextPromise: Promise<void> | null = null;
+let clearHistoryConfirmTimer: number | undefined;
 
 function ensureWindowContext(): Promise<void> {
   if (windowContextPromise) return windowContextPromise;
@@ -75,13 +85,32 @@ function ensureWindowContext(): Promise<void> {
       if (win.id !== undefined) {
         hostWindowId = win.id;
       }
+      isHostWindowIncognito = win.incognito === true;
       // Fail-closed: enable local popup cache only after confirming a non-Incognito window.
       canUsePopupCache = win.incognito === false;
     })
     .catch(() => {
+      isHostWindowIncognito = false;
       canUsePopupCache = false;
     });
   return windowContextPromise;
+}
+
+function resetClearHistoryConfirmTimer(): void {
+  if (clearHistoryConfirmTimer !== undefined) {
+    window.clearTimeout(clearHistoryConfirmTimer);
+    clearHistoryConfirmTimer = undefined;
+  }
+}
+
+function cancelClearHistoryConfirm(restoreFocus = false): void {
+  resetClearHistoryConfirmTimer();
+  if (!ui.confirmClearHistory) return;
+  ui.confirmClearHistory = false;
+  render();
+  if (restoreFocus) {
+    shell.contentPanel.querySelector<HTMLElement>('[data-history-action="clear"]')?.focus();
+  }
 }
 
 const toast = createToastController(document.body);
@@ -99,7 +128,20 @@ const bulkActions = createBulkActionHandlers({
 const callbacks: PopupRenderCallbacks = {
   onCloseAll: () => void handleCloseAll(),
   onHighlightActiveDuplicates: () => void handleHighlightActiveDuplicates(),
-  onRestoreUndo: (batchId) => void handleRestoreBatch(batchId),
+  onRestoreUndo: (batchId, recordIds) => void handleRestoreBatch(batchId, recordIds),
+  onDeleteUndoBatch: (batchId) => void handleDeleteUndoBatch(batchId),
+  onRequestClearHistory: () => {
+    resetClearHistoryConfirmTimer();
+    ui.confirmClearHistory = true;
+    render();
+    shell.contentPanel.querySelector<HTMLElement>('[data-history-action="cancel"]')?.focus();
+    clearHistoryConfirmTimer = window.setTimeout(() => {
+      cancelClearHistoryConfirm(false);
+    }, 5000);
+  },
+  onCancelClearHistory: () => cancelClearHistoryConfirm(true),
+  onClearUndoHistory: () => void handleClearUndoHistory(),
+  onExportTabs: (scope, format) => handleExportTabs(scope, format),
   onSidePanelAction: () => void handleSidePanelAction(),
   onOpenOptions: () => void chrome.runtime.openOptionsPage(),
   onGroupByDomain: (windowId) => void handleGroupByDomain(windowId),
@@ -213,12 +255,14 @@ async function runAction<T>(fn: () => Promise<T>, onSuccess: (res: T) => void): 
   }
 }
 
-async function handleRestoreBatch(batchId: string): Promise<void> {
+async function handleRestoreBatch(batchId: string, recordIds?: string[]): Promise<void> {
   await runAction(
     () =>
       sendExtensionMessage<RestoreClosedTabsResult>({
         type: 'RESTORE_CLOSED_TABS',
         batchId,
+        recordIds,
+        windowId: hostWindowId,
       }),
     (res) => {
       if (res.restoredCount > 0) {
@@ -231,6 +275,81 @@ async function handleRestoreBatch(batchId: string): Promise<void> {
         toast.show('Nie udało się przywrócić kart', 'info', 2200);
       }
     }
+  );
+}
+
+async function handleDeleteUndoBatch(batchId: string): Promise<void> {
+  await runAction(
+    () =>
+      sendExtensionMessage<null>({
+        type: 'DELETE_UNDO_BATCH',
+        batchId,
+        windowId: hostWindowId,
+      }),
+    () => {
+      toast.show('Usunięto partię z historii', 'info', 1800);
+    }
+  );
+}
+
+async function handleClearUndoHistory(): Promise<void> {
+  resetClearHistoryConfirmTimer();
+  ui.confirmClearHistory = false;
+  await runAction(
+    () =>
+      sendExtensionMessage<null>({
+        type: 'CLEAR_UNDO_HISTORY',
+        windowId: hostWindowId,
+      }),
+    () => {
+      toast.show('Wyczyszczono historię zamkniętych kart', 'success', 2000);
+    }
+  );
+}
+
+function handleExportTabs(scope: TabExportScope, format: TabExportFormat): void {
+  if (!ui.data) return;
+  const effectiveGroups = getEffectiveGroups(ui.data, ui.keeperOverrides);
+  const visibleIds = getVisibleTabIds(ui, effectiveGroups);
+  const allowIncognito = isHostWindowIncognito;
+  const rawTabs =
+    scope === 'selected'
+      ? getOrderedSelectedTabs(ui.selectedTabIds, visibleIds, ui.data.allTabs)
+      : ui.data.allTabs;
+  const tabs = allowIncognito ? rawTabs : rawTabs.filter((tab) => tab.incognito !== true);
+  const groups =
+    scope === 'duplicates'
+      ? allowIncognito
+        ? effectiveGroups
+        : effectiveGroups
+            .map((group) => ({
+              ...group,
+              tabs: group.tabs.filter((tab) => tab.incognito !== true),
+            }))
+            .filter((group) => group.tabs.length > 1)
+      : undefined;
+  const exported = formatTabsExport({
+    tabs,
+    groups,
+    format,
+    scope,
+  });
+
+  if (exported.count === 0) {
+    toast.show('Brak kart do wyeksportowania', 'info', 2000);
+    return;
+  }
+
+  const prefix =
+    scope === 'duplicates' ? 'duplicates' : scope === 'selected' ? 'selected-tabs' : 'tabs';
+  const filename = buildExportFilename(prefix, exported.extension);
+  const ok = downloadTextFile(filename, exported.content, exported.mimeType);
+  toast.show(
+    ok
+      ? `Wyeksportowano ${countLabelPl(exported.count, ['kartę', 'karty', 'kart'])} (${filename})`
+      : 'Nie udało się pobrać pliku eksportu',
+    ok ? 'success' : 'error',
+    2600
   );
 }
 
@@ -612,22 +731,31 @@ async function handleSetScope(next: DedupScope): Promise<void> {
 }
 
 function switchView(next: ActiveView, focusTabButton = false): void {
+  const focusTarget =
+    next === 'duplicates'
+      ? shell.dupTabBtn
+      : next === 'all'
+        ? shell.allTabBtn
+        : shell.historyTabBtn;
   if (ui.view === next) {
     if (focusTabButton) {
-      (next === 'duplicates' ? shell.dupTabBtn : shell.allTabBtn).focus();
+      focusTarget.focus();
     }
     return;
   }
   ui.view = next;
   ui.focusedRowIndex = -1;
+  resetClearHistoryConfirmTimer();
+  ui.confirmClearHistory = false;
   render();
   if (focusTabButton) {
-    (next === 'duplicates' ? shell.dupTabBtn : shell.allTabBtn).focus();
+    focusTarget.focus();
   }
 }
 
 shell.dupTabBtn.addEventListener('click', () => switchView('duplicates'));
 shell.allTabBtn.addEventListener('click', () => switchView('all'));
+shell.historyTabBtn.addEventListener('click', () => switchView('history'));
 shell.scopeSelect.addEventListener('change', () => {
   void handleSetScope(shell.scopeSelect.value as DedupScope);
 });
@@ -635,6 +763,10 @@ shell.scopeSelect.addEventListener('change', () => {
 shell.searchInput.addEventListener('input', () => {
   ui.query = shell.searchInput.value;
   ui.focusedRowIndex = -1;
+  if (ui.confirmClearHistory) {
+    resetClearHistoryConfirmTimer();
+    ui.confirmClearHistory = false;
+  }
   syncSearchDecorations(shell, ui.query);
   if (ui.data) {
     renderContent(shell, ui, ui.data, getEffectiveGroups(ui.data, ui.keeperOverrides), callbacks);
@@ -658,6 +790,7 @@ bindKeyboardShortcuts({
   onExecuteCommand: (command) => handleExecuteCommand(command),
   onOpenCommandPalette: openCommandPalette,
   onClearSearch: (focusInput) => clearSearch(focusInput ?? true, true),
+  onCancelClearHistory: () => cancelClearHistoryConfirm(true),
 });
 
 subscribeExternalThemeChanges((theme) => {

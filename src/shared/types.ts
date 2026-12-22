@@ -79,10 +79,7 @@ export interface DuplicateGroup {
   windowIds: number[];
 }
 
-export interface UndoBatchSummary {
-  id: string;
-  tabCount: number;
-}
+export type UndoBatchSource = 'duplicates' | 'bulk' | 'single';
 
 export interface PopupStatePayload {
   settings: TabEchoSettings;
@@ -92,20 +89,24 @@ export interface PopupStatePayload {
   totalDuplicateCount: number;
   allWindowsDuplicateCount: number;
   allTabs: TabSnapshot[];
-  latestUndoBatch?: UndoBatchSummary;
+  undoBatches?: UndoBatch[];
 }
 
 export interface ClosedTabRecord {
+  id: string;
   url: string;
+  title?: string;
   windowId: number;
   index: number;
   pinned: boolean;
   groupId: number;
+  incognito?: boolean;
 }
 
 export interface UndoBatch {
   id: string;
   createdAt: number;
+  source?: UndoBatchSource;
   tabs: ClosedTabRecord[];
 }
 
@@ -169,7 +170,10 @@ export type ExtensionMessage =
   | { type: 'CLOSE_TABS'; tabIds: number[] }
   | { type: 'GROUP_TABS'; tabIds: number[]; title?: string }
   | { type: 'SET_TABS_PINNED'; tabIds: number[]; pinned: boolean }
-  | { type: 'RESTORE_CLOSED_TABS'; batchId: string }
+  | { type: 'RESTORE_CLOSED_TABS'; batchId: string; recordIds?: string[]; windowId?: number }
+  | { type: 'DELETE_UNDO_BATCH'; batchId: string; windowId?: number }
+  | { type: 'CLEAR_UNDO_HISTORY'; windowId?: number }
+  | { type: 'GET_EXPORT_DATA'; scope: 'all' | 'duplicates'; windowId?: number }
   | { type: 'SWITCH_TO_TAB'; tabId: number; windowId: number }
   | { type: 'GROUP_BY_DOMAIN'; windowId?: number }
   | { type: 'UNGROUP_ALL'; windowId?: number }

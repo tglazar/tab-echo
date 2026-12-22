@@ -182,7 +182,15 @@ html.is-sidepanel body,
 }
 
 /* View tab count badge (base segmented control styles live in components.css) */
+.view-tab__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .view-tab__count {
+  flex-shrink: 0;
   padding: 0 6px;
   border-radius: var(--radius-pill);
   font-size: 10.5px;
@@ -259,6 +267,62 @@ html.density-compact .popup-content > * + * {
   text-transform: none;
   letter-spacing: 0;
   color: var(--text-subtle);
+}
+
+/* History view */
+.history-summary {
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.history-summary > span:first-child {
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.history-summary__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.history-card__header {
+  align-items: center;
+}
+
+.history-card__meta {
+  gap: 2px;
+}
+
+.history-card__title {
+  font-size: 12.5px;
+}
+
+.history-card__time {
+  font-size: 11px;
+  color: var(--text-subtle);
+  font-variant-numeric: tabular-nums;
+}
+
+.history-row__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  border-radius: 6px;
+  background: var(--surface-alt);
+  color: var(--text-muted);
+}
+
+html.density-compact .history-card__header {
+  padding-block: 7px;
+}
+
+.history-row .tab-row__main {
+  cursor: pointer;
 }
 
 .section-hint {
@@ -559,6 +623,17 @@ html.density-compact .popup-content > * + * {
   .summary-line__hint,
   .command-row__kbd {
     display: none;
+  }
+
+  .view-tabs .segmented-control__item {
+    padding: 0 6px;
+    gap: 4px;
+    font-size: 11.5px;
+  }
+
+  .view-tab__count {
+    padding: 0 5px;
+    font-size: 10px;
   }
 
   .bulk-bar {

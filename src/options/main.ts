@@ -19,6 +19,7 @@ import {
 import {
   buildAppearanceCard,
   buildAutomationCard,
+  buildBackupCard,
   buildGroupingCard,
   buildMatchingCard,
   buildProtectionCard,
@@ -181,6 +182,7 @@ function renderOptions(settings: TabEchoSettings): void {
       if (currentSettingsState) currentSettingsState.openSurface = mode;
     },
     persistPatch,
+    onReplaceSettings: renderOptions,
     toast,
     getWhitelistTimer: () => whitelistDebounceTimer,
     setWhitelistTimer: (timer) => {
@@ -205,6 +207,7 @@ function renderOptions(settings: TabEchoSettings): void {
     buildProtectionCard(ctx),
     buildAutomationCard(ctx),
     buildGroupingCard(ctx),
+    buildBackupCard(ctx),
     buildShortcutsCard(),
     footer
   );

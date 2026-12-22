@@ -3,11 +3,14 @@ import {
   Check,
   ChevronDown,
   Copy,
+  Download,
   ExternalLink,
   Eye,
+  FileJson,
   FileText,
   Folder,
   Globe,
+  History,
   Layers,
   Link,
   List,
@@ -29,6 +32,7 @@ import {
   Terminal,
   Trash2,
   Ungroup,
+  Upload,
   X,
   createElement,
   type IconNode,
@@ -103,7 +107,11 @@ export type IconName =
   | 'file-text'
   | 'check-square'
   | 'density-comfortable'
-  | 'density-compact';
+  | 'density-compact'
+  | 'history'
+  | 'download'
+  | 'upload'
+  | 'file-json';
 
 const ICONS: Record<IconName, IconNode> = {
   search: Search,
@@ -137,6 +145,10 @@ const ICONS: Record<IconName, IconNode> = {
   'check-square': SquareCheck,
   'density-comfortable': Rows2,
   'density-compact': Rows3,
+  history: History,
+  download: Download,
+  upload: Upload,
+  'file-json': FileJson,
 };
 
 export function createIcon(name: IconName, size = 14): SVGElement {

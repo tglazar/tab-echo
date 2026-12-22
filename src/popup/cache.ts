@@ -1,5 +1,6 @@
 import { mergeSettings } from '../shared/settings';
 import { POPUP_CACHE_KEY, type PopupStatePayload, type TabSnapshot } from '../shared/types';
+import { isPlainObject } from '../shared/utils';
 
 export { POPUP_CACHE_KEY };
 export const POPUP_CACHE_TTL_MS = 5 * 60 * 1000;
@@ -8,16 +9,12 @@ export const MAX_CACHED_DATA_FAVICON_LEN = 2048;
 
 interface CachedPopupEntry {
   cachedAt: number;
-  payload: Omit<PopupStatePayload, 'latestUndoBatch'>;
+  payload: Omit<PopupStatePayload, 'undoBatches'>;
 }
 
 type PopupCacheMap = Record<string, CachedPopupEntry>;
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function isValidPayload(value: unknown): value is Omit<PopupStatePayload, 'latestUndoBatch'> {
+function isValidPayload(value: unknown): value is Omit<PopupStatePayload, 'undoBatches'> {
   if (!isPlainObject(value)) return false;
   return (
     isPlainObject(value.settings) &&
@@ -68,8 +65,8 @@ function sanitizeTabForCache(tab: TabSnapshot): TabSnapshot {
 
 function sanitizePayloadForCache(
   payload: PopupStatePayload
-): Omit<PopupStatePayload, 'latestUndoBatch'> {
-  const { latestUndoBatch: _ignored, ...rest } = payload;
+): Omit<PopupStatePayload, 'undoBatches'> {
+  const { undoBatches: _ignoredBatches, ...rest } = payload;
   return {
     ...rest,
     allTabs: rest.allTabs.map(sanitizeTabForCache),
@@ -94,7 +91,7 @@ export function readValidCachedPayload(
   return {
     ...entry.payload,
     settings: mergeSettings(entry.payload.settings),
-    latestUndoBatch: undefined,
+    undoBatches: undefined,
   };
 }
 

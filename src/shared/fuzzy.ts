@@ -448,39 +448,65 @@ export function buildHighlightSegments(text: string, indices?: number[]): Highli
   return segments;
 }
 
-export function fuzzyMatchTab(
+export interface TabFieldsFuzzyMatch {
+  displayTitle: string;
+  displayUrl: string;
+  score: number;
+  titleIndices: number[];
+  urlIndices: number[];
+}
+
+export function fuzzyMatchTabFields(
   query: string | PreparedFuzzyQuery,
-  tab: TabSnapshot,
+  item: { title?: string; url: string },
   displayUrl?: string
-): TabFuzzyMatch | null {
+): TabFieldsFuzzyMatch | null {
   const prepared = toPreparedQuery(query);
-  const visibleUrl = displayUrl ?? formatDisplayUrl(tab.url, 60);
+  const host = extractHostname(item.url);
+  const displayTitle = item.title?.trim() || host || 'Bez tytułu';
+  const visibleUrl = displayUrl ?? formatDisplayUrl(item.url, 60);
 
   if (prepared.tokens.length === 0) {
     return {
-      tab,
+      displayTitle,
+      displayUrl: visibleUrl,
       score: 0,
       titleIndices: [],
       urlIndices: [],
     };
   }
 
-  const displayTitle = getTabDisplayTitle(tab);
-  const host = extractHostname(tab.url);
   const match = fuzzyMatchFields(prepared, [
     { text: displayTitle, weight: 1.3 },
     { text: host, weight: 1.15 },
     { text: visibleUrl, weight: 1.05 },
-    { text: tab.url, weight: 1.0 },
+    { text: item.url, weight: 1.0 },
   ]);
 
   if (!match) return null;
 
   return {
-    tab,
+    displayTitle,
+    displayUrl: visibleUrl,
     score: match.score,
     titleIndices: match.fieldIndices[0] ?? [],
     urlIndices: match.fieldIndices[2] ?? [],
+  };
+}
+
+export function fuzzyMatchTab(
+  query: string | PreparedFuzzyQuery,
+  tab: TabSnapshot,
+  displayUrl?: string
+): TabFuzzyMatch | null {
+  const match = fuzzyMatchTabFields(query, tab, displayUrl);
+  if (!match) return null;
+
+  return {
+    tab,
+    score: match.score,
+    titleIndices: match.titleIndices,
+    urlIndices: match.urlIndices,
   };
 }
 

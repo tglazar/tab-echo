@@ -197,7 +197,11 @@ legend.field__label {
 .field__select {
   appearance: none;
   -webkit-appearance: none;
+  min-width: 0;
   padding: 10px 38px 10px 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   cursor: pointer;
 }
 
@@ -208,8 +212,7 @@ legend.field__label {
   }
 
   .field__select {
-    display: flex;
-    align-items: center;
+    display: block;
     width: 100%;
     padding: 10px 38px 10px 14px;
   }
@@ -232,6 +235,7 @@ legend.field__label {
     padding: 8px 10px;
     border-radius: var(--radius-sm);
     color: var(--text);
+    white-space: normal;
     cursor: pointer;
   }
 
@@ -373,6 +377,29 @@ legend.field__label {
   background: var(--border);
   border: 0;
   margin: 0;
+}
+
+.backup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.export-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 180px;
+  gap: 10px;
+}
+
+.export-controls__field {
+  gap: 4px;
+}
+
+@media (max-width: 600px) {
+  .export-controls {
+    grid-template-columns: 1fr;
+  }
 }
 
 .options-footer {
