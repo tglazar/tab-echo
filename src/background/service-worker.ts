@@ -222,7 +222,7 @@ chrome.runtime.onStartup.addListener(() => {
   void refreshBadge(true);
 });
 
-if (chrome.alarms) {
+if (chrome.alarms?.onAlarm) {
   chrome.alarms.onAlarm.addListener((alarm) => {
     if (alarm.name === BADGE_RESET_ALARM) {
       void chrome.storage.session.remove(SESSION_FLASH_KEY).finally(() => {

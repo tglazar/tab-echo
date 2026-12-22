@@ -121,7 +121,7 @@ export async function flashBadgeFeedback(
     await chrome.action.setBadgeText({ text });
     await chrome.action.setBadgeBackgroundColor({ color });
     await chrome.action.setTitle({ title });
-    if (chrome.alarms) {
+    if (chrome.alarms?.create) {
       await chrome.alarms.create(BADGE_RESET_ALARM, { when: Date.now() + 2500 });
     }
   } catch (err) {
