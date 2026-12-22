@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/tglazar/tab-echo/compare/v0.5.0...v0.6.0) (2026-12-22)
+
+
+### Features
+
+* add lightweight local saved sessions (save & close) ([#17](https://github.com/tglazar/tab-echo/issues/17)) ([f43b550](https://github.com/tglazar/tab-echo/commit/f43b550b45295950ad5a1cb2653941a321adb27d))
+
 ## [0.5.0](https://github.com/tglazar/tab-echo/compare/v0.4.0...v0.5.0) (2026-12-22)
 
 
