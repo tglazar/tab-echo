@@ -22,6 +22,7 @@ import {
   type ThemeMode,
 } from '../shared/types';
 import { isOptionsPageUrl, isSavableTabUrl } from '../shared/url-normalizer';
+import { hasValidLastAccessed } from '../shared/utils';
 import type { IconName } from '../ui/components/dom';
 import type { ActiveView } from './state';
 
@@ -137,8 +138,7 @@ export function buildCommands(ctx: CommandContext): CommandItem[] {
     if (tab.audible) audibleCount += 1;
     if (tab.discarded) discardedCount += 1;
     if (
-      typeof tab.lastAccessed === 'number' &&
-      Number.isFinite(tab.lastAccessed) &&
+      hasValidLastAccessed(tab.lastAccessed) &&
       now - tab.lastAccessed >= STALE_TAB_THRESHOLD_MS
     ) {
       staleCount += 1;
@@ -343,7 +343,7 @@ export function buildCommands(ctx: CommandContext): CommandItem[] {
       label: t('cmd.filterPinned.label'),
       description:
         pinnedCount > 0
-          ? t('cmd.filterPinned.desc', { count: tCount(pinnedCount, 'tab') })
+          ? t('cmd.filterPinned.desc', { count: tCount(pinnedCount, 'tabNom') })
           : t('cmd.filterPinned.empty'),
       keywords: ['filter', 'is:pinned', 'pinned', 'pin', 'filtr', 'przypiete', 'szukaj'],
       icon: 'pin',
@@ -357,7 +357,7 @@ export function buildCommands(ctx: CommandContext): CommandItem[] {
       label: t('cmd.filterAudible.label'),
       description:
         audibleCount > 0
-          ? t('cmd.filterAudible.desc', { count: tCount(audibleCount, 'tab') })
+          ? t('cmd.filterAudible.desc', { count: tCount(audibleCount, 'tabNom') })
           : t('cmd.filterAudible.empty'),
       keywords: ['filter', 'is:audible', 'audio', 'sound', 'music', 'filtr', 'dzwiek', 'muzyka'],
       icon: 'volume',
@@ -371,7 +371,7 @@ export function buildCommands(ctx: CommandContext): CommandItem[] {
       label: t('cmd.filterDiscarded.label'),
       description:
         discardedCount > 0
-          ? t('cmd.filterDiscarded.desc', { count: tCount(discardedCount, 'tab') })
+          ? t('cmd.filterDiscarded.desc', { count: tCount(discardedCount, 'tabNom') })
           : t('cmd.filterDiscarded.empty'),
       keywords: ['filter', 'is:discarded', 'sleeping', 'discarded', 'ram', 'filtr', 'uspione'],
       icon: 'moon',
@@ -385,7 +385,7 @@ export function buildCommands(ctx: CommandContext): CommandItem[] {
       label: t('cmd.filterStale.label'),
       description:
         staleCount > 0
-          ? t('cmd.filterStale.desc', { count: tCount(staleCount, 'tab') })
+          ? t('cmd.filterStale.desc', { count: tCount(staleCount, 'tabNom') })
           : t('cmd.filterStale.empty'),
       keywords: ['filter', 'older:7d', 'older', 'stale', 'inactive', 'old', 'filtr', 'nieaktywne'],
       icon: 'clock',

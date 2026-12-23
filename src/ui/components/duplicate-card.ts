@@ -16,6 +16,7 @@ export interface DuplicateCardOptions {
   cardTitleMatchIndices?: number[];
   cardUrlMatchIndices?: number[];
   tabMatches?: Map<number, TabFuzzyMatch>;
+  matchedTabIds?: ReadonlySet<number>;
   selectedTabIds?: ReadonlySet<number>;
   onHighlight: (group: DuplicateGroup) => void;
   onCloseGroup: (group: DuplicateGroup) => void;
@@ -121,7 +122,7 @@ export function createDuplicateCard(options: DuplicateCardOptions): HTMLElement 
     group.tabs.map((tab) => {
       const isKeeper = tab.id === group.keeperId;
       const tabMatch = options.tabMatches?.get(tab.id);
-      return createTabRow({
+      const row = createTabRow({
         tab,
         isKeeper,
         keeperReason: isKeeper ? options.keeperReason : undefined,
@@ -137,6 +138,10 @@ export function createDuplicateCard(options: DuplicateCardOptions): HTMLElement 
         onMakeKeeper: !isKeeper ? (target) => options.onMakeKeeper(group, target) : undefined,
         onToggleSelect: options.onToggleSelect,
       });
+      if (options.matchedTabIds && !options.matchedTabIds.has(tab.id)) {
+        row.classList.add('tab-row--filter-muted');
+      }
+      return row;
     })
   );
 

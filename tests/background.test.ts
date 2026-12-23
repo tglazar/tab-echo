@@ -25,6 +25,7 @@ import {
   normalizeUndoBatches,
   restoreClosedTabs,
 } from '../src/background/undo';
+import { getFilteredUndoBatches } from '../src/popup/state';
 import { DEFAULT_SETTINGS, STORAGE_KEY } from '../src/shared/settings';
 import type { TabEchoSettings, UndoBatch } from '../src/shared/types';
 
@@ -911,5 +912,73 @@ describe('background actions and concurrency', () => {
       makeChromeTab({ id: 4, windowId: 1, index: 3, url: 'https://split.example/', splitViewId: 8 })
     );
     expect(state.tabs.map((t) => t.id)).toEqual([1, 2]);
+  });
+
+  it('persists and normalizes splitViewId in undo history so in:split filters closed tabs accurately', async () => {
+    const { state } = setupMockChrome();
+    state.tabs.push(
+      makeChromeTab({
+        id: 1,
+        windowId: 1,
+        index: 0,
+        url: 'https://split-zero.example/',
+        splitViewId: 0,
+      }),
+      makeChromeTab({
+        id: 2,
+        windowId: 1,
+        index: 1,
+        url: 'https://split-five.example/',
+        splitViewId: 5,
+      }),
+      makeChromeTab({
+        id: 3,
+        windowId: 1,
+        index: 2,
+        url: 'https://normal.example/',
+        splitViewId: -1,
+      })
+    );
+
+    await closeTabs([1, 2, 3]);
+    const batches = await getUndoBatches(false);
+    expect(batches).toHaveLength(1);
+    expect(batches[0]!.tabs.map((rec) => rec.splitViewId)).toEqual([0, 5, undefined]);
+
+    const normalized = normalizeUndoBatches([
+      {
+        id: 'manual',
+        createdAt: 1000,
+        tabs: [
+          {
+            id: 'm:0',
+            url: 'https://a.example/',
+            windowId: 1,
+            index: 0,
+            pinned: false,
+            groupId: -1,
+            splitViewId: 0,
+          },
+          {
+            id: 'm:1',
+            url: 'https://b.example/',
+            windowId: 1,
+            index: 1,
+            pinned: false,
+            groupId: -1,
+            splitViewId: -1,
+          },
+        ],
+      },
+    ]);
+    expect(normalized[0]!.tabs[0]!.splitViewId).toBe(0);
+    expect(normalized[0]!.tabs[1]).not.toHaveProperty('splitViewId');
+
+    expect(
+      getFilteredUndoBatches(batches, 'in:split')[0]!.records.map((r) => r.record.url)
+    ).toEqual(['https://split-zero.example/', 'https://split-five.example/']);
+    expect(
+      getFilteredUndoBatches(batches, '-in:split')[0]!.records.map((r) => r.record.url)
+    ).toEqual(['https://normal.example/']);
   });
 });

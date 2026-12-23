@@ -47,6 +47,7 @@ export interface GroupFuzzyMatch {
   cardTitleIndices: number[];
   cardUrlIndices: number[];
   tabMatches: Map<number, TabFuzzyMatch>;
+  matchedTabIds?: ReadonlySet<number>;
 }
 
 const COMBINING_MARKS_RE = /[\u0300-\u036f]/g;

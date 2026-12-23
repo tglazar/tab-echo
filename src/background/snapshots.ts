@@ -1,15 +1,12 @@
 import { SPLIT_VIEW_ID_NONE, type TabSnapshot } from '../shared/types';
+import { isValidSplitViewId } from '../shared/utils';
 
 export function toTabSnapshot(tab: chrome.tabs.Tab): TabSnapshot | null {
   if (tab.id === undefined || tab.windowId === undefined) return null;
   const splitViewNone = globalThis.chrome?.tabs?.SPLIT_VIEW_ID_NONE ?? SPLIT_VIEW_ID_NONE;
-  const splitViewId =
-    typeof tab.splitViewId === 'number' &&
-    Number.isFinite(tab.splitViewId) &&
-    tab.splitViewId !== splitViewNone &&
-    tab.splitViewId >= 0
-      ? tab.splitViewId
-      : undefined;
+  const splitViewId = isValidSplitViewId(tab.splitViewId, splitViewNone)
+    ? tab.splitViewId
+    : undefined;
   return {
     id: tab.id,
     windowId: tab.windowId,

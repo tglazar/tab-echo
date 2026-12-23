@@ -1,7 +1,17 @@
 import { getTabDisplayTitle } from './fuzzy';
 import { t, tCount, type ResolvedLocale } from './i18n';
 import { formatTabMarkdownLine } from './selection';
-import { DEFAULT_SETTINGS, mergeSettings } from './settings';
+import {
+  DEFAULT_SETTINGS,
+  VALID_DENSITIES,
+  VALID_KEEP_STRATEGIES,
+  VALID_LANGUAGES,
+  VALID_MATCH_MODES,
+  VALID_OPEN_SURFACES,
+  VALID_SCOPES,
+  VALID_THEMES,
+  mergeSettings,
+} from './settings';
 import type {
   DedupScope,
   DensityMode,
@@ -59,24 +69,6 @@ export interface FormatTabsExportOptions {
 }
 
 const KNOWN_SETTINGS_KEYS = new Set(Object.keys(DEFAULT_SETTINGS));
-const VALID_LANGUAGES = new Set<LanguageMode>(['system', 'en', 'pl']);
-const VALID_THEMES = new Set<ThemeMode>(['system', 'light', 'dark']);
-const VALID_DENSITIES = new Set<DensityMode>(['comfortable', 'compact']);
-const VALID_OPEN_SURFACES = new Set<OpenSurface>(['popup', 'sidepanel']);
-const VALID_MATCH_MODES = new Set<UrlMatchMode>([
-  'exact',
-  'ignore-hash',
-  'strip-tracking',
-  'ignore-query',
-]);
-const VALID_SCOPES = new Set<DedupScope>(['window', 'tab-group', 'all-windows']);
-const VALID_KEEP_STRATEGIES = new Set<KeepStrategy>([
-  'active-or-oldest',
-  'active-or-newest',
-  'last-accessed',
-  'oldest',
-  'newest',
-]);
 
 function utf8ByteLength(text: string): number {
   return new TextEncoder().encode(text).byteLength;

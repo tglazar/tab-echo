@@ -15,6 +15,7 @@ import {
   matchesSearchFilters,
   parseSearchQuery,
   requiresDuplicateLookup,
+  type ParsedSearchQuery,
 } from '../shared/search-query';
 import type {
   ClosedTabRecord,
@@ -62,6 +63,7 @@ export interface UiState {
   data: PopupStatePayload | null;
   view: ActiveView;
   query: string;
+  prePaletteQuery: string | null;
   busy: boolean;
   keeperOverrides: Map<string, number>;
   selectedTabIds: Set<number>;
@@ -78,6 +80,7 @@ export function createInitialUiState(): UiState {
     data: null,
     view: 'duplicates',
     query: '',
+    prePaletteQuery: null,
     busy: false,
     keeperOverrides: new Map(),
     selectedTabIds: new Set(),
@@ -118,10 +121,14 @@ export function getTabSearchQuery(rawQuery: string): string {
   return isCommandQuery(rawQuery) ? '' : rawQuery;
 }
 
-export function getFilteredTabResults(ui: UiState, now = Date.now()): TabFuzzyMatch[] {
+export function getFilteredTabResults(
+  ui: UiState,
+  now = Date.now(),
+  precomputedParsed?: ParsedSearchQuery
+): TabFuzzyMatch[] {
   const data = ui.data;
   if (!data) return [];
-  const parsed = parseSearchQuery(getTabSearchQuery(ui.query));
+  const parsed = precomputedParsed ?? parseSearchQuery(getTabSearchQuery(ui.query));
   const hasFilters = parsed.filters.length > 0;
   const hasText = parsed.textQuery.tokens.length > 0;
   if (!hasFilters && !hasText) {
@@ -180,9 +187,10 @@ export function getFilteredTabResults(ui: UiState, now = Date.now()): TabFuzzyMa
 export function getFilteredGroupResults(
   groups: DuplicateGroup[],
   query: string,
-  now = Date.now()
+  now = Date.now(),
+  precomputedParsed?: ParsedSearchQuery
 ): GroupFuzzyMatch[] {
-  const parsed = parseSearchQuery(getTabSearchQuery(query));
+  const parsed = precomputedParsed ?? parseSearchQuery(getTabSearchQuery(query));
   const hasFilters = parsed.filters.length > 0;
   const hasText = parsed.textQuery.tokens.length > 0;
 
@@ -207,6 +215,7 @@ export function getFilteredGroupResults(
       matchesSearchFilters(parsed.filters, { ...tab, isDuplicate: true }, now)
     );
     if (filterMatchedTabs.length === 0) continue;
+    const matchedTabIds = new Set(filterMatchedTabs.map((tab) => tab.id));
 
     const keeperTab = group.tabs.find((tab) => tab.id === group.keeperId) ?? group.tabs[0];
     const cardTitle = keeperTab
@@ -223,6 +232,7 @@ export function getFilteredGroupResults(
         cardTitleIndices: [],
         cardUrlIndices: [],
         tabMatches: new Map(),
+        matchedTabIds,
       });
       continue;
     }
@@ -238,7 +248,11 @@ export function getFilteredGroupResults(
           { text: cardDisplayUrl, weight: 1.05 },
           { text: group.displayUrl, weight: 1.0 },
         ])
-      : null;
+      : fuzzyMatchFields(parsed.textQuery, [
+          { text: group.hostname, weight: 1.15 },
+          { text: cardDisplayUrl, weight: 1.05 },
+          { text: group.displayUrl, weight: 1.0 },
+        ]);
 
     let bestScore: number | null = headerMatch ? headerMatch.score : null;
     const tabMatches = new Map<number, TabFuzzyMatch>();
@@ -261,9 +275,12 @@ export function getFilteredGroupResults(
       score: bestScore,
       cardTitle,
       cardDisplayUrl,
-      cardTitleIndices: headerMatch?.fieldIndices[0] ?? [],
-      cardUrlIndices: headerMatch?.fieldIndices[2] ?? [],
+      cardTitleIndices: keeperMatchedFilter ? (headerMatch?.fieldIndices[0] ?? []) : [],
+      cardUrlIndices: keeperMatchedFilter
+        ? (headerMatch?.fieldIndices[2] ?? [])
+        : (headerMatch?.fieldIndices[1] ?? []),
       tabMatches,
+      matchedTabIds,
     });
   }
 
@@ -313,10 +330,13 @@ export function groupMatchesByWindow(
 export function getRemainingMatchingTabs(
   ui: UiState,
   groupResults: GroupFuzzyMatch[],
-  now = Date.now()
+  now = Date.now(),
+  precomputedParsed?: ParsedSearchQuery
 ): TabFuzzyMatch[] {
   const groupTabIds = new Set(groupResults.flatMap((result) => result.group.tabs.map((t) => t.id)));
-  return getFilteredTabResults(ui, now).filter((match) => !groupTabIds.has(match.tab.id));
+  return getFilteredTabResults(ui, now, precomputedParsed).filter(
+    (match) => !groupTabIds.has(match.tab.id)
+  );
 }
 
 export function getFilteredUndoBatches(
@@ -463,30 +483,38 @@ export function getFilteredSavedSessions(
 export function getVisibleTabIds(
   ui: UiState,
   effectiveGroups: DuplicateGroup[],
-  now = Date.now()
+  now = Date.now(),
+  precomputedParsed?: ParsedSearchQuery
 ): number[] {
   const data = ui.data;
   if (!data || ui.view === 'history' || ui.view === 'saved') return [];
 
   const searchQuery = getTabSearchQuery(ui.query);
+  const parsed = precomputedParsed ?? parseSearchQuery(searchQuery);
+  const hasQuery =
+    precomputedParsed !== undefined
+      ? parsed.filters.length > 0 || parsed.textQuery.tokens.length > 0
+      : hasSearchQuery(searchQuery);
 
   if (ui.view === 'duplicates') {
     const ids: number[] = [];
-    const groupResults = getFilteredGroupResults(effectiveGroups, searchQuery, now);
+    const groupResults = getFilteredGroupResults(effectiveGroups, searchQuery, now, parsed);
     for (const result of groupResults) {
       for (const tab of result.group.tabs) {
-        ids.push(tab.id);
+        if (!result.matchedTabIds || result.matchedTabIds.has(tab.id)) {
+          ids.push(tab.id);
+        }
       }
     }
-    if (hasSearchQuery(searchQuery)) {
-      for (const match of getRemainingMatchingTabs(ui, groupResults, now)) {
+    if (hasQuery) {
+      for (const match of getRemainingMatchingTabs(ui, groupResults, now, parsed)) {
         ids.push(match.tab.id);
       }
     }
     return ids;
   }
 
-  const matches = getFilteredTabResults(ui, now);
+  const matches = getFilteredTabResults(ui, now, parsed);
   const distinctWindowIds = new Set(matches.map((m) => m.tab.windowId));
   if (data.settings.scope === 'all-windows' && distinctWindowIds.size > 1) {
     return groupMatchesByWindow(matches, data.currentWindowId).flatMap((entry) =>

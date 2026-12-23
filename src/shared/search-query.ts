@@ -1,6 +1,6 @@
 import { foldText, type FuzzyQueryToken, type PreparedFuzzyQuery } from './fuzzy';
-import { SPLIT_VIEW_ID_NONE } from './types';
-import { extractHostname } from './url-normalizer';
+import { extractHostname, isGroupableHttpUrl } from './url-normalizer';
+import { hasValidLastAccessed, isValidSplitViewId } from './utils';
 
 export type IsFilterValue =
   | 'dup'
@@ -84,7 +84,7 @@ const IN_FILTER_ALIASES: Record<string, InFilterValue> = {
   splitview: 'split',
 };
 
-const SITE_CHAR_RE = /^[a-z0-9._:[\]-]+$/;
+const VALID_HOST_RE = /^(?:\[[0-9a-f:]+\]|[a-z0-9.-]+)$/;
 
 export function parseDurationMs(raw: string): number | null {
   const trimmed = raw.trim();
@@ -100,30 +100,38 @@ export function parseDurationMs(raw: string): number | null {
 }
 
 export function normalizeSiteFilter(raw: string): string | null {
-  let value = raw.trim().toLowerCase();
+  let value = raw.trim();
   if (!value || /\s/.test(value)) return null;
 
-  value = value.replace(/^https?:\/\//, '');
-  const delimIdx = value.search(/[/?#]/);
-  if (delimIdx !== -1) {
-    value = value.slice(0, delimIdx);
+  const schemeMatch = /^([a-z][a-z0-9+.-]*):\/\//i.exec(value);
+  if (schemeMatch) {
+    const scheme = schemeMatch[1]!.toLowerCase();
+    if (scheme !== 'http' && scheme !== 'https') return null;
+    value = value.slice(schemeMatch[0].length);
   }
   if (!value) return null;
-
-  if (!value.startsWith('[')) {
-    value = value.replace(/:\d+$/, '');
-  }
 
   while (value.startsWith('*.')) {
     value = value.slice(2);
   }
   value = value.replace(/^\.+/, '');
-  value = value.replace(/^www\./, '');
-  value = value.replace(/\.+$/, '');
+  if (!value) return null;
 
-  if (!value || /\s/.test(value) || !SITE_CHAR_RE.test(value)) return null;
-  if (!/[a-z0-9]/.test(value)) return null;
-  return value;
+  let parsed: URL;
+  try {
+    parsed = new URL(`https://${value}`);
+  } catch {
+    return null;
+  }
+
+  if (parsed.username || parsed.password) return null;
+
+  const host = parsed.hostname
+    .toLowerCase()
+    .replace(/^www\./, '')
+    .replace(/\.+$/, '');
+  if (!host || !VALID_HOST_RE.test(host) || !/[a-z0-9]/.test(host)) return null;
+  return host;
 }
 
 function tryParseFilterSegment(raw: string, start: number, end: number): SearchFilterToken | null {
@@ -238,13 +246,92 @@ export function requiresDuplicateLookup(filters: readonly SearchFilterToken[]): 
   return filters.some((filter) => filter.kind === 'is' && filter.value === 'dup');
 }
 
-function isInValidSplitView(splitViewId?: number): boolean {
+function isSplitFilterToken(filter: SearchFilterToken): boolean {
   return (
-    typeof splitViewId === 'number' &&
-    Number.isFinite(splitViewId) &&
-    splitViewId !== SPLIT_VIEW_ID_NONE &&
-    splitViewId >= 0
+    (filter.kind === 'is' && filter.value === 'split') ||
+    (filter.kind === 'in' && filter.value === 'split')
   );
+}
+
+function isGroupFilterToken(filter: SearchFilterToken): boolean {
+  return (
+    (filter.kind === 'is' && filter.value === 'grouped') ||
+    (filter.kind === 'in' && filter.value === 'group')
+  );
+}
+
+export function isSameFilter(a: SearchFilterToken, b: SearchFilterToken): boolean {
+  if (a.negated !== b.negated) return false;
+  if (isSplitFilterToken(a) && isSplitFilterToken(b)) return true;
+  if (isGroupFilterToken(a) && isGroupFilterToken(b)) return true;
+  if (a.kind !== b.kind) return false;
+  switch (a.kind) {
+    case 'site':
+      return b.kind === 'site' && a.domain === b.domain;
+    case 'older':
+      return b.kind === 'older' && a.durationMs === b.durationMs;
+    case 'is':
+    case 'in':
+      return a.value === (b as typeof a).value;
+  }
+}
+
+export function findMatchingFilter(
+  filters: readonly SearchFilterToken[],
+  candidateToken: string
+): SearchFilterToken | undefined {
+  const candidate = tryParseFilterSegment(candidateToken, 0, candidateToken.length);
+  if (!candidate) return undefined;
+  return filters.find((filter) => isSameFilter(filter, candidate));
+}
+
+export function appendFilterToken(raw: string, token: string): string {
+  const parsed = parseSearchQuery(raw);
+  if (findMatchingFilter(parsed.filters, token)) {
+    return raw.length === 0 || raw.endsWith(' ') ? raw : `${raw} `;
+  }
+  const trimmedEnd = raw.trimEnd();
+  return trimmedEnd.length === 0 ? `${token} ` : `${trimmedEnd} ${token} `;
+}
+
+export function toggleFilterToken(raw: string, token: string): { query: string; added: boolean } {
+  const parsed = parseSearchQuery(raw);
+  const existing = findMatchingFilter(parsed.filters, token);
+  if (existing) {
+    const next = removeFilterToken(raw, existing);
+    return { query: next, added: false };
+  }
+  return { query: appendFilterToken(raw, token), added: true };
+}
+
+export function removeAllFilterTokens(raw: string): string {
+  const parsed = parseSearchQuery(raw);
+  if (parsed.filters.length === 0) return raw;
+  let next = raw;
+  for (let i = parsed.filters.length - 1; i >= 0; i -= 1) {
+    next = removeFilterToken(next, parsed.filters[i]!);
+  }
+  return next;
+}
+
+export function getTopDomains(
+  tabs: readonly { url: string }[],
+  limit = 3
+): Array<{ domain: string; count: number }> {
+  const counts = new Map<string, number>();
+  for (const tab of tabs) {
+    if (!isGroupableHttpUrl(tab.url)) continue;
+    const host = extractHostname(tab.url);
+    if (!host) continue;
+    counts.set(host, (counts.get(host) ?? 0) + 1);
+  }
+  return Array.from(counts.entries())
+    .map(([domain, count]) => ({ domain, count }))
+    .sort((a, b) => {
+      if (b.count !== a.count) return b.count - a.count;
+      return a.domain.localeCompare(b.domain);
+    })
+    .slice(0, limit);
 }
 
 function matchesSingleFilter(
@@ -253,7 +340,7 @@ function matchesSingleFilter(
   now: number
 ): boolean {
   if (filter.kind === 'older') {
-    if (typeof target.lastAccessed !== 'number' || !Number.isFinite(target.lastAccessed)) {
+    if (!hasValidLastAccessed(target.lastAccessed)) {
       return false;
     }
     const matched = now - target.lastAccessed >= filter.durationMs;
@@ -280,7 +367,7 @@ function matchesSingleFilter(
           matched = Boolean(target.frozen);
           break;
         case 'split':
-          matched = isInValidSplitView(target.splitViewId);
+          matched = isValidSplitViewId(target.splitViewId);
           break;
         case 'grouped':
           matched = typeof target.groupId === 'number' && target.groupId > -1;
@@ -297,7 +384,7 @@ function matchesSingleFilter(
       matched =
         filter.value === 'group'
           ? typeof target.groupId === 'number' && target.groupId > -1
-          : isInValidSplitView(target.splitViewId);
+          : isValidSplitViewId(target.splitViewId);
       break;
     case 'site': {
       const host = extractHostname(target.url);

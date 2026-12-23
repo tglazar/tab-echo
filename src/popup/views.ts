@@ -1,7 +1,11 @@
 import { buildWindowLabelMap, countTotalClosable, getKeeperReasonLabel } from '../shared/dedup';
 import { planDomainGroups } from '../shared/domain-grouping';
 import { getLocale, getScopeLabel, t, tCount, type ResolvedLocale } from '../shared/i18n';
-import { hasSearchQuery, parseSearchQuery, type SearchFilterToken } from '../shared/search-query';
+import {
+  parseSearchQuery,
+  type ParsedSearchQuery,
+  type SearchFilterToken,
+} from '../shared/search-query';
 import { getSelectionSummary } from '../shared/selection';
 import {
   WINDOW_ID_NONE,
@@ -23,6 +27,7 @@ import { createTabRow } from '../ui/components/tab-row';
 import { createToggleRow, type ToggleRowController } from '../ui/components/toggle-switch';
 import { renderCommandPalette, setComboboxAria } from './command-palette';
 import { isCommandQuery, type CommandActions, type CommandItem } from './commands';
+import { buildFilterMenuModel, renderFilterPopover, type FilterMenuCallbacks } from './filter-menu';
 import { renderHistoryView } from './history-view';
 import { renderSavedView } from './saved-view';
 import {
@@ -31,6 +36,7 @@ import {
   getFilteredGroupResults,
   getFilteredTabResults,
   getRemainingMatchingTabs,
+  getTabSearchQuery,
   getVisibleTabIds,
   groupMatchesByWindow,
   type UiState,
@@ -48,8 +54,12 @@ export interface PopupShell {
   searchInput: HTMLInputElement;
   searchKbd: HTMLElement;
   searchClearBtn: HTMLButtonElement;
+  filterBtn: HTMLButtonElement;
+  filterBtnBadge: HTMLElement;
+  filterPopover: HTMLElement;
+  filterMenuCallbacks: FilterMenuCallbacks;
   searchFilterChips: HTMLElement;
-  onRemoveFilter: (filter: SearchFilterToken) => void;
+  onRemoveFilter: (filter: SearchFilterToken, index: number, viaKeyboard: boolean) => void;
   tabsBar: HTMLElement;
   dupTabBtn: HTMLButtonElement;
   allTabBtn: HTMLButtonElement;
@@ -103,7 +113,8 @@ export function createPopupShell(
   onToggleAutoDedup: (checked: boolean) => void,
   onOpenOptions: () => void,
   bulkBarCallbacks: BulkBarCallbacks,
-  onRemoveFilter: (filter: SearchFilterToken) => void
+  onRemoveFilter: (filter: SearchFilterToken, index: number, viaKeyboard: boolean) => void,
+  filterMenuCallbacks: FilterMenuCallbacks
 ): PopupShell {
   const headerRight = el('div', { className: 'popup-header__right' });
 
@@ -151,6 +162,37 @@ export function createPopupShell(
     },
     [createIcon('x', 13)]
   );
+
+  const filterBtnBadge = el('span', {
+    className: 'popup-search__filter-badge',
+    attrs: { 'aria-hidden': 'true', hidden: true },
+  });
+
+  const filterBtn = el(
+    'button',
+    {
+      id: 'search-filter-trigger',
+      className: 'popup-search__filter',
+      title: t('popup.filterBtnTitle'),
+      attrs: {
+        type: 'button',
+        popovertarget: 'search-filter-popover',
+        'aria-expanded': 'false',
+        'aria-label': t('popup.filterBtnAria'),
+      },
+    },
+    [createIcon('filter', 13), filterBtnBadge]
+  );
+
+  const filterPopover = el('div', {
+    id: 'search-filter-popover',
+    className: 'filter-popover',
+    attrs: {
+      popover: 'auto',
+      role: 'region',
+      'aria-label': t('popup.filterMenuAria'),
+    },
+  });
 
   const dupTabCount = el('span', { className: 'view-tab__count', text: '0' });
   const allTabCount = el('span', { className: 'view-tab__count', text: '0' });
@@ -295,9 +337,11 @@ export function createPopupShell(
     searchInput,
     searchKbd,
     searchClearBtn,
+    filterBtn,
+    filterPopover,
   ]);
 
-  const searchFilterChips = el('div', {
+  const searchFilterChips = el('ul', {
     className: 'search-filter-chips',
     attrs: {
       role: 'list',
@@ -364,6 +408,10 @@ export function createPopupShell(
     searchInput,
     searchKbd,
     searchClearBtn,
+    filterBtn,
+    filterBtnBadge,
+    filterPopover,
+    filterMenuCallbacks,
     searchFilterChips,
     onRemoveFilter,
     tabsBar,
@@ -403,15 +451,10 @@ export function syncPopupShellLocale(shell: PopupShell): void {
   shell.searchInput.title = t('popup.searchTitle');
   shell.searchClearBtn.title = t('popup.searchClearTitle');
   shell.searchClearBtn.setAttribute('aria-label', t('popup.searchClearAria'));
+  shell.filterBtn.title = t('popup.filterBtnTitle');
+  shell.filterPopover.setAttribute('aria-label', t('popup.filterMenuAria'));
   shell.searchFilterChips.setAttribute('aria-label', t('popup.filterChipsAria'));
-  for (const chip of shell.searchFilterChips.querySelectorAll<HTMLButtonElement>(
-    '.search-filter-chip[data-filter-raw]'
-  )) {
-    const raw = chip.dataset.filterRaw ?? '';
-    const label = t('popup.removeFilterAria', { filter: raw });
-    chip.title = label;
-    chip.setAttribute('aria-label', label);
-  }
+  delete shell.searchFilterChips.dataset.filtersSig;
   shell.tabsBar.setAttribute('aria-label', t('popup.tabListAria'));
   shell.dupTabLabel.textContent = t('popup.tabDuplicates');
   shell.allTabBtn.title = t('popup.tabAllTitle');
@@ -441,7 +484,19 @@ export function syncPopupShellLocale(shell: PopupShell): void {
   shell.bulkBar.refreshLocale();
 }
 
-export function syncSearchDecorations(shell: PopupShell, query: string): void {
+function isPopoverOpen(el: HTMLElement): boolean {
+  try {
+    return el.matches(':popover-open');
+  } catch {
+    return false;
+  }
+}
+
+export function syncSearchDecorations(
+  shell: PopupShell,
+  query: string,
+  precomputedParsed?: ParsedSearchQuery
+): void {
   const hasQuery = query.length > 0;
   shell.searchKbd.hidden = hasQuery;
   shell.searchClearBtn.hidden = !hasQuery;
@@ -449,6 +504,7 @@ export function syncSearchDecorations(shell: PopupShell, query: string): void {
   const commandMode = isCommandQuery(query);
   const nextMode = commandMode ? 'command' : 'search';
   shell.searchWrap.classList.toggle('popup-search--command', commandMode);
+  shell.filterBtn.hidden = commandMode;
   if (!commandMode) {
     setComboboxAria(shell.searchInput, false);
   }
@@ -459,21 +515,49 @@ export function syncSearchDecorations(shell: PopupShell, query: string): void {
 
   if (commandMode) {
     shell.searchWrap.classList.remove('popup-search--filtered');
+    shell.filterBtn.classList.remove('popup-search__filter--active');
+    shell.filterBtnBadge.hidden = true;
+    shell.filterBtn.setAttribute('aria-label', t('popup.filterBtnAria'));
+    if (isPopoverOpen(shell.filterPopover)) {
+      try {
+        (shell.filterPopover as HTMLElement & { hidePopover?: () => void }).hidePopover?.();
+      } catch {
+        // Ignore if popover API is unsupported
+      }
+    }
+    delete shell.searchFilterChips.dataset.filtersSig;
     shell.searchFilterChips.replaceChildren();
     shell.searchFilterChips.hidden = true;
     return;
   }
 
-  const parsed = parseSearchQuery(query);
-  const hasFilters = parsed.filters.length > 0;
+  const parsed = precomputedParsed ?? parseSearchQuery(query);
+  const filterCount = parsed.filters.length;
+  const hasFilters = filterCount > 0;
   shell.searchWrap.classList.toggle('popup-search--filtered', hasFilters);
+  shell.filterBtn.classList.toggle('popup-search__filter--active', hasFilters);
+  shell.filterBtnBadge.hidden = !hasFilters;
+  shell.filterBtnBadge.textContent = hasFilters ? String(filterCount) : '';
+  shell.filterBtn.setAttribute(
+    'aria-label',
+    hasFilters ? t('popup.filterBtnActiveAria', { count: filterCount }) : t('popup.filterBtnAria')
+  );
+
   if (!hasFilters) {
+    delete shell.searchFilterChips.dataset.filtersSig;
     shell.searchFilterChips.replaceChildren();
     shell.searchFilterChips.hidden = true;
     return;
   }
 
-  const chips = parsed.filters.map((filter) => {
+  const nextSig = `${getLocale()}|${parsed.filters.map((f) => `${f.start}:${f.end}:${f.raw}`).join('|')}`;
+  if (shell.searchFilterChips.dataset.filtersSig === nextSig) {
+    shell.searchFilterChips.hidden = false;
+    return;
+  }
+  shell.searchFilterChips.dataset.filtersSig = nextSig;
+
+  const chips = parsed.filters.map((filter, index) => {
     const removeLabel = t('popup.removeFilterAria', { filter: filter.raw });
     const chip = el(
       'button',
@@ -484,15 +568,16 @@ export function syncSearchDecorations(shell: PopupShell, query: string): void {
         title: removeLabel,
         attrs: {
           type: 'button',
-          role: 'listitem',
           'aria-label': removeLabel,
           'data-filter-raw': filter.raw,
         },
       },
       [el('span', { text: filter.raw }), createIcon('x', 11)]
     );
-    chip.addEventListener('click', () => shell.onRemoveFilter(filter));
-    return chip;
+    chip.addEventListener('click', (event) =>
+      shell.onRemoveFilter(filter, index, event.detail === 0)
+    );
+    return el('li', {}, [chip]);
   });
 
   shell.searchFilterChips.replaceChildren(...chips);
@@ -924,7 +1009,8 @@ export function renderContent(
   ui: UiState,
   data: PopupStatePayload,
   effectiveGroups: DuplicateGroup[],
-  callbacks: PopupRenderCallbacks
+  callbacks: PopupRenderCallbacks,
+  precomputedParsed?: ParsedSearchQuery
 ): void {
   if (isCommandQuery(ui.query)) {
     renderBulkBar(shell, ui, data, effectiveGroups);
@@ -945,10 +1031,20 @@ export function renderContent(
 
   ui.renderedCommands = [];
 
+  const now = Date.now();
+  const parsed = precomputedParsed ?? parseSearchQuery(getTabSearchQuery(ui.query));
   const showWindowBadge = data.settings.scope === 'all-windows';
   const windowLabels = buildWindowLabelMap(data.allTabs, data.currentWindowId);
-  const hasQuery = hasSearchQuery(ui.query);
+  const hasQuery = parsed.filters.length > 0 || parsed.textQuery.tokens.length > 0;
   const dupCountMap = buildDuplicateCountByTabId(effectiveGroups);
+
+  if (isPopoverOpen(shell.filterPopover)) {
+    renderFilterPopover(
+      shell.filterPopover,
+      buildFilterMenuModel(data, effectiveGroups, parsed, now),
+      shell.filterMenuCallbacks
+    );
+  }
 
   if (ui.view === 'saved') {
     const currentWindowTabs =
@@ -996,7 +1092,7 @@ export function renderContent(
   }
 
   if (ui.view === 'duplicates') {
-    const groupResults = getFilteredGroupResults(effectiveGroups, ui.query);
+    const groupResults = getFilteredGroupResults(effectiveGroups, ui.query, now, parsed);
     const groups = groupResults.map((res) => res.group);
     const nodes: Node[] = [];
 
@@ -1028,6 +1124,7 @@ export function renderContent(
             cardTitleMatchIndices: hasQuery ? result.cardTitleIndices : undefined,
             cardUrlMatchIndices: hasQuery ? result.cardUrlIndices : undefined,
             tabMatches: hasQuery ? result.tabMatches : undefined,
+            matchedTabIds: result.matchedTabIds,
             selectedTabIds: ui.selectedTabIds,
             onHighlight: (target) => callbacks.onHighlightGroup(target, data.currentWindowId),
             onCloseGroup: callbacks.onCloseGroup,
@@ -1053,12 +1150,14 @@ export function renderContent(
     const visibleIds: number[] = [];
     for (const result of groupResults) {
       for (const tab of result.group.tabs) {
-        visibleIds.push(tab.id);
+        if (!result.matchedTabIds || result.matchedTabIds.has(tab.id)) {
+          visibleIds.push(tab.id);
+        }
       }
     }
 
     if (hasQuery) {
-      const remainingTabs = getRemainingMatchingTabs(ui, groupResults);
+      const remainingTabs = getRemainingMatchingTabs(ui, groupResults, now, parsed);
       for (const match of remainingTabs) {
         visibleIds.push(match.tab.id);
       }
@@ -1119,7 +1218,7 @@ export function renderContent(
     return;
   }
 
-  const filteredMatches = getFilteredTabResults(ui);
+  const filteredMatches = getFilteredTabResults(ui, now, parsed);
   if (filteredMatches.length === 0) {
     ui.focusedRowIndex = -1;
     replaceContentNodes(shell, ui, [
@@ -1298,7 +1397,8 @@ export function renderPopup(shell: PopupShell, ui: UiState, callbacks: PopupRend
   );
   shell.autoDedupToggle.setChecked(data.settings.autoDedup.enabled);
 
-  syncSearchDecorations(shell, ui.query);
+  const parsed = isCommandQuery(ui.query) ? undefined : parseSearchQuery(ui.query);
+  syncSearchDecorations(shell, ui.query, parsed);
   renderHeaderActions(shell, ui, data, effectiveGroups, callbacks);
-  renderContent(shell, ui, data, effectiveGroups, callbacks);
+  renderContent(shell, ui, data, effectiveGroups, callbacks, parsed);
 }

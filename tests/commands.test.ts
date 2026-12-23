@@ -511,7 +511,7 @@ describe('command palette selection integration & keyboard guards', () => {
     const ctx = makeContext({ onApplySearchFilter });
     ctx.data.allTabs = [
       makeTab({ id: 1, url: 'https://a.example/', pinned: true, lastAccessed: staleTime }),
-      makeTab({ id: 2, url: 'https://b.example/', audible: true }),
+      makeTab({ id: 2, url: 'https://b.example/', audible: true, lastAccessed: 0 }),
       makeTab({ id: 3, url: 'https://c.example/', discarded: true, lastAccessed: staleTime }),
     ];
 
@@ -533,9 +533,9 @@ describe('command palette selection integration & keyboard guards', () => {
 
     setLocale('pl');
     const plById = new Map(buildCommands(ctx).map((c) => [c.id, c]));
-    expect(plById.get('filter-pinned')?.description).toBe('Pokaż przypięte (1 kartę)');
-    expect(plById.get('filter-audible')?.description).toBe('Pokaż karty z dźwiękiem (1 kartę)');
-    expect(plById.get('filter-discarded')?.description).toBe('Pokaż uśpione (1 kartę)');
+    expect(plById.get('filter-pinned')?.description).toBe('Pokaż przypięte (1 karta)');
+    expect(plById.get('filter-audible')?.description).toBe('Pokaż z dźwiękiem (1 karta)');
+    expect(plById.get('filter-discarded')?.description).toBe('Pokaż uśpione (1 karta)');
     expect(plById.get('filter-stale')?.description).toBe('Pokaż nieaktywne > 7 dni (2 karty)');
 
     const emptyCtx = makeContext();

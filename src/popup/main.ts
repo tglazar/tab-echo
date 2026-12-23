@@ -13,7 +13,14 @@ import {
   t,
   tCount,
 } from '../shared/i18n';
-import { removeFilterToken, type SearchFilterToken } from '../shared/search-query';
+import {
+  appendFilterToken,
+  parseSearchQuery,
+  removeAllFilterTokens,
+  removeFilterToken,
+  toggleFilterToken,
+  type SearchFilterToken,
+} from '../shared/search-query';
 import { getOrderedSelectedTabs, pruneSelection } from '../shared/selection';
 import {
   LOCAL_SAVED_SESSIONS_KEY,
@@ -57,10 +64,16 @@ import {
 import { createBulkActionHandlers } from './bulk-actions';
 import { loadCachedPopupState, saveCachedPopupState } from './cache';
 import { isCommandQuery, type CommandItem } from './commands';
+import {
+  buildFilterMenuModel,
+  positionFilterPopoverFallback,
+  renderFilterPopover,
+} from './filter-menu';
 import { bindKeyboardShortcuts } from './keyboard';
 import {
   createInitialUiState,
   getEffectiveGroups,
+  getTabSearchQuery,
   getVisibleTabIds,
   pruneKeeperOverrides,
   type ActiveView,
@@ -214,12 +227,30 @@ const shell = createPopupShell(
   callbacks.onToggleAutoDedup,
   callbacks.onOpenOptions,
   bulkActions,
-  handleRemoveFilter
+  handleRemoveFilter,
+  {
+    onToggleToken: handleToggleFilterToken,
+    onClearFilters: handleClearAllFilters,
+  }
 );
 shellRef = shell;
 
+let renderCount = 0;
+
 function render(): void {
+  renderCount += 1;
   renderPopup(shell, ui, callbacks);
+}
+
+function syncFilterPopover(): void {
+  if (!ui.data) return;
+  const effectiveGroups = getEffectiveGroups(ui.data, ui.keeperOverrides);
+  const parsed = parseSearchQuery(getTabSearchQuery(ui.query));
+  renderFilterPopover(
+    shell.filterPopover,
+    buildFilterMenuModel(ui.data, effectiveGroups, parsed),
+    shell.filterMenuCallbacks
+  );
 }
 
 async function animateRemoval(selector: string): Promise<void> {
@@ -823,7 +854,37 @@ async function handleToggleAutoDedup(enabled: boolean): Promise<void> {
   }
 }
 
-function clearSearch(focusInput = true, shouldRender = true): void {
+function clearSearch(focusInput = true, shouldRender = true, preservePrePalette = false): void {
+  if (!preservePrePalette && isCommandQuery(ui.query) && ui.prePaletteQuery !== null) {
+    const restored = ui.prePaletteQuery;
+    ui.prePaletteQuery = null;
+    ui.query = restored;
+    shell.searchInput.value = restored;
+    ui.focusedRowIndex = -1;
+    ui.renderedCommands = [];
+    const parsed = parseSearchQuery(restored);
+    syncSearchDecorations(shell, restored, parsed);
+    if (shouldRender && ui.data) {
+      renderContent(
+        shell,
+        ui,
+        ui.data,
+        getEffectiveGroups(ui.data, ui.keeperOverrides),
+        callbacks,
+        parsed
+      );
+    }
+    if (focusInput) {
+      shell.searchInput.focus();
+      const len = shell.searchInput.value.length;
+      shell.searchInput.setSelectionRange(len, len);
+    }
+    return;
+  }
+
+  if (!preservePrePalette) {
+    ui.prePaletteQuery = null;
+  }
   shell.searchInput.value = '';
   ui.query = '';
   ui.focusedRowIndex = -1;
@@ -930,10 +991,12 @@ async function handleSetDensity(density: DensityMode): Promise<void> {
   }
 }
 
-function applySearchFilter(filterQuery: string): void {
-  ui.view = 'all';
-  ui.query = filterQuery;
-  shell.searchInput.value = filterQuery;
+function applySearchFilter(filterToken: string): void {
+  const baseQuery = ui.prePaletteQuery ?? (isCommandQuery(ui.query) ? '' : ui.query);
+  const nextQuery = appendFilterToken(baseQuery, filterToken);
+  ui.prePaletteQuery = null;
+  ui.query = nextQuery;
+  shell.searchInput.value = nextQuery;
   ui.focusedRowIndex = -1;
   ui.editingSessionId = null;
   ui.editingSessionDraft = '';
@@ -943,14 +1006,71 @@ function applySearchFilter(filterQuery: string): void {
   flushPendingLiveRefresh();
 }
 
-function handleRemoveFilter(filter: SearchFilterToken): void {
-  const nextQuery = removeFilterToken(ui.query, filter);
+function handleToggleFilterToken(token: string): void {
+  const { query: nextQuery } = toggleFilterToken(ui.query, token);
+  ui.prePaletteQuery = null;
   ui.query = nextQuery;
   shell.searchInput.value = nextQuery;
   ui.focusedRowIndex = -1;
-  syncSearchDecorations(shell, ui.query);
+  const parsed = parseSearchQuery(nextQuery);
+  syncSearchDecorations(shell, nextQuery, parsed);
   if (ui.data) {
-    renderContent(shell, ui, ui.data, getEffectiveGroups(ui.data, ui.keeperOverrides), callbacks);
+    renderContent(
+      shell,
+      ui,
+      ui.data,
+      getEffectiveGroups(ui.data, ui.keeperOverrides),
+      callbacks,
+      parsed
+    );
+  }
+}
+
+function handleClearAllFilters(): void {
+  const nextQuery = removeAllFilterTokens(ui.query);
+  ui.prePaletteQuery = null;
+  ui.query = nextQuery;
+  shell.searchInput.value = nextQuery;
+  ui.focusedRowIndex = -1;
+  const parsed = parseSearchQuery(nextQuery);
+  syncSearchDecorations(shell, nextQuery, parsed);
+  if (ui.data) {
+    renderContent(
+      shell,
+      ui,
+      ui.data,
+      getEffectiveGroups(ui.data, ui.keeperOverrides),
+      callbacks,
+      parsed
+    );
+  }
+}
+
+function handleRemoveFilter(filter: SearchFilterToken, index: number, viaKeyboard: boolean): void {
+  const nextQuery = removeFilterToken(ui.query, filter);
+  ui.prePaletteQuery = null;
+  ui.query = nextQuery;
+  shell.searchInput.value = nextQuery;
+  ui.focusedRowIndex = -1;
+  const parsed = parseSearchQuery(nextQuery);
+  syncSearchDecorations(shell, ui.query, parsed);
+  if (ui.data) {
+    renderContent(
+      shell,
+      ui,
+      ui.data,
+      getEffectiveGroups(ui.data, ui.keeperOverrides),
+      callbacks,
+      parsed
+    );
+  }
+  if (viaKeyboard) {
+    const remaining =
+      shell.searchFilterChips.querySelectorAll<HTMLButtonElement>('.search-filter-chip');
+    if (remaining.length > 0) {
+      remaining[Math.min(index, remaining.length - 1)]?.focus({ preventScroll: true });
+      return;
+    }
   }
   shell.searchInput.focus();
   const len = shell.searchInput.value.length;
@@ -965,17 +1085,20 @@ function handleExecuteCommand(command: CommandItem): void {
   }
 
   const closesPopup = command.id === 'side-panel-action' && !isSidePanel;
-  const prevView = ui.view;
+  const prevRenderCount = renderCount;
 
   // Clear command mode synchronously BEFORE invoking command.run() so view switches
   // render once and user gestures such as chrome.sidePanel.open() remain valid.
-  clearSearch(false, false);
+  clearSearch(false, false, true);
 
-  command.run();
+  try {
+    command.run();
+  } finally {
+    ui.prePaletteQuery = null;
+  }
 
   if (!closesPopup) {
-    const viewDidRender = ui.view !== prevView;
-    if (!viewDidRender && ui.data) {
+    if (renderCount === prevRenderCount && ui.data) {
       renderContent(shell, ui, ui.data, getEffectiveGroups(ui.data, ui.keeperOverrides), callbacks);
     }
     shell.searchInput.focus();
@@ -988,6 +1111,7 @@ function handleExecuteCommand(command: CommandItem): void {
 
 function openCommandPalette(): void {
   if (!isCommandQuery(ui.query)) {
+    ui.prePaletteQuery = ui.query.length > 0 ? ui.query : null;
     shell.searchInput.value = '>';
     ui.query = '>';
     ui.focusedRowIndex = -1;
@@ -1056,6 +1180,9 @@ shell.scopeSelect.addEventListener('change', () => {
 
 shell.searchInput.addEventListener('input', () => {
   ui.query = shell.searchInput.value;
+  if (!isCommandQuery(ui.query)) {
+    ui.prePaletteQuery = null;
+  }
   ui.focusedRowIndex = -1;
   ui.editingSessionId = null;
   ui.editingSessionDraft = '';
@@ -1063,14 +1190,31 @@ shell.searchInput.addEventListener('input', () => {
     resetClearHistoryConfirmTimer();
     ui.confirmClearHistory = false;
   }
-  syncSearchDecorations(shell, ui.query);
+  const parsed = isCommandQuery(ui.query) ? undefined : parseSearchQuery(ui.query);
+  syncSearchDecorations(shell, ui.query, parsed);
   if (ui.data) {
-    renderContent(shell, ui, ui.data, getEffectiveGroups(ui.data, ui.keeperOverrides), callbacks);
+    renderContent(
+      shell,
+      ui,
+      ui.data,
+      getEffectiveGroups(ui.data, ui.keeperOverrides),
+      callbacks,
+      parsed
+    );
   }
 });
 
 shell.searchClearBtn.addEventListener('click', () => {
   clearSearch(true, true);
+});
+
+shell.filterPopover.addEventListener('toggle', (event) => {
+  const isOpen = (event as ToggleEvent).newState === 'open';
+  shell.filterBtn.setAttribute('aria-expanded', String(isOpen));
+  if (isOpen) {
+    syncFilterPopover();
+    positionFilterPopoverFallback(shell.filterBtn, shell.filterPopover);
+  }
 });
 
 bindKeyboardShortcuts({
@@ -1139,6 +1283,7 @@ function scheduleLiveRefresh(): void {
 if (chrome.tabs) {
   chrome.tabs.onCreated.addListener(scheduleLiveRefresh);
   chrome.tabs.onRemoved.addListener(scheduleLiveRefresh);
+  chrome.tabs.onReplaced?.addListener(scheduleLiveRefresh);
   chrome.tabs.onActivated.addListener(scheduleLiveRefresh);
   chrome.tabs.onUpdated.addListener((_tabId, changeInfo) => {
     if (

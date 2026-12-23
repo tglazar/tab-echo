@@ -340,6 +340,10 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   clearRestoredTabGuard(tabId);
   scheduleBadgeRefresh();
 });
+chrome.tabs.onReplaced?.addListener((_addedTabId, removedTabId) => {
+  clearRestoredTabGuard(removedTabId);
+  scheduleBadgeRefresh();
+});
 chrome.tabs.onActivated.addListener(() => scheduleBadgeRefresh());
 chrome.tabs.onMoved.addListener(() => scheduleBadgeRefresh());
 chrome.tabs.onAttached.addListener(() => scheduleBadgeRefresh());
