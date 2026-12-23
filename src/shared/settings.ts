@@ -35,24 +35,38 @@ export const DEFAULT_SETTINGS: TabEchoSettings = {
   },
 };
 
-const VALID_LANGUAGES = new Set<LanguageMode>(['system', 'en', 'pl']);
+export const VALID_LANGUAGES: ReadonlySet<LanguageMode> = new Set<LanguageMode>([
+  'system',
+  'en',
+  'pl',
+]);
 
-const VALID_THEMES = new Set<ThemeMode>(['system', 'light', 'dark']);
+export const VALID_THEMES: ReadonlySet<ThemeMode> = new Set<ThemeMode>(['system', 'light', 'dark']);
 
-const VALID_DENSITIES = new Set<DensityMode>(['comfortable', 'compact']);
+export const VALID_DENSITIES: ReadonlySet<DensityMode> = new Set<DensityMode>([
+  'comfortable',
+  'compact',
+]);
 
-const VALID_OPEN_SURFACES = new Set<OpenSurface>(['popup', 'sidepanel']);
+export const VALID_OPEN_SURFACES: ReadonlySet<OpenSurface> = new Set<OpenSurface>([
+  'popup',
+  'sidepanel',
+]);
 
-const VALID_MATCH_MODES = new Set<UrlMatchMode>([
+export const VALID_MATCH_MODES: ReadonlySet<UrlMatchMode> = new Set<UrlMatchMode>([
   'exact',
   'ignore-hash',
   'strip-tracking',
   'ignore-query',
 ]);
 
-const VALID_SCOPES = new Set<DedupScope>(['window', 'tab-group', 'all-windows']);
+export const VALID_SCOPES: ReadonlySet<DedupScope> = new Set<DedupScope>([
+  'window',
+  'tab-group',
+  'all-windows',
+]);
 
-const VALID_KEEP_STRATEGIES = new Set<KeepStrategy>([
+export const VALID_KEEP_STRATEGIES: ReadonlySet<KeepStrategy> = new Set<KeepStrategy>([
   'active-or-oldest',
   'active-or-newest',
   'last-accessed',

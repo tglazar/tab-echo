@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vite-plus/test';
 import {
+  appendFilterToken,
+  getTopDomains,
   hasSearchQuery,
   matchesSearchFilters,
   normalizeSiteFilter,
   parseDurationMs,
   parseSearchQuery,
+  removeAllFilterTokens,
   removeFilterToken,
+  toggleFilterToken,
   type SearchFilterTarget,
 } from '../src/shared/search-query';
 import { SPLIT_VIEW_ID_NONE } from '../src/shared/types';
@@ -50,7 +54,7 @@ describe('parseDurationMs', () => {
 });
 
 describe('normalizeSiteFilter', () => {
-  it('normalizes scheme, www, wildcard, path, port, and trailing dots', () => {
+  it('normalizes scheme, www, wildcard, path, port, IDN, IPv6, and trailing dots', () => {
     expect(normalizeSiteFilter('github.com')).toBe('github.com');
     expect(normalizeSiteFilter('https://www.GitHub.com:443/tglazar/tab-echo?a=1#top')).toBe(
       'github.com'
@@ -58,16 +62,20 @@ describe('normalizeSiteFilter', () => {
     expect(normalizeSiteFilter('http://*.reddit.com/')).toBe('reddit.com');
     expect(normalizeSiteFilter('.example.org.')).toBe('example.org');
     expect(normalizeSiteFilter('localhost:3000/app')).toBe('localhost');
-    expect(normalizeSiteFilter('[::1]:8080/test')).toBe('[::1]:8080');
+    expect(normalizeSiteFilter('[::1]:8080/test')).toBe('[::1]');
+    expect(normalizeSiteFilter('żółć.pl')).toBe('xn--kda4b0koi.pl');
   });
 
-  it('rejects empty or invalid site inputs', () => {
+  it('rejects empty, non-http schemes, credentials, stray colons, or invalid site inputs', () => {
     expect(normalizeSiteFilter('')).toBeNull();
     expect(normalizeSiteFilter('   ')).toBeNull();
     expect(normalizeSiteFilter('https://')).toBeNull();
     expect(normalizeSiteFilter('...')).toBeNull();
     expect(normalizeSiteFilter('bad domain')).toBeNull();
     expect(normalizeSiteFilter('github.com$')).toBeNull();
+    expect(normalizeSiteFilter('chrome://extensions')).toBeNull();
+    expect(normalizeSiteFilter('foo:bar')).toBeNull();
+    expect(normalizeSiteFilter('user@github.com')).toBeNull();
   });
 });
 
@@ -244,7 +252,7 @@ describe('matchesSearchFilters', () => {
     ).toBe(false);
   });
 
-  it('matches exact and subdomain hosts without partial suffix false positives', () => {
+  it('matches exact, IDN, IPv6, and subdomain hosts without partial suffix false positives', () => {
     const filters = parseSearchQuery('site:github.com').filters;
     expect(matchesSearchFilters(filters, makeTarget({ url: 'https://github.com/a' }))).toBe(true);
     expect(matchesSearchFilters(filters, makeTarget({ url: 'https://docs.github.com/en' }))).toBe(
@@ -256,9 +264,22 @@ describe('matchesSearchFilters', () => {
     expect(matchesSearchFilters(filters, makeTarget({ url: 'https://notgithub.com/' }))).toBe(
       false
     );
+
+    expect(
+      matchesSearchFilters(
+        parseSearchQuery('site:żółć.pl').filters,
+        makeTarget({ url: 'https://żółć.pl/x' })
+      )
+    ).toBe(true);
+    expect(
+      matchesSearchFilters(
+        parseSearchQuery('site:[::1]:8080').filters,
+        makeTarget({ url: 'http://[::1]:3000/app' })
+      )
+    ).toBe(true);
   });
 
-  it('evaluates older: boundaries and excludes missing lastAccessed for positive and negated tokens', () => {
+  it('evaluates older: boundaries and excludes missing or zero lastAccessed for positive and negated tokens', () => {
     const pos = parseSearchQuery('older:7d').filters;
     const neg = parseSearchQuery('-older:7d').filters;
 
@@ -269,6 +290,7 @@ describe('matchesSearchFilters', () => {
       false
     );
     expect(matchesSearchFilters(pos, makeTarget({ lastAccessed: undefined }), NOW)).toBe(false);
+    expect(matchesSearchFilters(pos, makeTarget({ lastAccessed: 0 }), NOW)).toBe(false);
 
     expect(matchesSearchFilters(neg, makeTarget({ lastAccessed: NOW - 2 * DAY_MS }), NOW)).toBe(
       true
@@ -277,6 +299,49 @@ describe('matchesSearchFilters', () => {
       false
     );
     expect(matchesSearchFilters(neg, makeTarget({ lastAccessed: undefined }), NOW)).toBe(false);
+    expect(matchesSearchFilters(neg, makeTarget({ lastAccessed: 0 }), NOW)).toBe(false);
+  });
+
+  it('composes, toggles (including split/group aliases), clears filters, and computes top domains', () => {
+    expect(appendFilterToken('', 'is:pinned')).toBe('is:pinned ');
+    expect(appendFilterToken('is:pinned', 'is:audible')).toBe('is:pinned is:audible ');
+    expect(appendFilterToken('is:split', 'in:split')).toBe('is:split ');
+    expect(appendFilterToken('is:grouped ', 'in:group')).toBe('is:grouped ');
+
+    expect(toggleFilterToken('', 'is:pinned')).toEqual({ query: 'is:pinned ', added: true });
+    expect(toggleFilterToken('is:pinned is:audible', 'is:pinned')).toEqual({
+      query: 'is:audible',
+      added: false,
+    });
+    expect(toggleFilterToken('is:split draft', 'in:split')).toEqual({
+      query: 'draft',
+      added: false,
+    });
+    expect(toggleFilterToken('is:grouped "exact  text"', 'in:group')).toEqual({
+      query: '"exact  text"',
+      added: false,
+    });
+
+    expect(removeAllFilterTokens('is:pinned "foo   bar" older:7d')).toBe('"foo   bar"');
+
+    expect(
+      getTopDomains(
+        [
+          { url: 'https://github.com/a' },
+          { url: 'https://www.github.com/b' },
+          { url: 'https://reddit.com/r/chrome' },
+          { url: 'chrome://settings' },
+          { url: 'about:blank' },
+          { url: 'https://docs.example.com/' },
+          { url: 'https://news.ycombinator.com/' },
+        ],
+        3
+      )
+    ).toEqual([
+      { domain: 'github.com', count: 2 },
+      { domain: 'docs.example.com', count: 1 },
+      { domain: 'news.ycombinator.com', count: 1 },
+    ]);
   });
 
   it('combines multiple filters with AND logic', () => {

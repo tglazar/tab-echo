@@ -8,7 +8,7 @@ import {
   type UrlMatchMode,
 } from '../shared/types';
 import { normalizeTabUrl } from '../shared/url-normalizer';
-import { isPlainObject } from '../shared/utils';
+import { isPlainObject, isValidSplitViewId } from '../shared/utils';
 import { refreshBadge } from './badge';
 import { getFocusedWindowId } from './snapshots';
 
@@ -71,6 +71,9 @@ export function normalizeUndoBatches(raw: unknown): UndoBatch[] {
       };
       if (typeof rec.title === 'string') {
         record.title = rec.title;
+      }
+      if (isValidSplitViewId(rec.splitViewId)) {
+        record.splitViewId = rec.splitViewId;
       }
       if (rec.incognito === true) {
         record.incognito = true;
@@ -186,6 +189,9 @@ export async function recordUndoBatch(
       };
       if (tab.title) {
         record.title = tab.title;
+      }
+      if (isValidSplitViewId(tab.splitViewId)) {
+        record.splitViewId = tab.splitViewId;
       }
       if (tab.incognito) {
         record.incognito = true;

@@ -5,12 +5,14 @@ import {
   Check,
   ChevronDown,
   Clock,
+  Columns2,
   Copy,
   Download,
   ExternalLink,
   Eye,
   FileJson,
   FileText,
+  Filter,
   Folder,
   FolderOpen,
   Globe,
@@ -31,6 +33,7 @@ import {
   Settings,
   Shield,
   ShieldCheck,
+  Snowflake,
   Sparkles,
   SquareCheck,
   Sun,
@@ -123,7 +126,10 @@ export type IconName =
   | 'folder-open'
   | 'pencil'
   | 'clock'
-  | 'volume';
+  | 'volume'
+  | 'filter'
+  | 'columns'
+  | 'snowflake';
 
 const ICONS: Record<IconName, IconNode> = {
   search: Search,
@@ -167,6 +173,9 @@ const ICONS: Record<IconName, IconNode> = {
   pencil: Pencil,
   clock: Clock,
   volume: Volume2,
+  filter: Filter,
+  columns: Columns2,
+  snowflake: Snowflake,
 };
 
 export function createIcon(name: IconName, size = 14): SVGElement {

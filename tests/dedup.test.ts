@@ -194,6 +194,39 @@ describe('findDuplicateGroups', () => {
     expect(disabledGroup.closableIds).toEqual([2]);
     expect(disabledGroup.protectedIds).toEqual([]);
   });
+
+  it('prefers protected Split View and audible tabs as keeper so unprotected copies stay closable', () => {
+    const splitSecond = [
+      makeTab({ id: 1, index: 0, url: 'https://a.com', lastAccessed: 9000 }),
+      makeTab({ id: 2, index: 1, url: 'https://a.com', splitViewId: 3, lastAccessed: 1000 }),
+    ];
+    for (const keepStrategy of ['oldest', 'last-accessed'] as const) {
+      const group = findDuplicateGroups(splitSecond, mergeSettings({ keepStrategy }), 1)[0];
+      expect(group.keeperId).toBe(2);
+      expect(group.closableIds).toEqual([1]);
+      expect(group.protectedIds).toEqual([]);
+    }
+
+    const audibleFirst = [
+      makeTab({ id: 1, index: 0, url: 'https://a.com', audible: true, lastAccessed: 1000 }),
+      makeTab({ id: 2, index: 1, url: 'https://a.com', lastAccessed: 9000 }),
+    ];
+    for (const keepStrategy of ['newest', 'last-accessed'] as const) {
+      const group = findDuplicateGroups(audibleFirst, mergeSettings({ keepStrategy }), 1)[0];
+      expect(group.keeperId).toBe(1);
+      expect(group.closableIds).toEqual([2]);
+      expect(group.protectedIds).toEqual([]);
+    }
+  });
+
+  it('ignores epoch-zero lastAccessed in last-accessed strategy', () => {
+    const settings = mergeSettings({ keepStrategy: 'last-accessed' });
+    const tabs = [
+      makeTab({ id: 1, index: 0, url: 'https://a.com', lastAccessed: 0 }),
+      makeTab({ id: 2, index: 1, url: 'https://a.com', active: true }),
+    ];
+    expect(findDuplicateGroups(tabs, settings, 1)[0].keeperId).toBe(2);
+  });
 });
 
 describe('findDuplicatesForTab', () => {
@@ -278,6 +311,38 @@ describe('findExistingDuplicateForNewTab', () => {
         mergeSettings({ keepStrategy: 'last-accessed' })
       )?.id
     ).toBe(11);
+
+    // Prefers protected (audible/split) existing tab and ignores pinned when protectPinned is false
+    const unprotected = makeTab({ id: 20, index: 0, pinned: true, url: 'https://example.com' });
+    const protectedSplit = makeTab({
+      id: 21,
+      index: 1,
+      splitViewId: 4,
+      url: 'https://example.com',
+    });
+    const newUnpinned = makeTab({ id: 22, index: 2, url: 'https://example.com' });
+    expect(
+      findExistingDuplicateForNewTab(
+        [unprotected, protectedSplit, newUnpinned],
+        newUnpinned,
+        mergeSettings({ protectPinned: false, protectSplitView: true })
+      )?.id
+    ).toBe(21);
+
+    const unprotectedFirst = makeTab({ id: 30, index: 0, url: 'https://example.com' });
+    const audibleSecond = makeTab({
+      id: 31,
+      index: 1,
+      audible: true,
+      url: 'https://example.com',
+    });
+    expect(
+      findExistingDuplicateForNewTab(
+        [unprotectedFirst, audibleSecond, newUnpinned],
+        newUnpinned,
+        mergeSettings({ protectAudible: true })
+      )?.id
+    ).toBe(31);
   });
 });
 

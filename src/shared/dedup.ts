@@ -1,11 +1,7 @@
 import { t, type ResolvedLocale } from './i18n';
-import {
-  SPLIT_VIEW_ID_NONE,
-  type DuplicateGroup,
-  type TabEchoSettings,
-  type TabSnapshot,
-} from './types';
+import type { DuplicateGroup, TabEchoSettings, TabSnapshot } from './types';
 import { extractHostname, isDomainWhitelisted, normalizeTabUrl } from './url-normalizer';
+import { hasValidLastAccessed, isValidSplitViewId } from './utils';
 
 function compareTabsDeterministic(a: TabSnapshot, b: TabSnapshot): number {
   if (a.windowId !== b.windowId) return a.windowId - b.windowId;
@@ -14,12 +10,7 @@ function compareTabsDeterministic(a: TabSnapshot, b: TabSnapshot): number {
 }
 
 export function isInSplitView(tab: Pick<TabSnapshot, 'splitViewId'>): boolean {
-  return (
-    typeof tab.splitViewId === 'number' &&
-    Number.isFinite(tab.splitViewId) &&
-    tab.splitViewId !== SPLIT_VIEW_ID_NONE &&
-    tab.splitViewId >= 0
-  );
+  return isValidSplitViewId(tab.splitViewId);
 }
 
 function isProtectedTab(tab: TabSnapshot, settings: TabEchoSettings): boolean {
@@ -30,8 +21,14 @@ function isProtectedTab(tab: TabSnapshot, settings: TabEchoSettings): boolean {
   );
 }
 
-function hasValidLastAccessed(tab: TabSnapshot): tab is TabSnapshot & { lastAccessed: number } {
-  return typeof tab.lastAccessed === 'number' && Number.isFinite(tab.lastAccessed);
+function getKeeperCandidates(sortedTabs: TabSnapshot[], settings: TabEchoSettings): TabSnapshot[] {
+  if (settings.protectPinned) {
+    const pinnedTabs = sortedTabs.filter((tab) => tab.pinned);
+    if (pinnedTabs.length > 0) return pinnedTabs;
+  }
+  const protectedTabs = sortedTabs.filter((tab) => isProtectedTab(tab, settings));
+  if (protectedTabs.length > 0) return protectedTabs;
+  return sortedTabs;
 }
 
 function chooseKeeper(
@@ -46,19 +43,15 @@ function chooseKeeper(
       : sortedTabs.find((tab) => tab.active);
 
   const pickByPosition = (preferNewest: boolean): TabSnapshot => {
-    if (settings.protectPinned) {
-      const pinnedTabs = sortedTabs.filter((tab) => tab.pinned);
-      if (pinnedTabs.length > 0) {
-        return preferNewest ? pinnedTabs[pinnedTabs.length - 1] : pinnedTabs[0];
-      }
-    }
-    return preferNewest ? sortedTabs[sortedTabs.length - 1] : sortedTabs[0];
+    const candidates = getKeeperCandidates(sortedTabs, settings);
+    return preferNewest ? candidates[candidates.length - 1] : candidates[0];
   };
 
   const pickByLastAccessed = (): TabSnapshot => {
-    const pinnedTabs = settings.protectPinned ? sortedTabs.filter((tab) => tab.pinned) : [];
-    const candidates = pinnedTabs.length > 0 ? pinnedTabs : sortedTabs;
-    const withTimestamp = candidates.filter(hasValidLastAccessed);
+    const candidates = getKeeperCandidates(sortedTabs, settings);
+    const withTimestamp = candidates.filter((tab): tab is TabSnapshot & { lastAccessed: number } =>
+      hasValidLastAccessed(tab.lastAccessed)
+    );
     if (withTimestamp.length > 0) {
       let best = withTimestamp[0];
       for (const candidate of withTimestamp.slice(1)) {
@@ -254,16 +247,19 @@ export function findExistingDuplicateForNewTab(
       return buildGroupKey(tab, candidateNormalized, settings) === targetKey;
     })
     .sort((a, b) => {
-      // Prefer keeping an active or pinned existing tab, then last-accessed (when configured) or oldest
-      if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+      // Prefer keeping protected, pinned (when protected), or active existing tabs, then last-accessed or oldest
+      const aProtected = isProtectedTab(a, settings);
+      const bProtected = isProtectedTab(b, settings);
+      if (aProtected !== bProtected) return aProtected ? -1 : 1;
+      if (settings.protectPinned && a.pinned !== b.pinned) return a.pinned ? -1 : 1;
       if (a.active !== b.active) return a.active ? -1 : 1;
       if (settings.keepStrategy === 'last-accessed') {
-        const aHas = hasValidLastAccessed(a);
-        const bHas = hasValidLastAccessed(b);
-        if (aHas && bHas && a.lastAccessed !== b.lastAccessed) {
-          return b.lastAccessed - a.lastAccessed;
+        const aTime = hasValidLastAccessed(a.lastAccessed) ? a.lastAccessed : null;
+        const bTime = hasValidLastAccessed(b.lastAccessed) ? b.lastAccessed : null;
+        if (aTime !== null && bTime !== null && aTime !== bTime) {
+          return bTime - aTime;
         }
-        if (aHas !== bHas) return aHas ? -1 : 1;
+        if ((aTime !== null) !== (bTime !== null)) return aTime !== null ? -1 : 1;
       }
       return compareTabsDeterministic(a, b);
     });

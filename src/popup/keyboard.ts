@@ -136,6 +136,13 @@ export function bindKeyboardShortcuts(options: KeyboardBindingOptions): void {
     }
 
     if (event.key === 'Escape') {
+      try {
+        if (shell.filterPopover.matches(':popover-open')) {
+          return;
+        }
+      } catch {
+        // Ignore if popover API is unsupported
+      }
       if (ui.view === 'saved' && ui.editingSessionId !== null) {
         event.preventDefault();
         onCancelRenameSession();
@@ -193,6 +200,13 @@ export function bindKeyboardShortcuts(options: KeyboardBindingOptions): void {
     }
 
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      try {
+        if (shell.filterPopover.matches(':popover-open')) {
+          return;
+        }
+      } catch {
+        // Ignore if popover API is unsupported
+      }
       if (isTyping && activeEl !== shell.searchInput) return;
       if (activeEl instanceof HTMLElement && activeEl.getAttribute('role') === 'tab') return;
 

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test';
+import { buildFilterMenuModel } from '../src/popup/filter-menu';
 import {
   createInitialUiState,
   getEffectiveGroups,
@@ -9,6 +10,7 @@ import {
   getRemainingMatchingTabs,
   getVisibleTabIds,
 } from '../src/popup/state';
+import { parseSearchQuery } from '../src/shared/search-query';
 import { DEFAULT_SETTINGS } from '../src/shared/settings';
 import type {
   DuplicateGroup,
@@ -314,7 +316,10 @@ describe('search filter tokens integration in popup state', () => {
 
     ui.query = 'is:pinned';
     expect(getFilteredGroupResults([group], ui.query, NOW)).toHaveLength(1);
-    expect(getVisibleTabIds(ui, [group], NOW)).toEqual([1, 2]);
+    expect(getVisibleTabIds(ui, [group], NOW)).toEqual([1]);
+
+    ui.query = '-is:pinned';
+    expect(getVisibleTabIds(ui, [group], NOW)).toEqual([2, 3]);
 
     ui.query = 'older:14d site:reddit.com';
     expect(getFilteredGroupResults([group], ui.query, NOW)).toHaveLength(0);
@@ -324,7 +329,8 @@ describe('search filter tokens integration in popup state', () => {
     expect(getFilteredGroupResults([group], ui.query, NOW)).toHaveLength(0);
     expect(getVisibleTabIds(ui, [group], NOW)).toEqual([3]);
 
-    // When keeper is filtered out by is:pinned=false, header match must not pull group in for keeper-only text.
+    // When keeper is filtered out by is:pinned=false, header title must not match keeper-only text,
+    // while URL/hostname still highlights in the card header.
     const mixedGroup: DuplicateGroup = {
       ...group,
       tabs: [
@@ -335,6 +341,68 @@ describe('search filter tokens integration in popup state', () => {
     };
     expect(getFilteredGroupResults([mixedGroup], '-is:pinned alphakeeper', NOW)).toHaveLength(0);
     expect(getFilteredGroupResults([mixedGroup], '-is:pinned betacopy', NOW)).toHaveLength(1);
+
+    const urlHeaderMatch = getFilteredGroupResults([mixedGroup], '-is:pinned github', NOW);
+    expect(urlHeaderMatch).toHaveLength(1);
+    expect(urlHeaderMatch[0]!.cardTitleIndices).toEqual([]);
+    expect(urlHeaderMatch[0]!.cardUrlIndices.length).toBeGreaterThan(0);
+  });
+
+  it('builds filter menu model with accurate counts, epoch-zero guard, active states, and top HTTP domains', () => {
+    const tabs = [
+      makeTab({
+        id: 1,
+        url: 'https://github.com/a',
+        pinned: true,
+        lastAccessed: NOW - 10 * DAY_MS,
+      }),
+      makeTab({
+        id: 2,
+        url: 'https://github.com/a',
+        audible: true,
+        discarded: true,
+        frozen: true,
+        groupId: 3,
+        splitViewId: 0,
+        lastAccessed: 0,
+      }),
+      makeTab({
+        id: 3,
+        url: 'chrome://settings',
+        lastAccessed: NOW - 1 * DAY_MS,
+      }),
+    ];
+    const group: DuplicateGroup = {
+      key: 'w:1|https://github.com/a',
+      displayUrl: 'https://github.com/a',
+      hostname: 'github.com',
+      tabs: [tabs[0]!, tabs[1]!],
+      keeperId: 1,
+      closableIds: [2],
+      protectedIds: [1],
+      windowIds: [1],
+    };
+    const ui = makeUi(tabs, [group]);
+    const model = buildFilterMenuModel(
+      ui.data!,
+      [group],
+      parseSearchQuery('is:split site:github.com'),
+      NOW
+    );
+    const byToken = new Map(model.quickFilters.map((f) => [f.token, f]));
+    expect(byToken.get('is:dup')?.count).toBe(2);
+    expect(byToken.get('is:pinned')?.count).toBe(1);
+    expect(byToken.get('is:audible')?.count).toBe(1);
+    expect(byToken.get('is:discarded')?.count).toBe(1);
+    expect(byToken.get('is:frozen')?.count).toBe(1);
+    expect(byToken.get('in:group')?.count).toBe(1);
+    expect(byToken.get('in:split')?.count).toBe(1);
+    expect(byToken.get('in:split')?.active).toBe(true);
+    expect(byToken.get('older:7d')?.count).toBe(1);
+    expect(model.topDomains).toEqual([
+      { token: 'site:github.com', domain: 'github.com', count: 2, active: true },
+    ]);
+    expect(model.activeFilterCount).toBe(2);
   });
 
   it('filters saved sessions and undo history without leaking non-matching tabs via session title', () => {
