@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.7.0](https://github.com/tglazar/tab-echo/compare/v0.6.0...v0.7.0) (2026-12-23)
+
+
+### Features
+
+* add last-accessed keep strategy and protect split-view tabs ([#19](https://github.com/tglazar/tab-echo/issues/19)) ([0ac051b](https://github.com/tglazar/tab-echo/commit/0ac051bb391cd7ee47e482fc3d72da67e2e5a93d))
+* add search filter popover and harden filtering ([#22](https://github.com/tglazar/tab-echo/issues/22)) ([73b2884](https://github.com/tglazar/tab-echo/commit/73b2884943512341687bc567a790f0796122bab3))
+* add search filter tokens (is:, in:, site:, older:) ([#21](https://github.com/tglazar/tab-echo/issues/21)) ([c6c03f1](https://github.com/tglazar/tab-echo/commit/c6c03f162d06ea310b50eaba098d3223198a1253))
+
 ## [0.6.0](https://github.com/tglazar/tab-echo/compare/v0.5.0...v0.6.0) (2026-12-22)
 
 
