@@ -55,6 +55,7 @@ export interface CommandActions {
   onGroupByDomain: (windowId?: number) => void;
   onUngroupAll: (windowId?: number) => void;
   onToggleAutoDedup: (enabled: boolean) => void;
+  onToggleSkipAlreadyOpen: (enabled: boolean) => void;
   onSetScope: (scope: DedupScope) => void;
   onSwitchView: (view: ActiveView) => void;
   onApplySearchFilter: (filterQuery: string) => void;
@@ -151,6 +152,7 @@ export function buildCommands(ctx: CommandContext): CommandItem[] {
     }
   }
   const autoEnabled = data.settings.autoDedup.enabled;
+  const skipOpenEnabled = data.settings.skipAlreadyOpenOnRestore;
   const isPinnedSidePanel = isSidePanel && data.settings.openSurface === 'sidepanel';
   const selection = getSelectionSummary(ctx.selectedTabIds, ctx.visibleTabIds, data.allTabs);
   const uniqueVisibleCount = new Set(ctx.visibleTabIds).size;
@@ -311,6 +313,33 @@ export function buildCommands(ctx: CommandContext): CommandItem[] {
       badge: autoEnabled ? t('common.on') : t('common.off'),
       badgeTone: autoEnabled ? 'brand' : 'neutral',
       run: () => ctx.onToggleAutoDedup(!autoEnabled),
+    },
+    {
+      id: 'toggle-skip-open-on-restore',
+      label: skipOpenEnabled ? t('cmd.toggleSkipOpen.disable') : t('cmd.toggleSkipOpen.enable'),
+      description: skipOpenEnabled
+        ? t('cmd.toggleSkipOpen.disableDesc')
+        : t('cmd.toggleSkipOpen.enableDesc'),
+      keywords: [
+        'skip',
+        'open',
+        'already',
+        'dedup',
+        'duplicate',
+        'restore',
+        'session',
+        'saved',
+        'pomin',
+        'otwarte',
+        'przywroc',
+        'sesja',
+        'duplikaty',
+        'toggle',
+      ],
+      icon: 'copy',
+      badge: skipOpenEnabled ? t('common.on') : t('common.off'),
+      badgeTone: skipOpenEnabled ? 'brand' : 'neutral',
+      run: () => ctx.onToggleSkipAlreadyOpen(!skipOpenEnabled),
     },
     {
       id: 'side-panel-action',

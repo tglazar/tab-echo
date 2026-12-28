@@ -462,6 +462,9 @@ export const EN_MESSAGES = {
   'saved.emptySearchTitle': 'No matching saved sessions',
   'saved.emptySearchDesc': 'No saved session or tab matches “{query}”.',
   'saved.summary': '{sessions} · {tabs}',
+  'saved.skipOpenLabel': 'Skip open',
+  'saved.skipOpenTitle':
+    'Skip URLs already open (uses your URL comparison mode) and switch to existing tab when opening a single tab',
   'saved.saveWindowBtn': 'Save window',
   'saved.open': 'Open',
   'saved.openAll': 'Open all',
@@ -488,6 +491,11 @@ export const EN_MESSAGES = {
   'toast.noTabsToSave': 'No tabs to save',
   'toast.viewSaved': 'View',
   'toast.openedSavedTabs': 'Opened {count}',
+  'toast.openedSavedTabsSkipped': 'Opened {count} (skipped {skipped})',
+  'toast.allSavedTabsAlreadyOpen': 'All tabs are already open ({count} skipped)',
+  'toast.switchedToOpenTab': 'Switched to already open tab',
+  'toast.skipOpenEnabled': 'Skip already open tabs enabled',
+  'toast.skipOpenDisabled': 'Skip already open tabs disabled',
   'toast.renamedSession': 'Renamed session',
   'toast.deletedSession': 'Deleted saved session',
   'toast.restoredDeletedSession': 'Restored saved session',
@@ -503,6 +511,10 @@ export const EN_MESSAGES = {
   'cmd.saveWindowSession.label': 'Save current window as session',
   'cmd.saveWindowSession.desc': 'Save {count} locally without closing',
   'cmd.saveWindowSession.empty': 'No non-incognito tabs in this window to save',
+  'cmd.toggleSkipOpen.enable': 'Enable skipping already open tabs on restore',
+  'cmd.toggleSkipOpen.disable': 'Disable skipping already open tabs on restore',
+  'cmd.toggleSkipOpen.enableDesc': 'Skip URLs already open when restoring saved sessions',
+  'cmd.toggleSkipOpen.disableDesc': 'Open every tab even if its URL is already open',
 
   // Options page
   'options.pageTitle': 'TabEcho — Settings',
@@ -575,6 +587,9 @@ export const EN_MESSAGES = {
   'options.automation.focusLabel': 'Switch to existing tab',
   'options.automation.focusDesc':
     'After closing a new duplicate, automatically focus the already-open tab.',
+  'options.automation.skipOpenLabel': 'Skip already open tabs when restoring sessions',
+  'options.automation.skipOpenDesc':
+    'Uses your URL comparison mode and switches to the existing tab when opening a single saved tab.',
 
   // Options: Grouping card
   'options.grouping.title': 'Domain grouping',
@@ -645,4 +660,5 @@ export const EN_PLURALS = {
   selectedFem: ['selected', 'selected'],
   session: ['session', 'sessions'],
   savedSession: ['saved session', 'saved sessions'],
+  alreadyOpen: ['already open', 'already open'],
 } as const satisfies Record<string, PluralFormsEn>;

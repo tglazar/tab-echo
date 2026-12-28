@@ -2,6 +2,7 @@ import { t, tCount } from '../shared/i18n';
 import { MAX_SESSION_TITLE_LEN, type SavedSession } from '../shared/types';
 import { createButton } from '../ui/components/button';
 import { createHighlightedText, createIcon, el } from '../ui/components/dom';
+import { createToggleRow } from '../ui/components/toggle-switch';
 import { formatExactDateTime, formatRelativeTime } from '../ui/time';
 import { getFilteredSavedSessions, type UiState } from './state';
 
@@ -11,6 +12,8 @@ export interface RenderSavedViewParams {
   hasQuery: boolean;
   canSaveCurrentWindow: boolean;
   isIncognitoWindow: boolean;
+  skipAlreadyOpenOnRestore: boolean;
+  onToggleSkipAlreadyOpen: (enabled: boolean) => void;
   onSaveCurrentWindow: () => void;
   onRestoreSavedSession: (
     sessionId: string,
@@ -35,6 +38,8 @@ export function renderSavedView(params: RenderSavedViewParams): Node[] {
     hasQuery,
     canSaveCurrentWindow,
     isIncognitoWindow,
+    skipAlreadyOpenOnRestore,
+    onToggleSkipAlreadyOpen,
     onSaveCurrentWindow,
     onRestoreSavedSession,
     onStartRenameSession,
@@ -108,6 +113,19 @@ export function renderSavedView(params: RenderSavedViewParams): Node[] {
       ])
     );
   }
+
+  const skipOpenToggle = createToggleRow({
+    id: 'saved-skip-open-toggle',
+    label: t('saved.skipOpenLabel'),
+    checked: skipAlreadyOpenOnRestore,
+    compact: true,
+    disabled: ui.busy,
+    onChange: onToggleSkipAlreadyOpen,
+  });
+  skipOpenToggle.element.title = t('saved.skipOpenTitle');
+  skipOpenToggle.input.title = t('saved.skipOpenTitle');
+  skipOpenToggle.input.dataset.savedAction = 'toggle-skip-open';
+  nodes.push(el('div', { className: 'saved-options-strip' }, [skipOpenToggle.element]));
 
   for (const match of filtered) {
     const { session, titleIndices, tabs, partialTabMatch } = match;

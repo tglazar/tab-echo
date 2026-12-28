@@ -467,6 +467,9 @@ export const PL_MESSAGES: Record<keyof typeof EN_MESSAGES, string> = {
   'saved.emptySearchTitle': 'Brak pasujących sesji',
   'saved.emptySearchDesc': 'Żadna zapisana sesja ani karta nie pasuje do frazy „{query}”.',
   'saved.summary': '{sessions} · {tabs}',
+  'saved.skipOpenLabel': 'Pomiń otwarte',
+  'saved.skipOpenTitle':
+    'Pomija adresy URL, które są już otwarte (zgodnie z trybem porównywania URL), a dla pojedynczej karty przełącza na istniejącą',
   'saved.saveWindowBtn': 'Zapisz okno',
   'saved.open': 'Otwórz',
   'saved.openAll': 'Otwórz wszystko',
@@ -493,6 +496,11 @@ export const PL_MESSAGES: Record<keyof typeof EN_MESSAGES, string> = {
   'toast.noTabsToSave': 'Brak kart do zapisania',
   'toast.viewSaved': 'Zobacz',
   'toast.openedSavedTabs': 'Otwarto {count}',
+  'toast.openedSavedTabsSkipped': 'Otwarto {count} (pominięto {skipped})',
+  'toast.allSavedTabsAlreadyOpen': 'Wszystkie karty są już otwarte (pominięto {count})',
+  'toast.switchedToOpenTab': 'Przełączono na już otwartą kartę',
+  'toast.skipOpenEnabled': 'Włączono pomijanie otwartych kart',
+  'toast.skipOpenDisabled': 'Wyłączono pomijanie otwartych kart',
   'toast.renamedSession': 'Zmieniono nazwę sesji',
   'toast.deletedSession': 'Usunięto zapisaną sesję',
   'toast.restoredDeletedSession': 'Przywrócono zapisaną sesję',
@@ -508,6 +516,11 @@ export const PL_MESSAGES: Record<keyof typeof EN_MESSAGES, string> = {
   'cmd.saveWindowSession.label': 'Zapisz bieżące okno jako sesję',
   'cmd.saveWindowSession.desc': 'Zapisz {count} lokalnie bez zamykania',
   'cmd.saveWindowSession.empty': 'Brak zwykłych kart do zapisania w tym oknie',
+  'cmd.toggleSkipOpen.enable': 'Włącz pomijanie otwartych kart przy przywracaniu',
+  'cmd.toggleSkipOpen.disable': 'Wyłącz pomijanie otwartych kart przy przywracaniu',
+  'cmd.toggleSkipOpen.enableDesc': 'Pomijaj już otwarte adresy URL podczas przywracania sesji',
+  'cmd.toggleSkipOpen.disableDesc':
+    'Otwieraj wszystkie karty, nawet jeśli ich adres jest już otwarty',
 
   // Options page
   'options.pageTitle': 'TabEcho — Ustawienia',
@@ -582,6 +595,9 @@ export const PL_MESSAGES: Record<keyof typeof EN_MESSAGES, string> = {
   'options.automation.focusLabel': 'Przełącz na istniejącą kartę',
   'options.automation.focusDesc':
     'Po zamknięciu nowego duplikatu automatycznie przenieś fokus na otwartą już kartę.',
+  'options.automation.skipOpenLabel': 'Pomijaj już otwarte karty przy przywracaniu sesji',
+  'options.automation.skipOpenDesc':
+    'Używa wybranego trybu porównywania URL i przełącza na istniejącą kartę przy otwieraniu pojedynczej karty.',
 
   // Options: Grouping card
   'options.grouping.title': 'Grupowanie według domeny',
@@ -659,4 +675,5 @@ export const PL_PLURALS: Record<keyof typeof EN_PLURALS, PluralForms> = {
   selectedFem: ['zaznaczona', 'zaznaczone', 'zaznaczonych'],
   session: ['sesja', 'sesje', 'sesji'],
   savedSession: ['zapisaną sesję', 'zapisane sesje', 'zapisanych sesji'],
+  alreadyOpen: ['już otwartą', 'już otwarte', 'już otwartych'],
 };

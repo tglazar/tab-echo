@@ -215,6 +215,7 @@ async function handleMessage(message: ExtensionMessage): Promise<ExtensionRespon
         tabIds: message.tabIds,
         openInNewWindow: message.openInNewWindow,
         windowId: message.windowId,
+        skipAlreadyOpen: message.skipAlreadyOpen,
       });
       return { ok: true, data };
     }

@@ -13,7 +13,8 @@ import {
   suggestSessionTitle,
 } from '../src/background/sessions';
 import { isRecentlyRestoredTab } from '../src/background/undo';
-import type { SavedSession, TabSnapshot } from '../src/shared/types';
+import { DEFAULT_SETTINGS, STORAGE_KEY } from '../src/shared/settings';
+import type { SavedSession, TabEchoSettings, TabSnapshot } from '../src/shared/types';
 import { isSavableTabUrl } from '../src/shared/url-normalizer';
 
 function makeTab(overrides: Partial<TabSnapshot> & { id: number; url: string }): TabSnapshot {
@@ -146,6 +147,7 @@ describe('saved sessions helpers', () => {
 
 describe('saved sessions persistence & restore', () => {
   let localStore: Record<string, unknown>;
+  let syncStore: Record<string, unknown>;
   let openTabs: TabSnapshot[];
   let createdTabs: Array<{
     id: number;
@@ -162,11 +164,13 @@ describe('saved sessions persistence & restore', () => {
   let windowsList: chrome.windows.Window[];
   let localSetMock: ReturnType<typeof vi.fn>;
   let removeTabsMock: ReturnType<typeof vi.fn>;
+  let tabUpdateMock: ReturnType<typeof vi.fn>;
   let windowCreateMock: ReturnType<typeof vi.fn>;
   let windowUpdateMock: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
     localStore = {};
+    syncStore = { [STORAGE_KEY]: structuredClone(DEFAULT_SETTINGS) };
     openTabs = [];
     createdTabs = [];
     createdWindows = [];
@@ -183,6 +187,10 @@ describe('saved sessions persistence & restore', () => {
     });
     removeTabsMock = vi.fn(async (ids: number | number[]) => {
       removedIds.push(...(Array.isArray(ids) ? ids : [ids]));
+    });
+    tabUpdateMock = vi.fn(async (id: number, props: chrome.tabs.UpdateProperties) => {
+      updatedTabs.push({ id, props });
+      return { id };
     });
     windowCreateMock = vi.fn(async (opts: chrome.windows.CreateData) => {
       const tabId = nextTabId++;
@@ -207,7 +215,7 @@ describe('saved sessions persistence & restore', () => {
           remove: vi.fn(async () => {}),
         },
         sync: {
-          get: vi.fn(async () => ({})),
+          get: vi.fn(async (key: string) => ({ [key]: syncStore[key] })),
         },
       },
       windows: {
@@ -233,10 +241,7 @@ describe('saved sessions persistence & restore', () => {
           });
           return { id, url: opts.url, windowId: opts.windowId };
         }),
-        update: vi.fn(async (id: number, props: chrome.tabs.UpdateProperties) => {
-          updatedTabs.push({ id, props });
-          return { id };
-        }),
+        update: tabUpdateMock,
       },
       action: {
         setBadgeText: vi.fn(async () => {}),
@@ -245,6 +250,10 @@ describe('saved sessions persistence & restore', () => {
       },
     });
   });
+
+  function setSettings(patch: Partial<TabEchoSettings>): void {
+    syncStore[STORAGE_KEY] = { ...structuredClone(DEFAULT_SETTINGS), ...patch };
+  }
 
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -471,5 +480,296 @@ describe('saved sessions persistence & restore', () => {
       tabs: [{ id: 'very-old:0', url: 'https://old.example/', pinned: false }],
     });
     expect(evicted).toBeNull();
+  });
+
+  it('skips already-open tabs when enabled and opens everything when disabled', async () => {
+    const saved = await saveTabsAsSession(
+      [
+        makeTab({ id: 1, url: 'https://a.example/' }),
+        makeTab({ id: 2, url: 'https://b.example/' }),
+      ],
+      { closeTabs: false, fallbackTitle: 'Saved' }
+    );
+    openTabs = [makeTab({ id: 10, windowId: 1, url: 'https://a.example/' })];
+
+    // Enabled by default
+    const deduped = await restoreSavedSession(saved.session!.id, { windowId: 1 });
+    expect(deduped).toEqual({ restoredCount: 1, skippedOpenCount: 1 });
+    expect(createdTabs.map((t) => t.url)).toEqual(['https://b.example/']);
+
+    // Explicitly disabled via options override
+    createdTabs = [];
+    const forced = await restoreSavedSession(saved.session!.id, {
+      windowId: 1,
+      skipAlreadyOpen: false,
+    });
+    expect(forced).toEqual({ restoredCount: 2 });
+    expect(createdTabs.map((t) => t.url)).toEqual(['https://a.example/', 'https://b.example/']);
+
+    // Disabled via settings
+    createdTabs = [];
+    setSettings({ skipAlreadyOpenOnRestore: false });
+    const settingOff = await restoreSavedSession(saved.session!.id, { windowId: 1 });
+    expect(settingOff).toEqual({ restoredCount: 2 });
+    expect(createdTabs).toHaveLength(2);
+  });
+
+  it('normalizes URLs according to matchMode when skipping open tabs', async () => {
+    const saved = await saveTabsAsSession(
+      [
+        makeTab({ id: 1, url: 'https://docs.example/guide#section-2' }),
+        makeTab({ id: 2, url: 'https://shop.example/item?id=42&utm_source=mail&fbclid=abc' }),
+        makeTab({ id: 3, url: 'https://unique.example/page' }),
+      ],
+      { closeTabs: false, fallbackTitle: 'Saved' }
+    );
+    openTabs = [
+      makeTab({ id: 10, windowId: 1, url: 'https://docs.example/guide#top' }),
+      makeTab({ id: 11, windowId: 1, url: 'https://shop.example/item?id=42' }),
+    ];
+
+    setSettings({ matchMode: 'exact' });
+    const exactRes = await restoreSavedSession(saved.session!.id, { windowId: 1 });
+    expect(exactRes).toEqual({ restoredCount: 3 });
+
+    createdTabs = [];
+    setSettings({ matchMode: 'ignore-hash' });
+    const hashRes = await restoreSavedSession(saved.session!.id, { windowId: 1 });
+    expect(hashRes).toEqual({ restoredCount: 2, skippedOpenCount: 1 });
+    expect(createdTabs.map((t) => t.url)).toEqual([
+      'https://shop.example/item?id=42&utm_source=mail&fbclid=abc',
+      'https://unique.example/page',
+    ]);
+
+    createdTabs = [];
+    setSettings({ matchMode: 'strip-tracking' });
+    const trackRes = await restoreSavedSession(saved.session!.id, { windowId: 1 });
+    expect(trackRes).toEqual({ restoredCount: 1, skippedOpenCount: 2 });
+    expect(createdTabs.map((t) => t.url)).toEqual(['https://unique.example/page']);
+  });
+
+  it('collapses duplicate URLs within the restored session itself', async () => {
+    const saved = await saveTabsAsSession(
+      [
+        makeTab({ id: 1, index: 0, url: 'https://dup.example/#a' }),
+        makeTab({ id: 2, index: 1, url: 'https://dup.example/#b' }),
+        makeTab({ id: 3, index: 2, url: 'https://other.example/' }),
+      ],
+      { closeTabs: false, fallbackTitle: 'Saved' }
+    );
+    setSettings({ matchMode: 'ignore-hash' });
+
+    const res = await restoreSavedSession(saved.session!.id, { windowId: 1 });
+    expect(res).toEqual({ restoredCount: 2, skippedOpenCount: 1 });
+    expect(createdTabs.map((t) => t.url)).toEqual([
+      'https://dup.example/#a',
+      'https://other.example/',
+    ]);
+  });
+
+  it('strictly isolates incognito tabs — never skips or focuses them', async () => {
+    const saved = await saveTabsAsSession(
+      [
+        makeTab({ id: 1, url: 'https://private.example/' }),
+        makeTab({ id: 2, url: 'https://public.example/' }),
+      ],
+      { closeTabs: false, fallbackTitle: 'Saved' }
+    );
+    openTabs = [makeTab({ id: 99, windowId: 2, url: 'https://private.example/', incognito: true })];
+    setSettings({ scope: 'all-windows' });
+
+    // Multi-tab restore must open private.example despite open incognito tab
+    const res = await restoreSavedSession(saved.session!.id, { windowId: 1 });
+    expect(res).toEqual({ restoredCount: 2 });
+    expect(createdTabs.map((t) => t.url)).toEqual([
+      'https://private.example/',
+      'https://public.example/',
+    ]);
+
+    // Single-tab click must NOT focus or skip the incognito tab
+    createdTabs = [];
+    focusedWindows = [];
+    updatedTabs = [];
+    const single = await restoreSavedSession(saved.session!.id, {
+      tabIds: [saved.session!.tabs[0]!.id],
+      windowId: 1,
+    });
+    expect(single).toEqual({ restoredCount: 1 });
+    expect(updatedTabs).toHaveLength(0);
+    expect(createdTabs.map((t) => t.url)).toEqual(['https://private.example/']);
+
+    // openInNewWindow must also ignore incognito tabs
+    const newWin = await restoreSavedSession(saved.session!.id, {
+      tabIds: [saved.session!.tabs[0]!.id],
+      openInNewWindow: true,
+    });
+    expect(newWin).toEqual({ restoredCount: 1 });
+    expect(createdWindows).toEqual([{ id: 99, url: 'https://private.example/' }]);
+  });
+
+  it('focuses the existing non-incognito tab on single-tab click and falls back if it closed concurrently', async () => {
+    const saved = await saveTabsAsSession([makeTab({ id: 1, url: 'https://focus.example/' })], {
+      closeTabs: false,
+      fallbackTitle: 'Saved',
+    });
+    openTabs = [makeTab({ id: 42, windowId: 1, url: 'https://focus.example/' })];
+
+    const res = await restoreSavedSession(saved.session!.id, { windowId: 1 });
+    expect(res).toEqual({ restoredCount: 0, skippedOpenCount: 1, focusedExisting: true });
+    expect(focusedWindows).toEqual([1]);
+    expect(updatedTabs).toEqual([{ id: 42, props: { active: true } }]);
+    expect(createdTabs).toHaveLength(0);
+
+    // Concurrent close: chrome.tabs.update throws -> falls back to opening tab
+    tabUpdateMock.mockRejectedValueOnce(new Error('No tab with id: 42'));
+    const fallbackRes = await restoreSavedSession(saved.session!.id, { windowId: 1 });
+    expect(fallbackRes).toEqual({ restoredCount: 1 });
+    expect(createdTabs.map((t) => t.url)).toEqual(['https://focus.example/']);
+  });
+
+  it('does not create an empty window when openInNewWindow is true and all tabs are already open', async () => {
+    const saved = await saveTabsAsSession(
+      [
+        makeTab({ id: 1, url: 'https://one.example/' }),
+        makeTab({ id: 2, url: 'https://two.example/' }),
+      ],
+      { closeTabs: false, fallbackTitle: 'Saved' }
+    );
+    openTabs = [
+      makeTab({ id: 10, windowId: 1, url: 'https://one.example/' }),
+      makeTab({ id: 11, windowId: 3, url: 'https://two.example/' }),
+    ];
+
+    const res = await restoreSavedSession(saved.session!.id, { openInNewWindow: true });
+    expect(res).toEqual({ restoredCount: 0, skippedOpenCount: 2, allAlreadyOpen: true });
+    expect(windowCreateMock).not.toHaveBeenCalled();
+    expect(createdTabs).toHaveLength(0);
+  });
+
+  it('prefers matching tab in targetWindowId over active tab in another window and focuses tab before window', async () => {
+    windowsList = [
+      { id: 1, focused: false, incognito: false, alwaysOnTop: false, type: 'normal' },
+      { id: 3, focused: true, incognito: false, alwaysOnTop: false, type: 'normal' },
+    ];
+    const saved = await saveTabsAsSession([makeTab({ id: 1, url: 'https://shared.example/' })], {
+      closeTabs: false,
+      fallbackTitle: 'Saved',
+    });
+    // Window 1 has it active; target Window 3 has it inactive.
+    openTabs = [
+      makeTab({ id: 10, windowId: 1, url: 'https://shared.example/', active: true }),
+      makeTab({ id: 30, windowId: 3, url: 'https://shared.example/', active: false }),
+    ];
+    setSettings({ scope: 'all-windows' });
+
+    const callOrder: string[] = [];
+    tabUpdateMock.mockImplementationOnce(
+      async (id: number, props: chrome.tabs.UpdateProperties) => {
+        callOrder.push(`tabs.update:${id}`);
+        updatedTabs.push({ id, props });
+        return { id };
+      }
+    );
+    windowUpdateMock.mockImplementationOnce(
+      async (windowId: number, info: chrome.windows.UpdateInfo) => {
+        callOrder.push(`windows.update:${windowId}`);
+        if (info.focused) focusedWindows.push(windowId);
+        return { id: windowId };
+      }
+    );
+
+    const res = await restoreSavedSession(saved.session!.id, { windowId: 3 });
+    expect(res).toEqual({ restoredCount: 0, skippedOpenCount: 1, focusedExisting: true });
+    expect(callOrder).toEqual(['tabs.update:30', 'windows.update:3']);
+
+    // If the only existing tab in another window closes concurrently, do NOT focus that window.
+    openTabs = [makeTab({ id: 10, windowId: 1, url: 'https://shared.example/', active: true })];
+    focusedWindows = [];
+    tabUpdateMock.mockRejectedValueOnce(new Error('No tab with id: 10'));
+    const fallbackRes = await restoreSavedSession(saved.session!.id, { windowId: 3 });
+    expect(fallbackRes).toEqual({ restoredCount: 1 });
+    expect(focusedWindows).toEqual([]);
+    expect(createdTabs.map((t) => ({ windowId: t.windowId, url: t.url }))).toEqual([
+      { windowId: 3, url: 'https://shared.example/' },
+    ]);
+  });
+
+  it('does not set allAlreadyOpen when partial restore fails to create remaining tab', async () => {
+    const saved = await saveTabsAsSession(
+      [
+        makeTab({ id: 1, index: 0, url: 'https://already.example/' }),
+        makeTab({ id: 2, index: 1, url: 'https://fails.example/' }),
+      ],
+      { closeTabs: false, fallbackTitle: 'Saved' }
+    );
+    openTabs = [makeTab({ id: 10, windowId: 1, url: 'https://already.example/' })];
+    vi.mocked(chrome.tabs.create).mockRejectedValueOnce(new Error('Cannot create tab'));
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    try {
+      const res = await restoreSavedSession(saved.session!.id, { windowId: 1 });
+      expect(res).toEqual({ restoredCount: 0, skippedOpenCount: 1 });
+      expect(res.allAlreadyOpen).toBeUndefined();
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('supports ignore-query matchMode, incognito options.windowId fallback dedup, and incognito-only within-session dedup', async () => {
+    const saved = await saveTabsAsSession(
+      [
+        makeTab({ id: 1, index: 0, url: 'https://docs.example/page?a=1' }),
+        makeTab({ id: 2, index: 1, url: 'https://docs.example/page?b=2' }),
+        makeTab({ id: 3, index: 2, url: 'https://fresh.example/' }),
+      ],
+      { closeTabs: false, fallbackTitle: 'Saved' }
+    );
+    openTabs = [makeTab({ id: 10, windowId: 1, url: 'https://docs.example/page?c=3' })];
+    setSettings({ matchMode: 'ignore-query', scope: 'window' });
+
+    // options.windowId points to incognito window 2 -> resolves to normal window 1 and deduplicates against it
+    const fallbackDedup = await restoreSavedSession(saved.session!.id, { windowId: 2 });
+    expect(fallbackDedup).toEqual({ restoredCount: 1, skippedOpenCount: 2 });
+    expect(createdTabs.map((t) => ({ windowId: t.windowId, url: t.url }))).toEqual([
+      { windowId: 1, url: 'https://fresh.example/' },
+    ]);
+
+    // Only incognito window open -> opens new normal window and still collapses within-session duplicates
+    createdTabs = [];
+    createdWindows = [];
+    windowsList = [{ id: 2, focused: true, incognito: true, alwaysOnTop: false, type: 'normal' }];
+    openTabs = [makeTab({ id: 99, windowId: 2, url: 'https://fresh.example/', incognito: true })];
+    const incOnly = await restoreSavedSession(saved.session!.id, { windowId: 2 });
+    expect(incOnly).toEqual({ restoredCount: 2, skippedOpenCount: 1 });
+    expect(createdWindows).toEqual([{ id: 99, url: 'https://docs.example/page?a=1' }]);
+    expect(createdTabs.map((t) => t.url)).toEqual(['https://fresh.example/']);
+  });
+
+  it('respects window vs all-windows scope when comparing against open tabs', async () => {
+    windowsList = [
+      { id: 1, focused: true, incognito: false, alwaysOnTop: false, type: 'normal' },
+      { id: 3, focused: false, incognito: false, alwaysOnTop: false, type: 'normal' },
+    ];
+    const saved = await saveTabsAsSession(
+      [
+        makeTab({ id: 1, url: 'https://other-win.example/' }),
+        makeTab({ id: 2, url: 'https://fresh.example/' }),
+      ],
+      { closeTabs: false, fallbackTitle: 'Saved' }
+    );
+    openTabs = [makeTab({ id: 30, windowId: 3, url: 'https://other-win.example/' })];
+
+    // scope: 'window' ignores tab in window 3 when restoring to window 1
+    setSettings({ scope: 'window' });
+    const winRes = await restoreSavedSession(saved.session!.id, { windowId: 1 });
+    expect(winRes).toEqual({ restoredCount: 2 });
+    expect(createdTabs).toHaveLength(2);
+
+    // scope: 'all-windows' skips tab already open in window 3
+    createdTabs = [];
+    setSettings({ scope: 'all-windows' });
+    const allRes = await restoreSavedSession(saved.session!.id, { windowId: 1 });
+    expect(allRes).toEqual({ restoredCount: 1, skippedOpenCount: 1 });
+    expect(createdTabs.map((t) => t.url)).toEqual(['https://fresh.example/']);
   });
 });

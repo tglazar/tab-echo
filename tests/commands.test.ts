@@ -98,6 +98,7 @@ function makeContext(overrides?: Partial<CommandContext>): CommandContext {
     onGroupByDomain: vi.fn(),
     onUngroupAll: vi.fn(),
     onToggleAutoDedup: vi.fn(),
+    onToggleSkipAlreadyOpen: vi.fn(),
     onSetScope: vi.fn(),
     onSwitchView: vi.fn(),
     onApplySearchFilter: vi.fn(),
@@ -718,5 +719,39 @@ describe('command palette selection integration & keyboard guards', () => {
     const noWinById = new Map(buildCommands(noWinCtx).map((c) => [c.id, c]));
     noWinById.get('discard-inactive-tabs')?.run();
     expect(noWinCb).toHaveBeenCalledWith(undefined);
+  });
+
+  it('wires toggle-skip-open-on-restore command with badge state, run(), and EN/PL search', () => {
+    const onToggleSkipAlreadyOpen = vi.fn();
+
+    setLocale('en');
+    const onCtx = makeContext({ onToggleSkipAlreadyOpen });
+    onCtx.data.settings.skipAlreadyOpenOnRestore = true;
+    const onCmd = new Map(buildCommands(onCtx).map((c) => [c.id, c])).get(
+      'toggle-skip-open-on-restore'
+    );
+    expect(onCmd?.badge).toBe('On');
+    expect(onCmd?.badgeTone).toBe('brand');
+    onCmd?.run();
+    expect(onToggleSkipAlreadyOpen).toHaveBeenCalledWith(false);
+
+    const enMatch = filterCommands(buildCommands(onCtx), '>skip open').map((r) => r.command.id);
+    expect(enMatch).toContain('toggle-skip-open-on-restore');
+
+    setLocale('pl');
+    const offCtx = makeContext({ onToggleSkipAlreadyOpen });
+    offCtx.data.settings.skipAlreadyOpenOnRestore = false;
+    const offCmd = new Map(buildCommands(offCtx).map((c) => [c.id, c])).get(
+      'toggle-skip-open-on-restore'
+    );
+    expect(offCmd?.badge).toBe('Wył.');
+    expect(offCmd?.badgeTone).toBe('neutral');
+    offCmd?.run();
+    expect(onToggleSkipAlreadyOpen).toHaveBeenCalledWith(true);
+
+    const plMatch = filterCommands(buildCommands(offCtx), '>pomin otwarte').map(
+      (r) => r.command.id
+    );
+    expect(plMatch).toContain('toggle-skip-open-on-restore');
   });
 });

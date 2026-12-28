@@ -68,6 +68,12 @@ describe('settings helpers', () => {
       protectSplitView: 'yes' as never,
     });
     expect(invalidSplit.protectSplitView).toBe(true);
+
+    expect(DEFAULT_SETTINGS.skipAlreadyOpenOnRestore).toBe(true);
+    expect(mergeSettings({ skipAlreadyOpenOnRestore: false }).skipAlreadyOpenOnRestore).toBe(false);
+    expect(
+      mergeSettings({ skipAlreadyOpenOnRestore: 'yes' as never }).skipAlreadyOpenOnRestore
+    ).toBe(true);
   });
 
   it('parses whitelist input separated by newlines, commas, or spaces', () => {

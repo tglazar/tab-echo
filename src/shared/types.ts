@@ -47,6 +47,7 @@ export interface TabEchoSettings {
   protectPinned: boolean;
   protectAudible: boolean;
   protectSplitView: boolean;
+  skipAlreadyOpenOnRestore: boolean;
   whitelistDomains: string[];
   autoDedup: AutoDedupSettings;
   domainGrouping: DomainGroupingSettings;
@@ -63,6 +64,7 @@ export interface TabEchoSettingsPatch {
   protectPinned?: boolean;
   protectAudible?: boolean;
   protectSplitView?: boolean;
+  skipAlreadyOpenOnRestore?: boolean;
   whitelistDomains?: string[];
   autoDedup?: Partial<AutoDedupSettings>;
   domainGrouping?: Partial<DomainGroupingSettings>;
@@ -123,6 +125,9 @@ export interface SaveSessionResult {
 
 export interface RestoreSavedSessionResult {
   restoredCount: number;
+  skippedOpenCount?: number;
+  focusedExisting?: boolean;
+  allAlreadyOpen?: boolean;
 }
 
 export interface DeleteSavedSessionResult {
@@ -240,6 +245,7 @@ export type ExtensionMessage =
       tabIds?: string[];
       openInNewWindow?: boolean;
       windowId?: number;
+      skipAlreadyOpen?: boolean;
     }
   | { type: 'RENAME_SAVED_SESSION'; sessionId: string; title: string }
   | { type: 'DELETE_SAVED_SESSION'; sessionId: string }

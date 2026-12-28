@@ -796,6 +796,19 @@ export function buildAutomationCard(ctx: CardContext): HTMLElement {
   });
   focusExistingToggle.input.disabled = !ctx.settings.autoDedup.enabled;
 
+  const skipAlreadyOpenToggle = createToggleRow({
+    id: 'skip-open-on-restore',
+    label: t('options.automation.skipOpenLabel'),
+    description: t('options.automation.skipOpenDesc'),
+    checked: ctx.settings.skipAlreadyOpenOnRestore,
+    onChange: (checked) => {
+      void ctx.persistPatch({ skipAlreadyOpenOnRestore: checked }).catch((err) => {
+        skipAlreadyOpenToggle.setChecked(!checked);
+        ctx.toast.show(err instanceof Error ? err.message : t('error.saveSettings'), 'error');
+      });
+    },
+  });
+
   return el('section', { className: 'options-card' }, [
     el('div', { className: 'options-card__header' }, [
       el('h2', { className: 'options-card__title', text: t('options.automation.title') }),
@@ -806,6 +819,8 @@ export function buildAutomationCard(ctx: CardContext): HTMLElement {
     ]),
     autoDedupToggle.element,
     focusExistingToggle.element,
+    el('hr', { className: 'divider' }),
+    skipAlreadyOpenToggle.element,
   ]);
 }
 

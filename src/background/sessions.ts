@@ -1,3 +1,4 @@
+import { loadSettings } from '../shared/settings';
 import {
   LOCAL_SAVED_SESSIONS_KEY,
   MAX_SESSION_TITLE_LEN,
@@ -9,10 +10,15 @@ import {
   type SavedSessionTab,
   type TabSnapshot,
 } from '../shared/types';
-import { extractHostname, isGroupableHttpUrl, isSavableTabUrl } from '../shared/url-normalizer';
+import {
+  extractHostname,
+  isGroupableHttpUrl,
+  isSavableTabUrl,
+  normalizeTabUrl,
+} from '../shared/url-normalizer';
 import { isPlainObject } from '../shared/utils';
 import { refreshBadge } from './badge';
-import { getFocusedWindowId } from './snapshots';
+import { getFocusedWindowId, queryTabSnapshots } from './snapshots';
 import { markRestoredTab, withRestoringGuard } from './undo';
 
 export { LOCAL_SAVED_SESSIONS_KEY, MAX_SESSION_TITLE_LEN, MAX_TABS_PER_SESSION };
@@ -255,7 +261,12 @@ export async function saveTabsAsSession(
 
 export async function restoreSavedSession(
   sessionId: string,
-  options?: { tabIds?: string[]; openInNewWindow?: boolean; windowId?: number }
+  options?: {
+    tabIds?: string[];
+    openInNewWindow?: boolean;
+    windowId?: number;
+    skipAlreadyOpen?: boolean;
+  }
 ): Promise<RestoreSavedSessionResult> {
   const sessions = await getSavedSessions();
   const session = sessions.find((item) => item.id === sessionId);
@@ -266,8 +277,104 @@ export async function restoreSavedSession(
     targetIdSet === null ? session.tabs : session.tabs.filter((tab) => targetIdSet.has(tab.id));
   if (tabsToOpen.length === 0) return { restoredCount: 0 };
 
+  const settings = await loadSettings();
+  const skipAlreadyOpen = options?.skipAlreadyOpen ?? settings.skipAlreadyOpenOnRestore;
+
+  let targetWindowId: number | undefined;
+  if (!options?.openInNewWindow) {
+    const windows = await chrome.windows.getAll({ populate: false });
+    const nonIncognitoById = new Map<number, chrome.windows.Window>();
+    for (const win of windows) {
+      if (win.id !== undefined && !win.incognito) {
+        nonIncognitoById.set(win.id, win);
+      }
+    }
+
+    if (options?.windowId !== undefined && nonIncognitoById.has(options.windowId)) {
+      targetWindowId = options.windowId;
+    } else {
+      const focusedId = await getFocusedWindowId();
+      if (focusedId !== undefined && nonIncognitoById.has(focusedId)) {
+        targetWindowId = focusedId;
+      } else {
+        targetWindowId = nonIncognitoById.keys().next().value;
+      }
+    }
+  }
+
+  let filteredTabs: SavedSessionTab[] = [...tabsToOpen];
+  let skippedOpenCount = 0;
+
+  if (skipAlreadyOpen) {
+    const compareAllWindows = Boolean(options?.openInNewWindow) || settings.scope === 'all-windows';
+    const openTabByKey = new Map<string, TabSnapshot>();
+
+    if (compareAllWindows || targetWindowId !== undefined) {
+      const openTabs = await queryTabSnapshots({});
+      for (const tab of openTabs) {
+        // Strict incognito isolation: never compare against or focus incognito tabs.
+        if (tab.incognito === true) continue;
+        if (!compareAllWindows && tab.windowId !== targetWindowId) continue;
+        const key = normalizeTabUrl(tab.url, settings.matchMode);
+        if (!key) continue;
+        const existing = openTabByKey.get(key);
+        const shouldReplace =
+          !existing ||
+          (targetWindowId !== undefined &&
+          (existing.windowId === targetWindowId) !== (tab.windowId === targetWindowId)
+            ? tab.windowId === targetWindowId
+            : !existing.active && tab.active);
+        if (shouldReplace) {
+          openTabByKey.set(key, tab);
+        }
+      }
+    }
+
+    const seenKeys = new Set<string>(openTabByKey.keys());
+
+    if (tabsToOpen.length === 1) {
+      const single = tabsToOpen[0]!;
+      const key = normalizeTabUrl(single.url, settings.matchMode);
+      const existing = key ? openTabByKey.get(key) : undefined;
+      if (existing) {
+        try {
+          await chrome.tabs.update(existing.id, { active: true });
+          try {
+            await chrome.windows.update?.(existing.windowId, { focused: true });
+          } catch {
+            // Ignore window focus errors once the tab is active.
+          }
+          return { restoredCount: 0, skippedOpenCount: 1, focusedExisting: true };
+        } catch {
+          // Existing tab may have closed concurrently; fall back to opening it.
+          openTabByKey.delete(key!);
+          seenKeys.delete(key!);
+        }
+      }
+    }
+
+    filteredTabs = [];
+    for (const tab of tabsToOpen) {
+      const key = normalizeTabUrl(tab.url, settings.matchMode);
+      if (!key) {
+        filteredTabs.push(tab);
+        continue;
+      }
+      if (seenKeys.has(key)) {
+        skippedOpenCount += 1;
+        continue;
+      }
+      seenKeys.add(key);
+      filteredTabs.push(tab);
+    }
+
+    if (filteredTabs.length === 0) {
+      return { restoredCount: 0, skippedOpenCount, allAlreadyOpen: true };
+    }
+  }
+
   let restoredCount = 0;
-  const activateSingle = tabsToOpen.length === 1;
+  const activateSingle = filteredTabs.length === 1;
 
   await withRestoringGuard(async () => {
     const createInWindow = async (
@@ -334,36 +441,16 @@ export async function restoreSavedSession(
     };
 
     if (options?.openInNewWindow) {
-      await openNewNormalWindow(tabsToOpen);
+      await openNewNormalWindow(filteredTabs);
       return;
-    }
-
-    const windows = await chrome.windows.getAll({ populate: false });
-    const nonIncognitoById = new Map<number, chrome.windows.Window>();
-    for (const win of windows) {
-      if (win.id !== undefined && !win.incognito) {
-        nonIncognitoById.set(win.id, win);
-      }
-    }
-
-    let targetWindowId: number | undefined;
-    if (options?.windowId !== undefined && nonIncognitoById.has(options.windowId)) {
-      targetWindowId = options.windowId;
-    } else {
-      const focusedId = await getFocusedWindowId();
-      if (focusedId !== undefined && nonIncognitoById.has(focusedId)) {
-        targetWindowId = focusedId;
-      } else {
-        targetWindowId = nonIncognitoById.keys().next().value;
-      }
     }
 
     if (targetWindowId === undefined) {
-      await openNewNormalWindow(tabsToOpen);
+      await openNewNormalWindow(filteredTabs);
       return;
     }
 
-    await createInWindow(targetWindowId, tabsToOpen, activateSingle);
+    await createInWindow(targetWindowId, filteredTabs, activateSingle);
     if (
       restoredCount > 0 &&
       options?.windowId !== undefined &&
@@ -378,7 +465,10 @@ export async function restoreSavedSession(
   });
 
   await refreshBadge(true);
-  return { restoredCount };
+  return {
+    restoredCount,
+    ...(skippedOpenCount > 0 ? { skippedOpenCount } : {}),
+  };
 }
 
 export async function renameSavedSession(

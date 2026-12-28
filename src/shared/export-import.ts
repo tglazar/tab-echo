@@ -132,6 +132,12 @@ function hasValidRawSettingsFields(candidate: Record<string, unknown>): boolean 
     return false;
   }
   if (
+    'skipAlreadyOpenOnRestore' in candidate &&
+    typeof candidate.skipAlreadyOpenOnRestore !== 'boolean'
+  ) {
+    return false;
+  }
+  if (
     'whitelistDomains' in candidate &&
     (!Array.isArray(candidate.whitelistDomains) ||
       !candidate.whitelistDomains.every((item) => typeof item === 'string'))

@@ -105,6 +105,7 @@ export interface PopupRenderCallbacks extends CommandActions {
   onCommitRenameSession: (sessionId: string, nextTitle: string) => void;
   onCancelRenameSession: () => void;
   onDeleteSavedSession: (sessionId: string) => void;
+  onToggleSkipAlreadyOpen: (enabled: boolean) => void;
 }
 
 export function createPopupShell(
@@ -322,6 +323,7 @@ export function createPopupShell(
     onChange: onToggleAutoDedup,
   });
   autoDedupToggle.element.title = t('popup.autoDedupTitle');
+  autoDedupToggle.input.title = t('popup.autoDedupTitle');
 
   const header = el('header', { className: 'popup-header' }, [
     el('div', { className: 'popup-brand' }, [
@@ -475,6 +477,7 @@ export function syncPopupShellLocale(shell: PopupShell): void {
     }
   }
   shell.autoDedupToggle.element.title = t('popup.autoDedupTitle');
+  shell.autoDedupToggle.input.title = t('popup.autoDedupTitle');
   const toggleLabel = shell.autoDedupToggle.element.querySelector('.toggle-row__label');
   if (toggleLabel) {
     toggleLabel.textContent = t('popup.autoDedupLabel');
@@ -1065,6 +1068,8 @@ export function renderContent(
       hasQuery,
       canSaveCurrentWindow,
       isIncognitoWindow,
+      skipAlreadyOpenOnRestore: data.settings.skipAlreadyOpenOnRestore,
+      onToggleSkipAlreadyOpen: callbacks.onToggleSkipAlreadyOpen,
       onSaveCurrentWindow: () => callbacks.onSaveWindowSession(data.currentWindowId),
       onRestoreSavedSession: callbacks.onRestoreSavedSession,
       onStartRenameSession: callbacks.onStartRenameSession,

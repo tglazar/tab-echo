@@ -220,6 +220,7 @@ const callbacks: PopupRenderCallbacks = {
   onSwitchView: (view) => switchView(view),
   onApplySearchFilter: (filterQuery) => applySearchFilter(filterQuery),
   onToggleAutoDedup: (checked) => void handleToggleAutoDedup(checked),
+  onToggleSkipAlreadyOpen: (checked) => void handleToggleSkipAlreadyOpen(checked),
   ...bulkActions,
   onExecuteCommand: (command) => handleExecuteCommand(command),
 };
@@ -470,7 +471,21 @@ async function handleRestoreSavedSession(
         windowId: hostWindowId,
       }),
     (res) => {
-      if (res.restoredCount > 0) {
+      const skipped = res.skippedOpenCount ?? 0;
+      if (res.focusedExisting) {
+        toast.show(t('toast.switchedToOpenTab'), 'info', 2200);
+      } else if (res.restoredCount > 0 && skipped > 0) {
+        toast.show(
+          t('toast.openedSavedTabsSkipped', {
+            count: tCount(res.restoredCount, 'tab'),
+            skipped: tCount(skipped, 'alreadyOpen'),
+          }),
+          'success',
+          2600
+        );
+      } else if (res.allAlreadyOpen && skipped > 0) {
+        toast.show(t('toast.allSavedTabsAlreadyOpen', { count: skipped }), 'info', 2400);
+      } else if (res.restoredCount > 0) {
         toast.show(
           t('toast.openedSavedTabs', { count: tCount(res.restoredCount, 'tab') }),
           'success',
@@ -876,6 +891,47 @@ async function handleToggleAutoDedup(enabled: boolean): Promise<void> {
     const message = err instanceof Error ? err.message : t('error.saveSettingGeneric');
     toast.show(message, 'error');
     shell.autoDedupToggle.setChecked(!enabled);
+  }
+}
+
+let skipOpenToggleSeq = 0;
+
+async function handleToggleSkipAlreadyOpen(enabled: boolean): Promise<void> {
+  const seq = ++skipOpenToggleSeq;
+  refreshSeq += 1;
+  if (ui.data) {
+    ui.data.settings.skipAlreadyOpenOnRestore = enabled;
+  }
+  const syncDomToggle = (checked: boolean) => {
+    const input = shell.contentPanel.querySelector<HTMLInputElement>('#saved-skip-open-toggle');
+    if (input) {
+      input.checked = checked;
+    }
+  };
+  syncDomToggle(enabled);
+  try {
+    const updated = await sendExtensionMessage<TabEchoSettings>({
+      type: 'UPDATE_SETTINGS',
+      patch: { skipAlreadyOpenOnRestore: enabled },
+    });
+    if (seq !== skipOpenToggleSeq) return;
+    if (ui.data) {
+      ui.data.settings = updated;
+    }
+    syncDomToggle(updated.skipAlreadyOpenOnRestore);
+    toast.show(
+      enabled ? t('toast.skipOpenEnabled') : t('toast.skipOpenDisabled'),
+      enabled ? 'success' : 'info',
+      2000
+    );
+  } catch (err) {
+    if (seq !== skipOpenToggleSeq) return;
+    if (ui.data) {
+      ui.data.settings.skipAlreadyOpenOnRestore = !enabled;
+    }
+    syncDomToggle(!enabled);
+    const message = err instanceof Error ? err.message : t('error.saveSettingGeneric');
+    toast.show(message, 'error');
   }
 }
 

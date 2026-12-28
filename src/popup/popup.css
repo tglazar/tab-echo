@@ -648,6 +648,34 @@ html.density-compact .dup-card__list .history-row + .history-row::before {
 }
 
 /* Saved sessions view */
+.saved-options-strip {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  margin-top: 2px;
+  margin-bottom: 8px;
+  padding: 0 6px;
+}
+
+.saved-options-strip:first-child {
+  margin-top: 0;
+}
+
+.saved-summary + .saved-options-strip {
+  margin-top: -2px;
+}
+
+.saved-options-strip .toggle-row--compact {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.saved-options-strip .toggle-row__label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .saved-card .dup-card__actions {
   gap: 3px;
 }
@@ -723,7 +751,8 @@ html.density-compact .dup-card__list .history-row + .history-row::before {
 .section-hint + .tabs-list-card,
 .section-hint + .dup-card,
 .section-header + .tabs-list-card,
-.summary-line + .dup-card {
+.summary-line + .dup-card,
+.saved-options-strip + .dup-card {
   margin-top: 0;
 }
 

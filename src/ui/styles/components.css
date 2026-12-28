@@ -237,6 +237,10 @@
   cursor: pointer;
 }
 
+.toggle-row:has(.switch-input:disabled) {
+  cursor: not-allowed;
+}
+
 .toggle-row--compact {
   gap: 7px;
   min-block-size: 24px;
