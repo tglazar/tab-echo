@@ -227,6 +227,25 @@ describe('findDuplicateGroups', () => {
     ];
     expect(findDuplicateGroups(tabs, settings, 1)[0].keeperId).toBe(2);
   });
+
+  it('normalizes www./trailing slash and applies domain query rules when matching duplicates', () => {
+    const ignoreHashSettings = mergeSettings({ matchMode: 'ignore-hash' });
+    const normalizedPair = [
+      makeTab({ id: 1, index: 0, url: 'https://www.example.com/docs/#top' }),
+      makeTab({ id: 2, index: 1, url: 'https://example.com/docs/' }),
+    ];
+    expect(findDuplicateGroups(normalizedPair, ignoreHashSettings, 1)).toHaveLength(1);
+
+    const ignoreQuerySettings = mergeSettings({ matchMode: 'ignore-query' });
+    const youtubeTabs = [
+      makeTab({ id: 1, index: 0, url: 'https://www.youtube.com/watch?v=aaa&t=5s' }),
+      makeTab({ id: 2, index: 1, url: 'https://youtube.com/watch?v=aaa&feature=share' }),
+      makeTab({ id: 3, index: 2, url: 'https://youtube.com/watch?v=bbb' }),
+    ];
+    const ytGroups = findDuplicateGroups(youtubeTabs, ignoreQuerySettings, 1);
+    expect(ytGroups).toHaveLength(1);
+    expect(ytGroups[0]!.tabs.map((t) => t.id)).toEqual([1, 2]);
+  });
 });
 
 describe('findDuplicatesForTab', () => {

@@ -590,10 +590,10 @@ export const PL_MESSAGES: Record<keyof typeof EN_MESSAGES, string> = {
     'Porównuje pełny adres znak po znaku (z ignorowaniem wielkości liter schematu i domeny).',
   'options.matching.ignoreHash.title': 'Ignoruj #hash',
   'options.matching.ignoreHash.desc':
-    'Traktuje linki do różnych sekcji tej samej strony jako duplikaty.',
+    'Ignoruje #hash, prefiks www. oraz końcowy ukośnik (/), aby linki do różnych sekcji tej samej strony pasowały do siebie.',
   'options.matching.stripTracking.title': 'Bez parametrów śledzących',
   'options.matching.stripTracking.desc':
-    'Pomija #hash, utm_*, fbclid, gclid i sortuje pozostałe parametry.',
+    'Pomija #hash, www., końcowy /, utm_*, fbclid, gclid, sortuje pozostałe parametry i stosuje reguły dla domen.',
   'options.matching.ignoreQuery.title': 'Ignoruj cały query string',
   'options.matching.ignoreQuery.desc': 'Porównuje wyłącznie domenę i ścieżkę (bez ?param=...).',
   'options.matching.scopeLabel': 'Zakres wyszukiwania duplikatów',
@@ -684,6 +684,43 @@ export const PL_MESSAGES: Record<keyof typeof EN_MESSAGES, string> = {
   'options.shortcuts.highlightDuplicates': 'Podświetl duplikaty bieżącej karty',
   'options.shortcuts.hint': 'Personalizacja odbywa się na stronie skrótów przeglądarki.',
   'options.shortcuts.button': 'Zmień skróty w Chrome',
+
+  // Options: Per-domain query param keep-rules (feat/url-normalization-domain-rules)
+  'options.domainRules.title': 'Reguły parametrów URL dla domen',
+  'options.domainRules.desc':
+    'Zachowuj tylko wybrane parametry zapytania w trybach „Bez parametrów śledzących” i „Ignoruj cały query string”. Bardziej szczegółowe subdomeny (np. docs.google.com) mają pierwszeństwo przed domeną nadrzędną.',
+  'options.domainRules.inactiveNote':
+    'Aktywne w trybach „Bez parametrów śledzących” i „Ignoruj cały query string”. Zmień tryb porównywania powyżej, aby zastosować te reguły.',
+  'options.domainRules.presetsLabel': 'Wbudowane presety',
+  'options.domainRules.resetPresetsBtn': 'Resetuj presety',
+  'options.domainRules.resetPresetsToast': 'Przywrócono domyślne reguły dla presetów',
+  'options.domainRules.preset.youtube': 'YouTube',
+  'options.domainRules.preset.google': 'Wyszukiwarka Google',
+  'options.domainRules.preset.google-docs': 'Google Docs i Arkusze',
+  'options.domainRules.preset.notion': 'Notion',
+  'options.domainRules.presetToggleAria': 'Włącz regułę parametrów dla {name} ({domain})',
+  'options.domainRules.customLabel': 'Własne reguły',
+  'options.domainRules.domainPlaceholder': 'example.com',
+  'options.domainRules.domainAria': 'Domena dla własnej reguły parametrów',
+  'options.domainRules.paramsPlaceholder': 'id, page, sort (puste = usuń wszystkie)',
+  'options.domainRules.paramsAria':
+    'Parametry zapytania do zachowania (oddzielone przecinkiem lub spacją)',
+  'options.domainRules.addBtn': 'Dodaj regułę',
+  'options.domainRules.addHint':
+    'Wpisz domenę oraz nazwy parametrów oddzielone przecinkiem lub spacją. Zostaw pole parametrów puste, aby ignorować cały query string dla tej domeny.',
+  'options.domainRules.keepBadge': 'Zachowaj: {params}',
+  'options.domainRules.stripAllBadge': 'Usuń wszystkie',
+  'options.domainRules.ruleToggleAria': 'Włącz regułę dla {domain}',
+  'options.domainRules.removeRuleAria': 'Usuń regułę dla {domain}',
+  'options.domainRules.removeRuleTitle': 'Usuń regułę',
+  'options.domainRules.emptyCustom': 'Brak własnych reguł.',
+  'options.domainRules.errorInvalidDomain': 'Wpisz poprawną domenę (np. example.com).',
+  'options.domainRules.errorDuplicateDomain': 'Reguła dla domeny {domain} już istnieje.',
+  'options.domainRules.errorLimitReached': 'Osiągnięto limit (maks. {max} reguł domen).',
+  'options.domainRules.errorSyncQuota':
+    'Reguły przekraczają limit synchronizacji Chrome (maks. 8 KB).',
+  'options.domainRules.toastSaved': 'Zapisano regułę parametrów URL',
+  'options.domainRules.toastRemoved': 'Usunięto regułę dla {domain}',
 };
 
 export const PL_PLURALS: Record<keyof typeof EN_PLURALS, PluralForms> = {

@@ -197,6 +197,20 @@ function hasValidRawSettingsFields(candidate: Record<string, unknown>): boolean 
   ) {
     return false;
   }
+  if ('domainQueryRules' in candidate) {
+    if (!Array.isArray(candidate.domainQueryRules)) return false;
+    for (const rule of candidate.domainQueryRules) {
+      if (!isPlainObject(rule)) return false;
+      if (typeof rule.domain !== 'string') return false;
+      if (typeof rule.enabled !== 'boolean') return false;
+      if (
+        !Array.isArray(rule.keepParams) ||
+        !rule.keepParams.every((item) => typeof item === 'string')
+      ) {
+        return false;
+      }
+    }
+  }
   if ('autoDedup' in candidate) {
     if (!isPlainObject(candidate.autoDedup)) return false;
     if ('enabled' in candidate.autoDedup && typeof candidate.autoDedup.enabled !== 'boolean') {

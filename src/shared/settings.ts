@@ -1,3 +1,4 @@
+import { getDefaultDomainQueryRules, normalizeDomainQueryRules } from './domain-rules';
 import type {
   DedupScope,
   DensityMode,
@@ -25,6 +26,7 @@ export const DEFAULT_SETTINGS: TabEchoSettings = {
   protectSplitView: true,
   skipAlreadyOpenOnRestore: true,
   whitelistDomains: [],
+  domainQueryRules: getDefaultDomainQueryRules(),
   autoDedup: {
     enabled: false,
     focusExisting: true,
@@ -121,6 +123,10 @@ export function mergeSettings(
     return {
       ...base,
       whitelistDomains: [...base.whitelistDomains],
+      domainQueryRules: base.domainQueryRules.map((rule) => ({
+        ...rule,
+        keepParams: [...rule.keepParams],
+      })),
       autoDedup: { ...base.autoDedup },
       domainGrouping: { ...base.domainGrouping },
     };
@@ -153,6 +159,13 @@ export function mergeSettings(
         )
       )
     : [...base.whitelistDomains];
+
+  const domainQueryRules = Array.isArray(record.domainQueryRules)
+    ? normalizeDomainQueryRules(record.domainQueryRules)
+    : base.domainQueryRules.map((rule) => ({
+        ...rule,
+        keepParams: [...rule.keepParams],
+      }));
 
   return {
     language:
@@ -197,6 +210,7 @@ export function mergeSettings(
         ? record.skipAlreadyOpenOnRestore
         : base.skipAlreadyOpenOnRestore,
     whitelistDomains: whitelist,
+    domainQueryRules,
     autoDedup: {
       enabled: typeof rawAuto.enabled === 'boolean' ? rawAuto.enabled : base.autoDedup.enabled,
       focusExisting:

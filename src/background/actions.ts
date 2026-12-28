@@ -602,7 +602,13 @@ export async function maybeAutoDedup(rawTab: chrome.tabs.Tab): Promise<void> {
   try {
     const settings = await loadSettings();
     if (!settings.autoDedup.enabled) return;
-    if (isRecentlyRestoredTab(tabId, url, settings.matchMode)) return;
+    if (
+      isRecentlyRestoredTab(tabId, url, settings.matchMode, {
+        domainQueryRules: settings.domainQueryRules,
+      })
+    ) {
+      return;
+    }
 
     const newTab = toTabSnapshot(rawTab);
     if (!newTab) return;

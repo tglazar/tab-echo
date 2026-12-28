@@ -74,6 +74,17 @@ describe('settings helpers', () => {
     expect(
       mergeSettings({ skipAlreadyOpenOnRestore: 'yes' as never }).skipAlreadyOpenOnRestore
     ).toBe(true);
+
+    expect(DEFAULT_SETTINGS.domainQueryRules).toHaveLength(4);
+    expect(
+      mergeSettings({
+        domainQueryRules: [
+          { domain: 'WWW.GitHub.com', keepParams: ['Tab', 'tab', 'q'], enabled: true },
+          { domain: '', keepParams: ['x'], enabled: true },
+        ],
+      }).domainQueryRules
+    ).toEqual([{ domain: 'github.com', keepParams: ['tab', 'q'], enabled: true }]);
+    expect(mergeSettings({ domainQueryRules: [] }).domainQueryRules).toEqual([]);
   });
 
   it('parses whitelist input separated by newlines, commas, or spaces', () => {

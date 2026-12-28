@@ -6,6 +6,20 @@ export const MAX_SESSION_TITLE_LEN = 80;
 export const MAX_TABS_PER_SESSION = 200;
 export const MAX_SAVED_SESSIONS = 200;
 export const POPUP_CACHE_KEY = 'tabecho_popup_cache_v1';
+export const MAX_DOMAIN_QUERY_RULES = 50;
+export const MAX_KEEP_PARAMS_PER_RULE = 20;
+
+export type DomainQueryPresetId = 'youtube' | 'google' | 'google-docs' | 'notion';
+
+export interface DomainQueryRule {
+  domain: string;
+  keepParams: string[];
+  enabled: boolean;
+}
+
+export interface NormalizeUrlOptions {
+  domainQueryRules?: readonly DomainQueryRule[];
+}
 
 export type UrlMatchMode = 'exact' | 'ignore-hash' | 'strip-tracking' | 'ignore-query';
 
@@ -50,6 +64,7 @@ export interface TabEchoSettings {
   protectSplitView: boolean;
   skipAlreadyOpenOnRestore: boolean;
   whitelistDomains: string[];
+  domainQueryRules: DomainQueryRule[];
   autoDedup: AutoDedupSettings;
   domainGrouping: DomainGroupingSettings;
 }
@@ -67,6 +82,7 @@ export interface TabEchoSettingsPatch {
   protectSplitView?: boolean;
   skipAlreadyOpenOnRestore?: boolean;
   whitelistDomains?: string[];
+  domainQueryRules?: DomainQueryRule[];
   autoDedup?: Partial<AutoDedupSettings>;
   domainGrouping?: Partial<DomainGroupingSettings>;
 }
