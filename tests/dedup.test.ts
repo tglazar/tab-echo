@@ -7,8 +7,10 @@ import {
   findDuplicateGroups,
   findDuplicatesForTab,
   findExistingDuplicateForNewTab,
+  getDomainCloseSummary,
   getKeeperReasonLabel,
   isInSplitView,
+  normalizeDomainKey,
 } from '../src/shared/dedup';
 import { DEFAULT_SETTINGS, mergeSettings } from '../src/shared/settings';
 import type { TabSnapshot } from '../src/shared/types';
@@ -506,5 +508,74 @@ describe('buildWindowLabelMap', () => {
     expect(enLabels.get(198401)).toBe('Current');
     expect(enLabels.get(198400)).toBe('Window 2');
     expect(enLabels.get(198402)).toBe('Window 3');
+  });
+});
+
+describe('ignoredGroupKeys and domain close summary', () => {
+  it('excludes ignored group keys from duplicate detection helpers', () => {
+    const tabs = [
+      makeTab({ id: 1, windowId: 1, index: 0, url: 'https://a.com/' }),
+      makeTab({ id: 2, windowId: 1, index: 1, url: 'https://a.com/' }),
+      makeTab({ id: 3, windowId: 1, index: 2, url: 'https://b.com/' }),
+      makeTab({ id: 4, windowId: 1, index: 3, url: 'https://b.com/' }),
+    ];
+    const ignored = new Set(['w:1|https://a.com/']);
+
+    const groups = findDuplicateGroups(tabs, DEFAULT_SETTINGS, 1, ignored);
+    expect(groups.map((g) => g.hostname)).toEqual(['b.com']);
+
+    expect(findDuplicatesForTab(tabs, 1, DEFAULT_SETTINGS, ignored)).toBeNull();
+    expect(findDuplicatesForTab(tabs, 3, DEFAULT_SETTINGS, ignored)?.hostname).toBe('b.com');
+
+    const newA = makeTab({ id: 5, windowId: 1, index: 4, url: 'https://a.com/' });
+    const newB = makeTab({ id: 6, windowId: 1, index: 5, url: 'https://b.com/' });
+    expect(findExistingDuplicateForNewTab(tabs, newA, DEFAULT_SETTINGS, ignored)).toBeNull();
+    expect(findExistingDuplicateForNewTab(tabs, newB, DEFAULT_SETTINGS, ignored)?.id).toBe(3);
+  });
+
+  it('matches exact normalized hostname, respects scope, protection, and Incognito isolation', () => {
+    expect(normalizeDomainKey('  WWW.Docs.Google.COM.  ')).toBe('docs.google.com');
+
+    const tabs = [
+      makeTab({ id: 1, windowId: 1, url: 'https://www.docs.google.com/doc1' }),
+      makeTab({ id: 2, windowId: 1, url: 'https://docs.google.com/doc2', pinned: true }),
+      makeTab({ id: 3, windowId: 1, url: 'https://mail.google.com/mail' }),
+      makeTab({ id: 4, windowId: 2, url: 'https://docs.google.com/other-window' }),
+      makeTab({ id: 5, windowId: 1, url: 'https://docs.google.com/secret', incognito: true }),
+    ];
+
+    const winSummary = getDomainCloseSummary(
+      tabs,
+      'www.docs.google.com',
+      DEFAULT_SETTINGS,
+      1,
+      false
+    );
+    expect(winSummary).toEqual({
+      domain: 'docs.google.com',
+      closableIds: [1],
+      protectedIds: [2],
+    });
+
+    const allWinSettings = mergeSettings({ scope: 'all-windows' });
+    const allSummary = getDomainCloseSummary(tabs, 'docs.google.com', allWinSettings, 1, false);
+    expect(allSummary).toEqual({
+      domain: 'docs.google.com',
+      closableIds: [1, 4],
+      protectedIds: [2],
+    });
+
+    const incogSummary = getDomainCloseSummary(tabs, 'docs.google.com', allWinSettings, 1, true);
+    expect(incogSummary).toEqual({
+      domain: 'docs.google.com',
+      closableIds: [5],
+      protectedIds: [],
+    });
+
+    expect(getDomainCloseSummary(tabs, '   ', DEFAULT_SETTINGS, 1, false)).toEqual({
+      domain: '',
+      closableIds: [],
+      protectedIds: [],
+    });
   });
 });

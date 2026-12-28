@@ -787,6 +787,37 @@ export const EN_MESSAGES = {
   'cmd.staleClose.label': 'Close stale tabs (> {days}d)',
   'cmd.staleClose.desc': 'Close {count} (inactive > {days}d, undo available)',
   'cmd.staleClose.empty': 'No closable stale tabs (> {days}d)',
+
+  // Quick dedup actions
+  'card.ignoreGroupLabel': 'Ignore',
+  'card.ignoreGroupTitle':
+    'Temporarily hide this duplicate group for this browser session without whitelisting the domain',
+  'card.ignoreGroupAria': 'Temporarily ignore duplicate group for {title}',
+  'card.closeDomainLabel': 'Close {domain} ({count})',
+  'card.closeDomainTitle': 'Close {count} from {domain} in the current scope',
+  'card.closeDomainTitleProtected': 'Close {count} from {domain} (protected: {protected})',
+  'card.closeDomainAria': 'Close {count} from {domain}',
+  'card.closeDomainDisabledTitle': 'All tabs from {domain} are protected ({protected})',
+  'card.closeDomainDisabledAria': 'All tabs from {domain} are protected',
+  'popup.ignoredGroupsBanner': '{count} for this session',
+  'popup.ignoredGroupsRestore': 'Restore',
+  'popup.ignoredGroupsRestoreAria': 'Restore all temporarily ignored duplicate groups',
+  'toast.ignoredGroup': 'Duplicate group ignored for this session',
+  'toast.ignoredGroupsRestored': 'Restored {count}',
+  'toast.ignoredGroupRestoreFailed': 'Could not restore ignored group',
+  'toast.closedDomain': 'Closed {count} from {domain}',
+  'toast.closedDomainProtected': 'Closed {count} from {domain} (protected: {protected})',
+  'toast.closedDomainNoneProtected': 'All tabs from {domain} are protected ({protected})',
+  'toast.closedDomainNone': 'No closable tabs found for {domain}',
+  'cmd.restoreIgnored.label': 'Restore ignored duplicate groups',
+  'cmd.restoreIgnored.desc': 'Show {count} from this session again',
+  'cmd.restoreIgnored.empty': 'No duplicate groups are ignored in this session',
+  'cmd.closeActiveDomain.label': 'Close all tabs from active domain',
+  'cmd.closeActiveDomain.labelWithDomain': 'Close all tabs from {domain}',
+  'cmd.closeActiveDomain.desc': 'Close {count} in current scope (can be undone)',
+  'cmd.closeActiveDomain.descProtected': 'Close {count} (protected: {protected})',
+  'cmd.closeActiveDomain.empty': 'No active tab domain to close',
+  'cmd.closeActiveDomain.allProtected': 'All tabs from {domain} are protected ({protected})',
 } as const;
 
 export const EN_PLURALS = {
@@ -820,4 +851,6 @@ export const EN_PLURALS = {
   line: ['line', 'lines'],
   sleeping: ['sleeping', 'sleeping'],
   day: ['day', 'days'],
+  ignoredGroup: ['ignored group', 'ignored groups'],
+  ignoredGroupBanner: ['duplicate group ignored', 'duplicate groups ignored'],
 } as const satisfies Record<string, PluralFormsEn>;

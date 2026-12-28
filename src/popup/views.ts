@@ -1,4 +1,9 @@
-import { buildWindowLabelMap, countTotalClosable, getKeeperReasonLabel } from '../shared/dedup';
+import {
+  buildWindowLabelMap,
+  countTotalClosable,
+  getDomainCloseSummary,
+  getKeeperReasonLabel,
+} from '../shared/dedup';
 import { planDomainGroups } from '../shared/domain-grouping';
 import { getLocale, getScopeLabel, t, tCount, type ResolvedLocale } from '../shared/i18n';
 import {
@@ -95,6 +100,7 @@ export interface PopupShell {
 export interface PopupRenderCallbacks extends CommandActions {
   onHighlightGroup: (group: DuplicateGroup, currentWindowId: number) => void;
   onCloseGroup: (group: DuplicateGroup) => void;
+  onIgnoreGroup: (group: DuplicateGroup) => void;
   onSwitchTab: (tab: TabSnapshot) => void;
   onCloseTab: (tab: TabSnapshot) => void;
   onMakeKeeper: (group: DuplicateGroup, tab: TabSnapshot) => void;
@@ -1180,6 +1186,45 @@ export function renderContent(
     const groupResults = getFilteredGroupResults(effectiveGroups, ui.query, now, parsed);
     const groups = groupResults.map((res) => res.group);
     const nodes: Node[] = [];
+    const ignoredCount = data.ignoredGroups?.length ?? 0;
+    const ignoredRestoreBtn =
+      ignoredCount > 0
+        ? createButton({
+            label: t('popup.ignoredGroupsRestore'),
+            icon: 'undo',
+            iconSize: 12,
+            variant: 'bezeled',
+            size: 'xs',
+            disabled: ui.busy,
+            ariaLabel: t('popup.ignoredGroupsRestoreAria'),
+            onClick: callbacks.onRestoreIgnoredGroups,
+          })
+        : null;
+    if (ignoredRestoreBtn) {
+      ignoredRestoreBtn.dataset.dupAction = 'restore-ignored';
+    }
+    const ignoredBanner =
+      ignoredCount > 0 && ignoredRestoreBtn
+        ? el(
+            'div',
+            {
+              className: 'ignored-groups-banner',
+              attrs: { role: 'status', 'aria-live': 'polite' },
+            },
+            [
+              el('span', { className: 'ignored-groups-banner__lead' }, [
+                createIcon('eye-off', 13),
+                el('span', {
+                  className: 'ignored-groups-banner__text',
+                  text: t('popup.ignoredGroupsBanner', {
+                    count: tCount(ignoredCount, 'ignoredGroupBanner'),
+                  }),
+                }),
+              ]),
+              ignoredRestoreBtn,
+            ]
+          )
+        : null;
 
     if (groupResults.length > 0) {
       const closableInView = countTotalClosable(groups);
@@ -1194,10 +1239,36 @@ export function renderContent(
           el('span', { className: 'summary-line__hint', text: '↑↓ · Space · Enter' }),
         ])
       );
+      if (ignoredBanner) {
+        nodes.push(ignoredBanner);
+      }
+
+      const currentWindowTabs =
+        data.currentWindowId !== WINDOW_ID_NONE
+          ? data.allTabs.filter((tab) => tab.windowId === data.currentWindowId)
+          : [];
+      const isIncognitoWindow = currentWindowTabs.some((tab) => tab.incognito === true);
+      const scopedWindowId =
+        data.currentWindowId !== WINDOW_ID_NONE ? data.currentWindowId : undefined;
+      const domainSummaryCache = new Map<
+        string,
+        { closableIds: number[]; protectedIds: number[] }
+      >();
 
       for (const result of groupResults) {
         const { group } = result;
         const isManualOverride = ui.keeperOverrides.has(group.key);
+        let domainSummary = group.hostname ? domainSummaryCache.get(group.hostname) : undefined;
+        if (group.hostname && !domainSummary) {
+          domainSummary = getDomainCloseSummary(
+            data.allTabs,
+            group.hostname,
+            data.settings,
+            scopedWindowId,
+            isIncognitoWindow
+          );
+          domainSummaryCache.set(group.hostname, domainSummary);
+        }
         nodes.push(
           createDuplicateCard({
             group,
@@ -1211,8 +1282,13 @@ export function renderContent(
             tabMatches: hasQuery ? result.tabMatches : undefined,
             matchedTabIds: result.matchedTabIds,
             selectedTabIds: ui.selectedTabIds,
+            domainClosableCount: domainSummary?.closableIds.length ?? 0,
+            domainProtectedCount: domainSummary?.protectedIds.length ?? 0,
+            busy: ui.busy,
             onHighlight: (target) => callbacks.onHighlightGroup(target, data.currentWindowId),
             onCloseGroup: callbacks.onCloseGroup,
+            onIgnoreGroup: callbacks.onIgnoreGroup,
+            onCloseDomain: callbacks.onCloseDomain,
             onSwitchTab: callbacks.onSwitchTab,
             onCloseTab: callbacks.onCloseTab,
             onMakeKeeper: callbacks.onMakeKeeper,
@@ -1222,6 +1298,9 @@ export function renderContent(
       }
     } else if (!hasQuery) {
       nodes.push(renderEmptyState(t('popup.dupEmptyTitle'), t('popup.dupEmptyDesc'), 'success'));
+      if (ignoredBanner) {
+        nodes.push(ignoredBanner);
+      }
     } else {
       nodes.push(
         renderEmptyState(
@@ -1230,6 +1309,9 @@ export function renderContent(
           'neutral'
         )
       );
+      if (ignoredBanner) {
+        nodes.push(ignoredBanner);
+      }
     }
 
     const visibleIds: number[] = [];

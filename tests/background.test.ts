@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import {
   buildExportData,
   buildPopupState,
+  closeDomainTabs,
   closeDuplicates,
   closeTabs,
   discardInactiveTabs,
@@ -15,6 +16,11 @@ import {
 } from '../src/background/actions';
 import { refreshBadge, scheduleBadgeRefresh } from '../src/background/badge';
 import { registerContextMenus } from '../src/background/context-menus';
+import {
+  clearIgnoredGroups,
+  getIgnoredGroups,
+  ignoreDuplicateGroup,
+} from '../src/background/ignored-groups';
 import { syncActionSurface } from '../src/background/side-panel';
 import { toTabSnapshot } from '../src/background/snapshots';
 import {
@@ -1188,5 +1194,126 @@ describe('background actions and concurrency', () => {
     expect(allWinRes.discardedCount).toBe(1);
     expect(state.tabs.find((t) => t.url === 'https://w2-idle.example/')?.discarded).toBe(true);
     expect(state.tabs.find((t) => t.url === 'https://w2-act.example/')?.discarded).toBe(false);
+  });
+
+  it('excludes session-ignored duplicate groups from state, closeDuplicates, badge, and auto-dedup', async () => {
+    const { state, mockChrome } = setupMockChrome({
+      ...DEFAULT_SETTINGS,
+      autoDedup: { enabled: true, focusExisting: false },
+    });
+    state.tabs = [
+      makeChromeTab({ id: 1, windowId: 1, index: 0, url: 'https://a.example/', active: true }),
+      makeChromeTab({ id: 2, windowId: 1, index: 1, url: 'https://a.example/' }),
+      makeChromeTab({ id: 3, windowId: 1, index: 2, url: 'https://b.example/' }),
+      makeChromeTab({ id: 4, windowId: 1, index: 3, url: 'https://b.example/' }),
+    ];
+
+    await ignoreDuplicateGroup({
+      key: 'w:1|https://a.example/',
+      displayUrl: 'https://a.example/',
+      hostname: 'a.example',
+    });
+    // Also add a stale ignored group whose tabs are no longer open
+    await ignoreDuplicateGroup({
+      key: 'w:1|https://gone.example/',
+      displayUrl: 'https://gone.example/',
+      hostname: 'gone.example',
+    });
+
+    const popupState = await buildPopupState(1);
+    expect(popupState.groups.map((g) => g.key)).toEqual(['w:1|https://b.example/']);
+    expect(popupState.totalDuplicateCount).toBe(1);
+    expect(popupState.ignoredGroups?.map((r) => r.key)).toEqual(['w:1|https://a.example/']);
+    expect(popupState.settings.whitelistDomains).toEqual([]);
+
+    await refreshBadge(true);
+    expect(mockChrome.action.setBadgeText).toHaveBeenLastCalledWith({ text: '1' });
+
+    // Auto-dedup skips ignored group
+    const newIgnoredTab = makeChromeTab({
+      id: 5,
+      windowId: 1,
+      index: 4,
+      url: 'https://a.example/',
+    });
+    state.tabs.push(newIgnoredTab);
+    await maybeAutoDedup(newIgnoredTab);
+    expect(mockChrome.tabs.remove).not.toHaveBeenCalled();
+
+    // closeDuplicates skips ignored group
+    const closed = await closeDuplicates();
+    expect(closed.closedCount).toBe(1);
+    expect(state.tabs.some((t) => t.id === 1)).toBe(true);
+    expect(state.tabs.some((t) => t.id === 2)).toBe(true);
+    expect(state.tabs.some((t) => t.id === 4)).toBe(false);
+
+    // Restoring ignored groups makes a.example visible again
+    expect(await clearIgnoredGroups(false)).toBe(2);
+    expect(await getIgnoredGroups(false)).toEqual([]);
+    const restoredState = await buildPopupState(1);
+    expect(restoredState.groups.map((g) => g.key)).toEqual(['w:1|https://a.example/']);
+    expect(restoredState.ignoredGroups).toEqual([]);
+  });
+
+  it('closes all unprotected tabs from exact domain with undo batch and strict Incognito isolation', async () => {
+    const { state, mockChrome } = setupMockChrome(DEFAULT_SETTINGS);
+    state.windows = [
+      { id: 1, focused: true, alwaysOnTop: false, incognito: false },
+      { id: 2, focused: false, alwaysOnTop: false, incognito: true },
+    ];
+    state.tabs = [
+      makeChromeTab({ id: 1, windowId: 1, index: 0, url: 'https://www.docs.google.com/a' }),
+      makeChromeTab({
+        id: 2,
+        windowId: 1,
+        index: 1,
+        url: 'https://docs.google.com/b',
+        pinned: true,
+      }),
+      makeChromeTab({ id: 3, windowId: 1, index: 2, url: 'https://mail.google.com/c' }),
+      makeChromeTab({ id: 4, windowId: 1, index: 3, url: 'https://docs.google.com/d' }),
+      makeChromeTab({
+        id: 5,
+        windowId: 2,
+        index: 0,
+        url: 'https://docs.google.com/private',
+        incognito: true,
+      }),
+    ];
+
+    const res = await closeDomainTabs('www.docs.google.com', 1);
+    expect(res.domain).toBe('docs.google.com');
+    expect(res.closedCount).toBe(2);
+    expect(res.protectedCount).toBe(1);
+    expect(res.undoBatchId).toBeDefined();
+    expect(state.tabs.map((t) => t.id)).toEqual([2, 3, 5]);
+
+    const batches = await getUndoBatches(false);
+    expect(batches).toHaveLength(1);
+    expect(batches[0]?.source).toBe('bulk');
+    expect(batches[0]?.tabs.map((t) => t.url)).toEqual([
+      'https://www.docs.google.com/a',
+      'https://docs.google.com/d',
+    ]);
+
+    // When only protected tabs remain, returns closedCount: 0 and protectedCount: 1
+    const second = await closeDomainTabs('docs.google.com', 1);
+    expect(second).toEqual({
+      domain: 'docs.google.com',
+      closedCount: 0,
+      protectedCount: 1,
+    });
+    expect(mockChrome.tabs.remove).toHaveBeenCalledTimes(1);
+
+    // Incognito window closes only its own Incognito tab (even in all-windows scope)
+    state.sync[STORAGE_KEY] = { ...DEFAULT_SETTINGS, scope: 'all-windows' };
+    state.tabs.push(
+      makeChromeTab({ id: 6, windowId: 1, index: 4, url: 'https://docs.google.com/normal' })
+    );
+    const incogRes = await closeDomainTabs('docs.google.com', 2);
+    expect(incogRes.closedCount).toBe(1);
+    expect(incogRes.protectedCount).toBe(0);
+    expect(state.tabs.some((t) => t.id === 5)).toBe(false);
+    expect(state.tabs.some((t) => t.id === 6)).toBe(true);
   });
 });

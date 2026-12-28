@@ -94,6 +94,8 @@ function makeContext(overrides?: Partial<CommandContext>): CommandContext {
     busy: false,
     onCloseAll: vi.fn(),
     onHighlightActiveDuplicates: vi.fn(),
+    onRestoreIgnoredGroups: vi.fn(),
+    onCloseDomain: vi.fn(),
     onRestoreUndo: vi.fn(),
     onGroupByDomain: vi.fn(),
     onUngroupAll: vi.fn(),
@@ -928,5 +930,42 @@ describe('command palette selection integration & keyboard guards', () => {
     const plById = new Map(buildCommands(ctx).map((c) => [c.id, c]));
     expect(plById.get('view-stale')?.description).toBe('Nieaktywne > 7d: 4 karty');
     expect(plById.get('stale-sleep')?.description).toBe('Uśpij 2 karty (nieużywane > 7d)');
+  });
+
+  it('exposes restore-ignored-groups and close-active-domain commands with EN/PL labels', () => {
+    const onRestoreIgnoredGroups = vi.fn();
+    const onCloseDomain = vi.fn();
+
+    const emptyCtx = makeContext({ onRestoreIgnoredGroups, onCloseDomain });
+    const emptyById = new Map(buildCommands(emptyCtx).map((c) => [c.id, c]));
+    expect(emptyById.get('restore-ignored-groups')?.disabled).toBe(true);
+    expect(emptyById.get('close-active-domain')?.disabled).toBe(false);
+    expect(emptyById.get('close-active-domain')?.badge).toBe('3');
+
+    emptyById.get('close-active-domain')?.run();
+    expect(onCloseDomain).toHaveBeenCalledWith('github.com');
+
+    const ctx = makeContext({ onRestoreIgnoredGroups, onCloseDomain });
+    ctx.data.ignoredGroups = [
+      {
+        key: 'w:1|https://github.com/a',
+        displayUrl: 'https://github.com/a',
+        hostname: 'github.com',
+        createdAt: 1000,
+      },
+    ];
+    setLocale('en');
+    const enById = new Map(buildCommands(ctx).map((c) => [c.id, c]));
+    expect(enById.get('restore-ignored-groups')?.disabled).toBe(false);
+    expect(enById.get('restore-ignored-groups')?.badge).toBe('1');
+    enById.get('restore-ignored-groups')?.run();
+    expect(onRestoreIgnoredGroups).toHaveBeenCalledTimes(1);
+
+    setLocale('pl');
+    const plById = new Map(buildCommands(ctx).map((c) => [c.id, c]));
+    expect(plById.get('restore-ignored-groups')?.description).toBe(
+      'Pokaż ponownie 1 ignorowaną grupę z tej sesji'
+    );
+    expect(plById.get('close-active-domain')?.label).toBe('Zamknij wszystkie karty z github.com');
   });
 });

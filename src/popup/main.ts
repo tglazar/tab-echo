@@ -28,8 +28,10 @@ import {
   DEFAULT_LAZY_RESTORE_THRESHOLD,
   LOCAL_SAVED_SESSIONS_KEY,
   MAX_TABS_PER_SESSION,
+  SESSION_IGNORED_GROUPS_KEY,
   SESSION_UNDO_KEY,
   WINDOW_ID_NONE,
+  type CloseDomainTabsResult,
   type CloseDuplicatesResult,
   type CloseTabResult,
   type CloseTabsResult,
@@ -40,6 +42,7 @@ import {
   type DuplicateGroup,
   type GroupByDomainResult,
   type HighlightTabsResult,
+  type IgnoredDuplicateGroupRecord,
   type LanguageMode,
   type OpenSurface,
   type PopupStatePayload,
@@ -187,6 +190,8 @@ const bulkActions = createBulkActionHandlers({
 const callbacks: PopupRenderCallbacks = {
   onCloseAll: () => void handleCloseAll(),
   onHighlightActiveDuplicates: () => void handleHighlightActiveDuplicates(),
+  onRestoreIgnoredGroups: () => void handleRestoreIgnoredGroups(),
+  onCloseDomain: (domain) => void handleCloseDomain(domain),
   onRestoreUndo: (batchId, recordIds) => void handleRestoreBatch(batchId, recordIds),
   onDeleteUndoBatch: (batchId) => void handleDeleteUndoBatch(batchId),
   onRequestClearHistory: () => {
@@ -234,6 +239,7 @@ const callbacks: PopupRenderCallbacks = {
   onSetStaleThreshold: (days) => handleSetStaleThreshold(days),
   onHighlightGroup: (group, currentWindowId) => void handleHighlightGroup(group, currentWindowId),
   onCloseGroup: (group) => void handleCloseGroup(group),
+  onIgnoreGroup: (group) => void handleIgnoreGroup(group),
   onSwitchTab: (tab) => void handleSwitchTab(tab),
   onCloseTab: (tab) => void handleCloseTab(tab),
   onMakeKeeper: (targetGroup, tab) => {
@@ -760,6 +766,122 @@ async function handleCloseGroup(group: DuplicateGroup): Promise<void> {
         });
       } else {
         toast.show(t('toast.allRemainingProtected'), 'info');
+      }
+    }
+  );
+}
+
+async function handleIgnoreGroup(group: DuplicateGroup): Promise<void> {
+  if (ui.busy) return;
+  await animateRemoval(`[data-group-key="${CSS.escape(group.key)}"]`);
+
+  await runAction(
+    () =>
+      sendExtensionMessage<IgnoredDuplicateGroupRecord | null>({
+        type: 'IGNORE_DUPLICATE_GROUP',
+        groupKey: group.key,
+        displayUrl: group.displayUrl,
+        hostname: group.hostname,
+        windowId: hostWindowId,
+      }),
+    (res) => {
+      ui.keeperOverrides.delete(group.key);
+      if (!res) {
+        toast.show(t('error.genericAction'), 'error');
+        return;
+      }
+      toast.show(t('toast.ignoredGroup'), 'info', {
+        durationMs: 6000,
+        action: {
+          label: t('common.undo'),
+          icon: 'undo',
+          onClick: () => void handleUnignoreGroup(group.key),
+        },
+      });
+    }
+  );
+}
+
+async function handleUnignoreGroup(groupKey: string): Promise<void> {
+  await runAction(
+    () =>
+      sendExtensionMessage<boolean>({
+        type: 'UNIGNORE_DUPLICATE_GROUP',
+        groupKey,
+        windowId: hostWindowId,
+      }),
+    (restored) => {
+      toast.show(
+        restored
+          ? t('toast.ignoredGroupsRestored', { count: tCount(1, 'ignoredGroup') })
+          : t('toast.ignoredGroupRestoreFailed'),
+        restored ? 'success' : 'info',
+        2200
+      );
+    }
+  );
+}
+
+async function handleRestoreIgnoredGroups(): Promise<void> {
+  await runAction(
+    () =>
+      sendExtensionMessage<number>({
+        type: 'CLEAR_IGNORED_GROUPS',
+        windowId: hostWindowId,
+      }),
+    (count) => {
+      if (count > 0) {
+        toast.show(
+          t('toast.ignoredGroupsRestored', { count: tCount(count, 'ignoredGroup') }),
+          'success',
+          2400
+        );
+      }
+    }
+  );
+}
+
+async function handleCloseDomain(domain: string): Promise<void> {
+  await runAction(
+    () =>
+      sendExtensionMessage<CloseDomainTabsResult>({
+        type: 'CLOSE_DOMAIN_TABS',
+        domain,
+        windowId: hostWindowId,
+      }),
+    (res) => {
+      const label = res.domain || domain;
+      if (res.closedCount > 0) {
+        const msg =
+          res.protectedCount > 0
+            ? t('toast.closedDomainProtected', {
+                count: tCount(res.closedCount, 'tab'),
+                domain: label,
+                protected: res.protectedCount,
+              })
+            : t('toast.closedDomain', {
+                count: tCount(res.closedCount, 'tab'),
+                domain: label,
+              });
+        toast.show(msg, 'success', {
+          durationMs: 6000,
+          action: res.undoBatchId
+            ? {
+                label: t('common.undo'),
+                onClick: () => handleRestoreBatch(res.undoBatchId!),
+              }
+            : undefined,
+        });
+      } else if (res.protectedCount > 0) {
+        toast.show(
+          t('toast.closedDomainNoneProtected', {
+            domain: label,
+            protected: res.protectedCount,
+          }),
+          'info'
+        );
+      } else {
+        toast.show(t('toast.closedDomainNone', { domain: label }), 'info');
       }
     }
   );
@@ -1620,7 +1742,8 @@ if (chrome.storage?.onChanged) {
   chrome.storage.onChanged.addListener((changes, areaName) => {
     if (
       areaName === 'sync' ||
-      (areaName === 'session' && changes[SESSION_UNDO_KEY]) ||
+      (areaName === 'session' &&
+        (changes[SESSION_UNDO_KEY] || changes[SESSION_IGNORED_GROUPS_KEY])) ||
       (areaName === 'local' && changes[LOCAL_SAVED_SESSIONS_KEY])
     ) {
       scheduleLiveRefresh();

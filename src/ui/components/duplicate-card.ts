@@ -18,8 +18,13 @@ export interface DuplicateCardOptions {
   tabMatches?: Map<number, TabFuzzyMatch>;
   matchedTabIds?: ReadonlySet<number>;
   selectedTabIds?: ReadonlySet<number>;
+  domainClosableCount?: number;
+  domainProtectedCount?: number;
+  busy?: boolean;
   onHighlight: (group: DuplicateGroup) => void;
   onCloseGroup: (group: DuplicateGroup) => void;
+  onIgnoreGroup?: (group: DuplicateGroup) => void;
+  onCloseDomain?: (domain: string) => void;
   onSwitchTab: (tab: TabSnapshot) => void;
   onCloseTab: (tab: TabSnapshot) => void;
   onMakeKeeper: (group: DuplicateGroup, tab: TabSnapshot) => void;
@@ -116,6 +121,68 @@ export function createDuplicateCard(options: DuplicateCardOptions): HTMLElement 
 
   const header = el('div', { className: 'dup-card__header' }, [headerLead, headerActions]);
 
+  const quickButtons: HTMLElement[] = [];
+  if (options.onIgnoreGroup) {
+    quickButtons.push(
+      createButton({
+        label: t('card.ignoreGroupLabel'),
+        icon: 'eye-off',
+        iconSize: 12,
+        variant: 'ghost',
+        size: 'xs',
+        className: 'dup-card__quick-btn',
+        disabled: options.busy,
+        title: t('card.ignoreGroupTitle'),
+        ariaLabel: t('card.ignoreGroupAria', { title: cardTitle }),
+        onClick: () => options.onIgnoreGroup?.(group),
+      })
+    );
+  }
+  if (options.onCloseDomain && group.hostname) {
+    const domainClosable = options.domainClosableCount ?? 0;
+    const domainProtected = options.domainProtectedCount ?? 0;
+    const closeDomainBtn = createButton({
+      label: t('card.closeDomainLabel', { domain: group.hostname, count: domainClosable }),
+      icon: 'globe-x',
+      iconSize: 12,
+      variant: 'ghost',
+      size: 'xs',
+      className:
+        domainClosable > 0
+          ? 'dup-card__quick-btn dup-card__quick-btn--domain dup-card__quick-btn--danger'
+          : 'dup-card__quick-btn dup-card__quick-btn--domain',
+      disabled: options.busy || domainClosable === 0,
+      title:
+        domainClosable === 0
+          ? t('card.closeDomainDisabledTitle', {
+              domain: group.hostname,
+              protected: domainProtected,
+            })
+          : domainProtected > 0
+            ? t('card.closeDomainTitleProtected', {
+                domain: group.hostname,
+                count: tCount(domainClosable, 'tab'),
+                protected: domainProtected,
+              })
+            : t('card.closeDomainTitle', {
+                domain: group.hostname,
+                count: tCount(domainClosable, 'tab'),
+              }),
+      ariaLabel:
+        domainClosable === 0
+          ? t('card.closeDomainDisabledAria', { domain: group.hostname })
+          : t('card.closeDomainAria', {
+              domain: group.hostname,
+              count: tCount(domainClosable, 'tab'),
+            }),
+      onClick: () => options.onCloseDomain?.(group.hostname),
+    });
+    quickButtons.push(closeDomainBtn);
+  }
+
+  const quickBar =
+    quickButtons.length > 0 ? el('div', { className: 'dup-card__quick-bar' }, quickButtons) : null;
+
   const list = el(
     'ul',
     { className: 'dup-card__list', attrs: { role: 'list' } },
@@ -147,6 +214,7 @@ export function createDuplicateCard(options: DuplicateCardOptions): HTMLElement 
 
   return el('article', { className: 'dup-card', attrs: { 'data-group-key': group.key } }, [
     header,
+    quickBar,
     list,
   ]);
 }

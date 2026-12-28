@@ -150,10 +150,58 @@ function buildDuplicateGroup(
   };
 }
 
+export function normalizeDomainKey(domain: string): string {
+  return domain
+    .trim()
+    .toLowerCase()
+    .replace(/^www\./, '')
+    .replace(/\.$/, '');
+}
+
+export function getDomainCloseSummary(
+  tabs: readonly TabSnapshot[],
+  domain: string,
+  settings: TabEchoSettings,
+  currentWindowId?: number,
+  isIncognitoWindow = false
+): { domain: string; closableIds: number[]; protectedIds: number[] } {
+  const normalizedDomain = normalizeDomainKey(domain);
+  if (!normalizedDomain) {
+    return { domain: '', closableIds: [], protectedIds: [] };
+  }
+
+  const closableIds: number[] = [];
+  const protectedIds: number[] = [];
+
+  for (const tab of tabs) {
+    if (
+      settings.scope !== 'all-windows' &&
+      currentWindowId !== undefined &&
+      tab.windowId !== currentWindowId
+    ) {
+      continue;
+    }
+    if (Boolean(tab.incognito) !== isIncognitoWindow) {
+      continue;
+    }
+    if (extractHostname(tab.url) !== normalizedDomain) {
+      continue;
+    }
+    if (isProtectedTab(tab, settings)) {
+      protectedIds.push(tab.id);
+    } else {
+      closableIds.push(tab.id);
+    }
+  }
+
+  return { domain: normalizedDomain, closableIds, protectedIds };
+}
+
 export function findDuplicateGroups(
   tabs: TabSnapshot[],
   settings: TabEchoSettings,
-  currentWindowId?: number
+  currentWindowId?: number,
+  ignoredGroupKeys?: ReadonlySet<string>
 ): DuplicateGroup[] {
   const buckets = new Map<string, { displayUrl: string; tabs: TabSnapshot[] }>();
   const normalizeOptions = { domainQueryRules: settings.domainQueryRules };
@@ -172,6 +220,7 @@ export function findDuplicateGroups(
     if (isDomainWhitelisted(tab.url, settings.whitelistDomains)) continue;
 
     const key = buildGroupKey(tab, normalizedUrl, settings);
+    if (ignoredGroupKeys?.has(key)) continue;
     const existing = buckets.get(key);
     if (existing) {
       existing.tabs.push(tab);
@@ -198,7 +247,8 @@ export function findDuplicateGroups(
 export function findDuplicatesForTab(
   tabs: TabSnapshot[],
   targetTabId: number,
-  settings: TabEchoSettings
+  settings: TabEchoSettings,
+  ignoredGroupKeys?: ReadonlySet<string>
 ): DuplicateGroup | null {
   const targetTab = tabs.find((tab) => tab.id === targetTabId);
   if (!targetTab) return null;
@@ -209,6 +259,7 @@ export function findDuplicatesForTab(
   if (isDomainWhitelisted(targetTab.url, settings.whitelistDomains)) return null;
 
   const targetKey = buildGroupKey(targetTab, normalizedUrl, settings);
+  if (ignoredGroupKeys?.has(targetKey)) return null;
   const matching = tabs.filter((tab) => {
     const candidateNormalized = normalizeTabUrl(tab.url, settings.matchMode, normalizeOptions);
     if (!candidateNormalized) return false;
@@ -230,7 +281,8 @@ export function findDuplicatesForTab(
 export function findExistingDuplicateForNewTab(
   tabs: TabSnapshot[],
   newTab: TabSnapshot,
-  settings: TabEchoSettings
+  settings: TabEchoSettings,
+  ignoredGroupKeys?: ReadonlySet<string>
 ): TabSnapshot | null {
   if (settings.protectPinned && newTab.pinned) return null;
   if (settings.protectAudible && newTab.audible) return null;
@@ -242,6 +294,7 @@ export function findExistingDuplicateForNewTab(
   if (isDomainWhitelisted(newTab.url, settings.whitelistDomains)) return null;
 
   const targetKey = buildGroupKey(newTab, normalizedUrl, settings);
+  if (ignoredGroupKeys?.has(targetKey)) return null;
   const candidates = tabs
     .filter((tab) => {
       if (tab.id === newTab.id) return false;

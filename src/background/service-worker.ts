@@ -16,6 +16,7 @@ import {
 import {
   buildExportData,
   buildPopupState,
+  closeDomainTabs,
   closeDuplicates,
   closeTabs,
   discardInactiveTabs,
@@ -51,6 +52,7 @@ import {
   MENU_OPEN_SIDE_PANEL,
   registerContextMenus,
 } from './context-menus';
+import { clearIgnoredGroups, ignoreDuplicateGroup, unignoreDuplicateGroup } from './ignored-groups';
 import {
   deleteSavedSession,
   deleteSavedSessions,
@@ -153,6 +155,40 @@ async function handleMessage(message: ExtensionMessage): Promise<ExtensionRespon
     }
     case 'CLOSE_TABS': {
       const data = await closeTabs(message.tabIds);
+      await refreshBadge(true);
+      return { ok: true, data };
+    }
+    case 'CLOSE_DOMAIN_TABS': {
+      const data = await closeDomainTabs(message.domain, message.windowId);
+      if (data.closedCount > 0) {
+        await invalidatePopupCache();
+      }
+      await refreshBadge(true);
+      return { ok: true, data };
+    }
+    case 'IGNORE_DUPLICATE_GROUP': {
+      const isIncognito = await resolveWindowIncognito(message.windowId);
+      const data = await ignoreDuplicateGroup({
+        key: message.groupKey,
+        displayUrl: message.displayUrl,
+        hostname: message.hostname,
+        incognito: isIncognito,
+      });
+      await invalidatePopupCache();
+      await refreshBadge(true);
+      return { ok: true, data };
+    }
+    case 'UNIGNORE_DUPLICATE_GROUP': {
+      const includeIncognito = await resolveWindowIncognito(message.windowId);
+      const data = await unignoreDuplicateGroup(message.groupKey, includeIncognito);
+      await invalidatePopupCache();
+      await refreshBadge(true);
+      return { ok: true, data };
+    }
+    case 'CLEAR_IGNORED_GROUPS': {
+      const includeIncognito = await resolveWindowIncognito(message.windowId);
+      const data = await clearIgnoredGroups(includeIncognito);
+      await invalidatePopupCache();
       await refreshBadge(true);
       return { ok: true, data };
     }
