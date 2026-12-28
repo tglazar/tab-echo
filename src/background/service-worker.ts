@@ -53,6 +53,9 @@ import {
 } from './context-menus';
 import {
   deleteSavedSession,
+  deleteSavedSessions,
+  getSavedSessions,
+  importSavedSessions,
   reinsertSavedSession,
   renameSavedSession,
   restoreSavedSession,
@@ -227,8 +230,22 @@ async function handleMessage(message: ExtensionMessage): Promise<ExtensionRespon
       const data = await deleteSavedSession(message.sessionId);
       return { ok: true, data };
     }
+    case 'DELETE_SAVED_SESSIONS': {
+      const data = await deleteSavedSessions(message.sessionIds);
+      return { ok: true, data };
+    }
     case 'REINSERT_SAVED_SESSION': {
       const data = await reinsertSavedSession(message.session);
+      return { ok: true, data };
+    }
+    case 'GET_SAVED_SESSIONS': {
+      const data = await getSavedSessions();
+      return { ok: true, data };
+    }
+    case 'IMPORT_SAVED_SESSIONS': {
+      const data = await importSavedSessions(message.sessions, {
+        preserveIds: message.preserveIds,
+      });
       return { ok: true, data };
     }
     case 'SWITCH_TO_TAB': {

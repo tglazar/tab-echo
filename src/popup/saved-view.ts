@@ -15,6 +15,8 @@ export interface RenderSavedViewParams {
   skipAlreadyOpenOnRestore: boolean;
   onToggleSkipAlreadyOpen: (enabled: boolean) => void;
   onSaveCurrentWindow: () => void;
+  onExportSessions: () => void;
+  onImportSessions: () => void;
   onRestoreSavedSession: (
     sessionId: string,
     options?: { tabIds?: string[]; openInNewWindow?: boolean }
@@ -41,6 +43,8 @@ export function renderSavedView(params: RenderSavedViewParams): Node[] {
     skipAlreadyOpenOnRestore,
     onToggleSkipAlreadyOpen,
     onSaveCurrentWindow,
+    onExportSessions,
+    onImportSessions,
     onRestoreSavedSession,
     onStartRenameSession,
     onCommitRenameSession,
@@ -71,7 +75,20 @@ export function renderSavedView(params: RenderSavedViewParams): Node[] {
       onClick: onSaveCurrentWindow,
     });
     cta.dataset.savedAction = 'save-window-empty';
-    empty.append(cta);
+
+    const importEmptyBtn = createButton({
+      label: t('saved.importBtnLabel'),
+      icon: 'upload',
+      variant: 'secondary',
+      size: 'sm',
+      disabled: ui.busy,
+      title: t('saved.importBtnTitle'),
+      ariaLabel: t('saved.importBtnAria'),
+      onClick: onImportSessions,
+    });
+    importEmptyBtn.dataset.savedAction = 'import-sessions-empty';
+
+    empty.append(el('div', { className: 'saved-empty__actions' }, [cta, importEmptyBtn]));
     return [empty];
   }
 
@@ -90,11 +107,36 @@ export function renderSavedView(params: RenderSavedViewParams): Node[] {
   const nodes: Node[] = [];
   if (!hasQuery) {
     const totalTabs = sessions.reduce((sum, session) => sum + session.tabs.length, 0);
+    const exportBtn = createButton({
+      icon: 'download',
+      iconSize: 13,
+      variant: 'icon',
+      size: 'xs',
+      disabled: ui.busy,
+      title: t('saved.exportBtnTitle'),
+      ariaLabel: t('saved.exportBtnAria'),
+      onClick: onExportSessions,
+    });
+    exportBtn.dataset.savedAction = 'export-sessions';
+
+    const importBtn = createButton({
+      icon: 'upload',
+      iconSize: 13,
+      variant: 'icon',
+      size: 'xs',
+      disabled: ui.busy,
+      title: t('saved.importBtnTitle'),
+      ariaLabel: t('saved.importBtnAria'),
+      onClick: onImportSessions,
+    });
+    importBtn.dataset.savedAction = 'import-sessions';
+
     const saveBtn = createButton({
       label: t('saved.saveWindowBtn'),
       icon: 'bookmark-plus',
       variant: 'ghost',
       size: 'xs',
+      className: 'saved-summary__save-btn',
       disabled: ui.busy || !canSaveCurrentWindow,
       title: canSaveCurrentWindow ? t('saved.emptyAction') : t('toast.incognitoCannotSave'),
       onClick: onSaveCurrentWindow,
@@ -109,7 +151,7 @@ export function renderSavedView(params: RenderSavedViewParams): Node[] {
             tabs: tCount(totalTabs, 'tabNom'),
           }),
         }),
-        el('div', { className: 'history-summary__actions' }, [saveBtn]),
+        el('div', { className: 'history-summary__actions' }, [exportBtn, importBtn, saveBtn]),
       ])
     );
   }

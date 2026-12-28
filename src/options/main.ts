@@ -268,6 +268,16 @@ subscribeExternalDensityChanges((density) => {
   syncDensityControls?.(density);
 });
 
+function focusImportSessionsFromHash(): void {
+  if (window.location.hash !== '#import-sessions') return;
+  const section = document.getElementById('saved-sessions-backup');
+  section?.scrollIntoView({ block: 'center' });
+  const importBtn = document.getElementById('import-sessions-btn');
+  importBtn?.focus({ preventScroll: true });
+}
+
+window.addEventListener('hashchange', focusImportSessionsFromHash);
+
 async function init(): Promise<void> {
   try {
     const settings = await loadSettings();
@@ -276,6 +286,7 @@ async function init(): Promise<void> {
     applyTheme(settings.theme);
     applyDensity(settings.density);
     renderOptions(settings);
+    focusImportSessionsFromHash();
   } catch (err) {
     toast.show(err instanceof Error ? err.message : t('error.loadSettings'), 'error');
   }

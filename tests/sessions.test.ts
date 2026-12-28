@@ -4,7 +4,9 @@ import {
   MAX_SAVED_SESSIONS,
   MAX_TABS_PER_SESSION,
   deleteSavedSession,
+  deleteSavedSessions,
   getSavedSessions,
+  importSavedSessions,
   normalizeSavedSessions,
   reinsertSavedSession,
   renameSavedSession,
@@ -771,5 +773,111 @@ describe('saved sessions persistence & restore', () => {
     const allRes = await restoreSavedSession(saved.session!.id, { windowId: 1 });
     expect(allRes).toEqual({ restoredCount: 1, skippedOpenCount: 1 });
     expect(createdTabs.map((t) => t.url)).toEqual(['https://fresh.example/']);
+  });
+
+  it('imports sessions idempotently when preserveIds is true and skips duplicates', async () => {
+    const existing: SavedSession = {
+      id: 'existing-1',
+      title: 'Existing',
+      createdAt: 1000,
+      updatedAt: 1000,
+      tabs: [{ id: 'existing-1:0', url: 'https://existing.example/', pinned: false }],
+    };
+    localStore[LOCAL_SAVED_SESSIONS_KEY] = [existing];
+
+    const incoming: SavedSession[] = [
+      existing,
+      {
+        id: 'new-1',
+        title: 'Imported',
+        createdAt: 2000,
+        updatedAt: 2000,
+        tabs: [
+          { id: 'new-1:0', url: 'https://one.example/', title: 'One', pinned: true },
+          { id: 'new-1:1', url: 'javascript:alert(1)', pinned: false },
+          { id: 'new-1:2', url: 'https://two.example/', pinned: false },
+        ],
+      },
+    ];
+
+    const first = await importSavedSessions(incoming, { preserveIds: true });
+    expect(first).toEqual({
+      importedSessionIds: ['new-1'],
+      importedCount: 1,
+      importedTabCount: 2,
+      skippedDuplicateCount: 1,
+      truncatedSessionCount: 0,
+    });
+
+    const second = await importSavedSessions(incoming, { preserveIds: true });
+    expect(second).toEqual({
+      importedSessionIds: [],
+      importedCount: 0,
+      importedTabCount: 0,
+      skippedDuplicateCount: 2,
+      truncatedSessionCount: 0,
+    });
+  });
+
+  it('mints fresh unique ids when preserveIds is false and supports batch delete for undo', async () => {
+    const existing: SavedSession = {
+      id: 'same-id',
+      title: 'Existing',
+      createdAt: 1000,
+      updatedAt: 1000,
+      tabs: [{ id: 'same-id:0', url: 'https://existing.example/', pinned: false }],
+    };
+    localStore[LOCAL_SAVED_SESSIONS_KEY] = [existing];
+
+    const imported = await importSavedSessions([existing], { preserveIds: false });
+    expect(imported.importedCount).toBe(1);
+    expect(imported.skippedDuplicateCount).toBe(0);
+    expect(imported.importedSessionIds[0]).not.toBe('same-id');
+    expect(imported.importedSessionIds[0]).toMatch(/^s-/);
+
+    const all = await getSavedSessions();
+    expect(all).toHaveLength(2);
+
+    const deleted = await deleteSavedSessions(imported.importedSessionIds);
+    expect(deleted).toEqual({ deletedCount: 1 });
+    expect(await getSavedSessions()).toEqual([existing]);
+  });
+
+  it('caps imported sessions at MAX_SAVED_SESSIONS and reports truncatedSessionCount', async () => {
+    const existing: SavedSession[] = Array.from({ length: MAX_SAVED_SESSIONS - 1 }, (_, i) => ({
+      id: `keep-${i}`,
+      title: `Keep ${i}`,
+      createdAt: 5000 + i,
+      updatedAt: 5000 + i,
+      tabs: [{ id: `keep-${i}:0`, url: `https://keep-${i}.example/`, pinned: false }],
+    }));
+    localStore[LOCAL_SAVED_SESSIONS_KEY] = existing;
+
+    const incoming: SavedSession[] = [
+      {
+        id: 'newest-import',
+        title: 'Newest',
+        createdAt: 99999,
+        updatedAt: 99999,
+        tabs: [{ id: 'newest-import:0', url: 'https://newest.example/', pinned: false }],
+      },
+      {
+        id: 'evicted-import',
+        title: 'Evicted',
+        createdAt: 1,
+        updatedAt: 1,
+        tabs: [{ id: 'evicted-import:0', url: 'https://evicted.example/', pinned: false }],
+      },
+    ];
+
+    const result = await importSavedSessions(incoming, { preserveIds: true });
+    expect(result).toEqual({
+      importedSessionIds: ['newest-import'],
+      importedCount: 1,
+      importedTabCount: 1,
+      skippedDuplicateCount: 0,
+      truncatedSessionCount: 1,
+    });
+    expect(await getSavedSessions()).toHaveLength(MAX_SAVED_SESSIONS);
   });
 });

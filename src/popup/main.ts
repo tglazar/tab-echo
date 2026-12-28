@@ -1,6 +1,7 @@
 import {
   buildExportFilename,
   formatTabsExport,
+  type SessionExportFormat,
   type TabExportFormat,
   type TabExportScope,
 } from '../shared/export-import';
@@ -56,6 +57,11 @@ import {
   subscribeExternalLanguageChanges,
 } from '../ui/locale';
 import { sendExtensionMessage } from '../ui/messaging';
+import {
+  createSessionsFileInput,
+  importSavedSessionsFromFile,
+  runSavedSessionsExport,
+} from '../ui/session-io';
 import {
   applyDensity,
   applyTheme,
@@ -154,6 +160,17 @@ function cancelClearHistoryConfirm(restoreFocus = false): void {
 const toast = createToastController(document.body);
 const ui = createInitialUiState();
 
+const sessionsFileInput = isSidePanel
+  ? createSessionsFileInput((file) => {
+      void importSavedSessionsFromFile(file, toast, {
+        onAfterChange: () => refreshState(),
+      });
+    })
+  : null;
+if (sessionsFileInput) {
+  root.append(sessionsFileInput);
+}
+
 let shellRef: PopupShell | null = null;
 const bulkActions = createBulkActionHandlers({
   ui,
@@ -200,6 +217,8 @@ const callbacks: PopupRenderCallbacks = {
   onCancelRenameSession: () => cancelRenameSession(),
   onDeleteSavedSession: (sessionId) => void handleDeleteSavedSession(sessionId),
   onExportTabs: (scope, format) => handleExportTabs(scope, format),
+  onExportSessions: (format) => handleExportSessions(format),
+  onImportSessions: () => handleImportSessions(),
   onSidePanelAction: () => void handleSidePanelAction(),
   onOpenOptions: () => void chrome.runtime.openOptionsPage(),
   onGroupByDomain: (windowId) => void handleGroupByDomain(windowId),
@@ -584,6 +603,25 @@ async function handleDeleteSavedSession(sessionId: string): Promise<void> {
       shell.contentPanel.querySelector<HTMLElement>('[data-saved-action="save-window"]') ??
       shell.searchInput);
   nextFocusTarget?.focus({ preventScroll: true });
+}
+
+function handleExportSessions(format: SessionExportFormat): void {
+  void runSavedSessionsExport({
+    format,
+    mode: 'download',
+    toast,
+    sessions: ui.data?.savedSessions,
+  });
+}
+
+function handleImportSessions(): void {
+  if (isSidePanel && sessionsFileInput) {
+    sessionsFileInput.click();
+    return;
+  }
+  const url = chrome.runtime.getURL('options.html#import-sessions');
+  void chrome.tabs.create({ url });
+  window.close();
 }
 
 function handleExportTabs(scope: TabExportScope, format: TabExportFormat): void {
@@ -1165,7 +1203,8 @@ function handleExecuteCommand(command: CommandItem): void {
     return;
   }
 
-  const closesPopup = command.id === 'side-panel-action' && !isSidePanel;
+  const closesPopup =
+    (command.id === 'side-panel-action' || command.id === 'import-sessions') && !isSidePanel;
   const prevRenderCount = renderCount;
 
   // Clear command mode synchronously BEFORE invoking command.run() so view switches

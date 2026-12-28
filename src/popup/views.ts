@@ -1071,6 +1071,8 @@ export function renderContent(
       skipAlreadyOpenOnRestore: data.settings.skipAlreadyOpenOnRestore,
       onToggleSkipAlreadyOpen: callbacks.onToggleSkipAlreadyOpen,
       onSaveCurrentWindow: () => callbacks.onSaveWindowSession(data.currentWindowId),
+      onExportSessions: () => callbacks.onExportSessions('json'),
+      onImportSessions: callbacks.onImportSessions,
       onRestoreSavedSession: callbacks.onRestoreSavedSession,
       onStartRenameSession: callbacks.onStartRenameSession,
       onCommitRenameSession: callbacks.onCommitRenameSession,

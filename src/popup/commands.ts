@@ -1,6 +1,6 @@
 import { countTotalClosable, isProtectedTab } from '../shared/dedup';
 import { planDomainGroups } from '../shared/domain-grouping';
-import type { TabExportFormat, TabExportScope } from '../shared/export-import';
+import type { SessionExportFormat, TabExportFormat, TabExportScope } from '../shared/export-import';
 import { fuzzyMatchFields, prepareFuzzyQuery } from '../shared/fuzzy';
 import {
   getDensityModeLabel,
@@ -76,6 +76,8 @@ export interface CommandActions {
   onCopySelectedUrls: () => void;
   onCopySelectedMarkdown: () => void;
   onExportTabs: (scope: TabExportScope, format: TabExportFormat) => void;
+  onExportSessions: (format: SessionExportFormat) => void;
+  onImportSessions: () => void;
   onClearUndoHistory: () => void;
 }
 
@@ -851,6 +853,115 @@ export function buildCommands(ctx: CommandContext): CommandItem[] {
       disabled: effectiveGroups.length === 0,
       disabledReason: t('cmd.exportDup.empty'),
       run: () => ctx.onExportTabs('duplicates', 'json'),
+    },
+    {
+      id: 'export-sessions-json',
+      label: t('cmd.exportSessionsJson.label'),
+      description:
+        savedSessionCount > 0
+          ? t('cmd.exportSessionsJson.desc', {
+              count: tCount(savedSessionCount, 'savedSession'),
+            })
+          : t('cmd.exportSessions.empty'),
+      keywords: [
+        'export',
+        'sessions',
+        'saved',
+        'json',
+        'backup',
+        'download',
+        'eksportuj',
+        'sesje',
+        'zapisane',
+        'kopia',
+        'pobierz',
+      ],
+      icon: 'file-json',
+      disabled: savedSessionCount === 0,
+      disabledReason: t('cmd.exportSessions.empty'),
+      run: () => ctx.onExportSessions('json'),
+    },
+    {
+      id: 'export-sessions-onetab',
+      label: t('cmd.exportSessionsOneTab.label'),
+      description:
+        savedSessionCount > 0
+          ? t('cmd.exportSessionsOneTab.desc', {
+              count: tCount(savedSessionCount, 'savedSession'),
+            })
+          : t('cmd.exportSessions.empty'),
+      keywords: [
+        'export',
+        'sessions',
+        'saved',
+        'onetab',
+        'txt',
+        'download',
+        'eksportuj',
+        'sesje',
+        'zapisane',
+        'pobierz',
+      ],
+      icon: 'download',
+      disabled: savedSessionCount === 0,
+      disabledReason: t('cmd.exportSessions.empty'),
+      run: () => ctx.onExportSessions('onetab'),
+    },
+    {
+      id: 'export-sessions-urls',
+      label: t('cmd.exportSessionsUrls.label'),
+      description:
+        savedSessionCount > 0
+          ? t('cmd.exportSessionsUrls.desc', {
+              count: tCount(savedSessionCount, 'savedSession'),
+            })
+          : t('cmd.exportSessions.empty'),
+      keywords: [
+        'export',
+        'sessions',
+        'saved',
+        'urls',
+        'links',
+        'txt',
+        'download',
+        'eksportuj',
+        'sesje',
+        'zapisane',
+        'adresy',
+        'linki',
+        'pobierz',
+      ],
+      icon: 'download',
+      disabled: savedSessionCount === 0,
+      disabledReason: t('cmd.exportSessions.empty'),
+      run: () => ctx.onExportSessions('urls'),
+    },
+    {
+      id: 'import-sessions',
+      label: t('cmd.importSessions.label'),
+      description: isSidePanel
+        ? t('cmd.importSessions.sidePanelDesc')
+        : t('cmd.importSessions.popupDesc'),
+      keywords: [
+        'import',
+        'sessions',
+        'saved',
+        'onetab',
+        'json',
+        'urls',
+        'markdown',
+        'restore',
+        'backup',
+        'importuj',
+        'wczytaj',
+        'sesje',
+        'zapisane',
+        'kopia',
+      ],
+      icon: 'upload',
+      disabled: busy,
+      disabledReason: busy ? busyReason : undefined,
+      run: () => ctx.onImportSessions(),
     },
     {
       id: 'open-options',

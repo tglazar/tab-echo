@@ -1,28 +1,36 @@
 import { loadSettings } from '../shared/settings';
 import {
+  normalizeSavedSessions,
+  normalizeSessionTitle,
+  suggestSessionTitle,
+} from '../shared/sessions';
+import {
   LOCAL_SAVED_SESSIONS_KEY,
+  MAX_SAVED_SESSIONS,
   MAX_SESSION_TITLE_LEN,
   MAX_TABS_PER_SESSION,
   type DeleteSavedSessionResult,
+  type ImportSavedSessionsResult,
   type RestoreSavedSessionResult,
   type SaveSessionResult,
   type SavedSession,
   type SavedSessionTab,
   type TabSnapshot,
 } from '../shared/types';
-import {
-  extractHostname,
-  isGroupableHttpUrl,
-  isSavableTabUrl,
-  normalizeTabUrl,
-} from '../shared/url-normalizer';
-import { isPlainObject } from '../shared/utils';
+import { isSavableTabUrl, normalizeTabUrl } from '../shared/url-normalizer';
 import { refreshBadge } from './badge';
 import { getFocusedWindowId, queryTabSnapshots } from './snapshots';
 import { markRestoredTab, withRestoringGuard } from './undo';
 
-export { LOCAL_SAVED_SESSIONS_KEY, MAX_SESSION_TITLE_LEN, MAX_TABS_PER_SESSION };
-export const MAX_SAVED_SESSIONS = 200;
+export {
+  LOCAL_SAVED_SESSIONS_KEY,
+  MAX_SAVED_SESSIONS,
+  MAX_SESSION_TITLE_LEN,
+  MAX_TABS_PER_SESSION,
+  normalizeSavedSessions,
+  normalizeSessionTitle,
+  suggestSessionTitle,
+};
 
 let sessionsQueue: Promise<void> = Promise.resolve();
 
@@ -33,112 +41,6 @@ function withSessionsLock<T>(fn: () => Promise<T>): Promise<T> {
     () => undefined
   );
   return next;
-}
-
-export function normalizeSessionTitle(raw: string): string {
-  return raw.trim().replace(/\s+/g, ' ').slice(0, MAX_SESSION_TITLE_LEN);
-}
-
-export function suggestSessionTitle(tabs: readonly TabSnapshot[], fallback: string): string {
-  if (tabs.length === 1) {
-    const single = tabs[0]!;
-    const trimmed = single.title?.trim().replace(/\s+/g, ' ');
-    if (trimmed) return trimmed.slice(0, 48);
-    const host = extractHostname(single.url);
-    return host || fallback;
-  }
-
-  const httpHosts: string[] = [];
-  const seenHttp = new Set<string>();
-  const otherHosts: string[] = [];
-  const seenOther = new Set<string>();
-
-  for (const tab of tabs) {
-    const host = extractHostname(tab.url);
-    if (!host) continue;
-    if (isGroupableHttpUrl(tab.url)) {
-      if (!seenHttp.has(host)) {
-        seenHttp.add(host);
-        httpHosts.push(host);
-      }
-    } else if (!seenOther.has(host)) {
-      seenOther.add(host);
-      otherHosts.push(host);
-    }
-  }
-
-  const hosts = httpHosts.length > 0 ? httpHosts : otherHosts;
-  if (hosts.length === 1) return hosts[0]!;
-  if (hosts.length > 1) return `${hosts[0]!} + ${hosts.length - 1}`;
-  return fallback;
-}
-
-export function normalizeSavedSessions(raw: unknown): SavedSession[] {
-  if (!Array.isArray(raw)) return [];
-  const sessions: SavedSession[] = [];
-  const seenSessionIds = new Set<string>();
-
-  for (const item of raw) {
-    if (
-      !isPlainObject(item) ||
-      typeof item.id !== 'string' ||
-      !item.id ||
-      seenSessionIds.has(item.id) ||
-      typeof item.title !== 'string' ||
-      typeof item.createdAt !== 'number' ||
-      !Number.isFinite(item.createdAt) ||
-      !Array.isArray(item.tabs)
-    ) {
-      continue;
-    }
-
-    const title = normalizeSessionTitle(item.title);
-    if (!title) continue;
-
-    const tabs: SavedSessionTab[] = [];
-    const seenTabIds = new Set<string>();
-    for (let i = 0; i < item.tabs.length && tabs.length < MAX_TABS_PER_SESSION; i += 1) {
-      const rec = item.tabs[i];
-      if (!isPlainObject(rec) || typeof rec.url !== 'string') continue;
-      const url = rec.url.trim();
-      if (!isSavableTabUrl(url)) continue;
-
-      let id = typeof rec.id === 'string' && rec.id ? rec.id : `${item.id}:${i}`;
-      if (seenTabIds.has(id)) {
-        id = `${item.id}:${i}`;
-        if (seenTabIds.has(id)) continue;
-      }
-      seenTabIds.add(id);
-
-      const savedTab: SavedSessionTab = {
-        id,
-        url,
-        pinned: Boolean(rec.pinned),
-      };
-      if (typeof rec.title === 'string' && rec.title.trim()) {
-        savedTab.title = rec.title.trim();
-      }
-      tabs.push(savedTab);
-    }
-
-    if (tabs.length === 0) continue;
-
-    const updatedAt =
-      typeof item.updatedAt === 'number' && Number.isFinite(item.updatedAt)
-        ? item.updatedAt
-        : item.createdAt;
-
-    seenSessionIds.add(item.id);
-    sessions.push({
-      id: item.id,
-      title,
-      createdAt: item.createdAt,
-      updatedAt,
-      tabs,
-    });
-  }
-
-  return sessions.sort((a, b) => b.createdAt - a.createdAt).slice(0, MAX_SAVED_SESSIONS);
 }
 
 export async function getSavedSessions(): Promise<SavedSession[]> {
@@ -536,5 +438,131 @@ export async function reinsertSavedSession(rawSession: SavedSession): Promise<Sa
     }
     await chrome.storage.local.set({ [LOCAL_SAVED_SESSIONS_KEY]: next });
     return normalized;
+  });
+}
+
+export async function importSavedSessions(
+  rawSessions: readonly SavedSession[],
+  options?: { preserveIds?: boolean }
+): Promise<ImportSavedSessionsResult> {
+  const preserveIds = Boolean(options?.preserveIds);
+  const now = Date.now();
+
+  return withSessionsLock(async () => {
+    const data = await chrome.storage.local.get(LOCAL_SAVED_SESSIONS_KEY);
+    const existing = normalizeSavedSessions(data[LOCAL_SAVED_SESSIONS_KEY]);
+    const seenIds = new Set(existing.map((session) => session.id));
+
+    const candidates: SavedSession[] = [];
+    let skippedDuplicateCount = 0;
+
+    for (let i = 0; i < rawSessions.length; i += 1) {
+      const raw = rawSessions[i];
+      if (!raw || typeof raw !== 'object') continue;
+
+      if (preserveIds) {
+        const [normalized] = normalizeSavedSessions([raw]);
+        if (!normalized) continue;
+        if (seenIds.has(normalized.id)) {
+          skippedDuplicateCount += 1;
+          continue;
+        }
+        seenIds.add(normalized.id);
+        candidates.push(normalized);
+        continue;
+      }
+
+      if (!Array.isArray(raw.tabs)) continue;
+      const validTabs: SavedSessionTab[] = [];
+      let freshId = `s-${now}-${i}-${Math.random().toString(36).slice(2, 8)}`;
+      while (seenIds.has(freshId)) {
+        freshId = `s-${now}-${i}-${Math.random().toString(36).slice(2, 8)}`;
+      }
+
+      for (let j = 0; j < raw.tabs.length && validTabs.length < MAX_TABS_PER_SESSION; j += 1) {
+        const tab = raw.tabs[j];
+        if (!tab || typeof tab.url !== 'string') continue;
+        const url = tab.url.trim();
+        if (!isSavableTabUrl(url)) continue;
+        const entry: SavedSessionTab = {
+          id: `${freshId}:${validTabs.length}`,
+          url,
+          pinned: Boolean(tab.pinned),
+        };
+        if (typeof tab.title === 'string' && tab.title.trim()) {
+          entry.title = tab.title.trim();
+        }
+        validTabs.push(entry);
+      }
+
+      if (validTabs.length === 0) continue;
+      const rawTitle = typeof raw.title === 'string' ? normalizeSessionTitle(raw.title) : '';
+      const title = rawTitle || suggestSessionTitle(validTabs, 'Saved session');
+      const createdAt =
+        typeof raw.createdAt === 'number' && Number.isFinite(raw.createdAt)
+          ? raw.createdAt
+          : now - i;
+      const updatedAt =
+        typeof raw.updatedAt === 'number' && Number.isFinite(raw.updatedAt)
+          ? raw.updatedAt
+          : createdAt;
+
+      seenIds.add(freshId);
+      candidates.push({
+        id: freshId,
+        title,
+        createdAt,
+        updatedAt,
+        tabs: validTabs,
+      });
+    }
+
+    if (candidates.length === 0) {
+      return {
+        importedSessionIds: [],
+        importedCount: 0,
+        importedTabCount: 0,
+        skippedDuplicateCount,
+        truncatedSessionCount: 0,
+      };
+    }
+
+    const merged = [...candidates, ...existing]
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .slice(0, MAX_SAVED_SESSIONS);
+    const keptIds = new Set(merged.map((session) => session.id));
+    const imported = candidates.filter((session) => keptIds.has(session.id));
+    const truncatedSessionCount = candidates.length - imported.length;
+
+    if (imported.length > 0) {
+      await chrome.storage.local.set({ [LOCAL_SAVED_SESSIONS_KEY]: merged });
+    }
+
+    return {
+      importedSessionIds: imported.map((session) => session.id),
+      importedCount: imported.length,
+      importedTabCount: imported.reduce((sum, session) => sum + session.tabs.length, 0),
+      skippedDuplicateCount,
+      truncatedSessionCount,
+    };
+  });
+}
+
+export async function deleteSavedSessions(
+  sessionIds: readonly string[]
+): Promise<{ deletedCount: number }> {
+  if (sessionIds.length === 0) return { deletedCount: 0 };
+  const idSet = new Set(sessionIds);
+
+  return withSessionsLock(async () => {
+    const data = await chrome.storage.local.get(LOCAL_SAVED_SESSIONS_KEY);
+    const existing = normalizeSavedSessions(data[LOCAL_SAVED_SESSIONS_KEY]);
+    const next = existing.filter((session) => !idSet.has(session.id));
+    const deletedCount = existing.length - next.length;
+
+    if (deletedCount > 0) {
+      await chrome.storage.local.set({ [LOCAL_SAVED_SESSIONS_KEY]: next });
+    }
+    return { deletedCount };
   });
 }

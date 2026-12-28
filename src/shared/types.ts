@@ -4,6 +4,7 @@ export const SESSION_UNDO_KEY = 'tabecho_undo_batches';
 export const LOCAL_SAVED_SESSIONS_KEY = 'tabecho_saved_sessions_v1';
 export const MAX_SESSION_TITLE_LEN = 80;
 export const MAX_TABS_PER_SESSION = 200;
+export const MAX_SAVED_SESSIONS = 200;
 export const POPUP_CACHE_KEY = 'tabecho_popup_cache_v1';
 
 export type UrlMatchMode = 'exact' | 'ignore-hash' | 'strip-tracking' | 'ignore-query';
@@ -134,6 +135,14 @@ export interface DeleteSavedSessionResult {
   deleted?: SavedSession;
 }
 
+export interface ImportSavedSessionsResult {
+  importedSessionIds: string[];
+  importedCount: number;
+  importedTabCount: number;
+  skippedDuplicateCount: number;
+  truncatedSessionCount: number;
+}
+
 export interface PopupStatePayload {
   settings: TabEchoSettings;
   currentWindowId: number;
@@ -249,7 +258,10 @@ export type ExtensionMessage =
     }
   | { type: 'RENAME_SAVED_SESSION'; sessionId: string; title: string }
   | { type: 'DELETE_SAVED_SESSION'; sessionId: string }
+  | { type: 'DELETE_SAVED_SESSIONS'; sessionIds: string[] }
   | { type: 'REINSERT_SAVED_SESSION'; session: SavedSession }
+  | { type: 'GET_SAVED_SESSIONS' }
+  | { type: 'IMPORT_SAVED_SESSIONS'; sessions: SavedSession[]; preserveIds?: boolean }
   | { type: 'GET_EXPORT_DATA'; scope: 'all' | 'duplicates'; windowId?: number }
   | { type: 'SWITCH_TO_TAB'; tabId: number; windowId: number }
   | { type: 'GROUP_BY_DOMAIN'; windowId?: number }
