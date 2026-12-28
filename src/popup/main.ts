@@ -24,6 +24,7 @@ import {
 } from '../shared/search-query';
 import { getOrderedSelectedTabs, pruneSelection } from '../shared/selection';
 import {
+  DEFAULT_LAZY_RESTORE_THRESHOLD,
   LOCAL_SAVED_SESSIONS_KEY,
   MAX_TABS_PER_SESSION,
   SESSION_UNDO_KEY,
@@ -240,6 +241,7 @@ const callbacks: PopupRenderCallbacks = {
   onApplySearchFilter: (filterQuery) => applySearchFilter(filterQuery),
   onToggleAutoDedup: (checked) => void handleToggleAutoDedup(checked),
   onToggleSkipAlreadyOpen: (checked) => void handleToggleSkipAlreadyOpen(checked),
+  onToggleLazyRestore: (checked) => void handleToggleLazyRestore(checked),
   ...bulkActions,
   onExecuteCommand: (command) => handleExecuteCommand(command),
 };
@@ -491,8 +493,28 @@ async function handleRestoreSavedSession(
       }),
     (res) => {
       const skipped = res.skippedOpenCount ?? 0;
+      const discarded = res.lazyRestored ? (res.discardedCount ?? 0) : 0;
       if (res.focusedExisting) {
         toast.show(t('toast.switchedToOpenTab'), 'info', 2200);
+      } else if (res.restoredCount > 0 && discarded > 0 && skipped > 0) {
+        toast.show(
+          t('toast.openedSavedTabsLazySkipped', {
+            count: tCount(res.restoredCount, 'tab'),
+            sleeping: tCount(discarded, 'sleeping'),
+            skipped: tCount(skipped, 'alreadyOpen'),
+          }),
+          'success',
+          2800
+        );
+      } else if (res.restoredCount > 0 && discarded > 0) {
+        toast.show(
+          t('toast.openedSavedTabsLazy', {
+            count: tCount(res.restoredCount, 'tab'),
+            sleeping: tCount(discarded, 'sleeping'),
+          }),
+          'success',
+          2600
+        );
       } else if (res.restoredCount > 0 && skipped > 0) {
         toast.show(
           t('toast.openedSavedTabsSkipped', {
@@ -966,6 +988,49 @@ async function handleToggleSkipAlreadyOpen(enabled: boolean): Promise<void> {
     if (seq !== skipOpenToggleSeq) return;
     if (ui.data) {
       ui.data.settings.skipAlreadyOpenOnRestore = !enabled;
+    }
+    syncDomToggle(!enabled);
+    const message = err instanceof Error ? err.message : t('error.saveSettingGeneric');
+    toast.show(message, 'error');
+  }
+}
+
+let lazyRestoreToggleSeq = 0;
+
+async function handleToggleLazyRestore(enabled: boolean): Promise<void> {
+  const seq = ++lazyRestoreToggleSeq;
+  refreshSeq += 1;
+  if (ui.data) {
+    ui.data.settings.lazyRestoreOnLargeSessions = enabled;
+  }
+  const syncDomToggle = (checked: boolean) => {
+    const input = shell.contentPanel.querySelector<HTMLInputElement>('#saved-lazy-restore-toggle');
+    if (input) {
+      input.checked = checked;
+    }
+  };
+  syncDomToggle(enabled);
+  try {
+    const updated = await sendExtensionMessage<TabEchoSettings>({
+      type: 'UPDATE_SETTINGS',
+      patch: { lazyRestoreOnLargeSessions: enabled },
+    });
+    if (seq !== lazyRestoreToggleSeq) return;
+    if (ui.data) {
+      ui.data.settings = updated;
+    }
+    syncDomToggle(updated.lazyRestoreOnLargeSessions);
+    toast.show(
+      enabled
+        ? t('saved.lazy.enabled', { threshold: DEFAULT_LAZY_RESTORE_THRESHOLD })
+        : t('saved.lazy.disabled'),
+      enabled ? 'success' : 'info',
+      2000
+    );
+  } catch (err) {
+    if (seq !== lazyRestoreToggleSeq) return;
+    if (ui.data) {
+      ui.data.settings.lazyRestoreOnLargeSessions = !enabled;
     }
     syncDomToggle(!enabled);
     const message = err instanceof Error ? err.message : t('error.saveSettingGeneric');

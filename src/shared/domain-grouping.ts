@@ -1,7 +1,7 @@
-import type { DomainGroupingSettings, TabSnapshot } from './types';
+import type { DomainGroupingSettings, TabGroupColor, TabSnapshot } from './types';
 import { extractHostname, isGroupableHttpUrl } from './url-normalizer';
 
-export type TabGroupColor = `${chrome.tabGroups.Color}`;
+export type { TabGroupColor };
 
 export const GROUP_COLORS: TabGroupColor[] = [
   'blue',

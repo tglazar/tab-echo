@@ -85,6 +85,14 @@ describe('settings helpers', () => {
       }).domainQueryRules
     ).toEqual([{ domain: 'github.com', keepParams: ['tab', 'q'], enabled: true }]);
     expect(mergeSettings({ domainQueryRules: [] }).domainQueryRules).toEqual([]);
+
+    expect(DEFAULT_SETTINGS.lazyRestoreOnLargeSessions).toBe(true);
+    expect(mergeSettings({ lazyRestoreOnLargeSessions: false }).lazyRestoreOnLargeSessions).toBe(
+      false
+    );
+    expect(
+      mergeSettings({ lazyRestoreOnLargeSessions: 'yes' as never }).lazyRestoreOnLargeSessions
+    ).toBe(true);
   });
 
   it('parses whitelist input separated by newlines, commas, or spaces', () => {

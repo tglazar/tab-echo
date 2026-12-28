@@ -1,12 +1,84 @@
 import {
+  MAX_GROUP_TITLE_LEN,
   MAX_SAVED_SESSIONS,
   MAX_SESSION_TITLE_LEN,
   MAX_TABS_PER_SESSION,
   type SavedSession,
+  type SavedSessionGroup,
   type SavedSessionTab,
+  type TabGroupColor,
 } from './types';
 import { extractHostname, isGroupableHttpUrl, isSavableTabUrl } from './url-normalizer';
 import { isPlainObject } from './utils';
+
+export const VALID_TAB_GROUP_COLORS: ReadonlySet<TabGroupColor> = new Set<TabGroupColor>([
+  'grey',
+  'blue',
+  'red',
+  'yellow',
+  'green',
+  'pink',
+  'purple',
+  'cyan',
+  'orange',
+]);
+
+export function normalizeTabGroupColor(raw: unknown): TabGroupColor {
+  return typeof raw === 'string' && VALID_TAB_GROUP_COLORS.has(raw as TabGroupColor)
+    ? (raw as TabGroupColor)
+    : 'grey';
+}
+
+export function normalizeGroupTitle(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const cleaned = raw
+    .replace(/[\r\n\t]+/g, ' ')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .slice(0, MAX_GROUP_TITLE_LEN);
+  return cleaned || undefined;
+}
+
+export function normalizeSavedSessionGroups(raw: unknown): SavedSessionGroup[] {
+  if (!Array.isArray(raw)) return [];
+  const groups: SavedSessionGroup[] = [];
+  const seenIds = new Set<string>();
+
+  for (const item of raw) {
+    if (!isPlainObject(item) || typeof item.id !== 'string') continue;
+    const id = item.id.trim();
+    if (!id || seenIds.has(id)) continue;
+    seenIds.add(id);
+
+    const group: SavedSessionGroup = {
+      id,
+      color: normalizeTabGroupColor(item.color),
+      collapsed: Boolean(item.collapsed),
+    };
+    const title = normalizeGroupTitle(item.title);
+    if (title) {
+      group.title = title;
+    }
+    groups.push(group);
+  }
+
+  return groups;
+}
+
+export function pruneUnusedSessionGroups(
+  tabs: readonly SavedSessionTab[],
+  groups: readonly SavedSessionGroup[]
+): SavedSessionGroup[] | undefined {
+  if (groups.length === 0) return undefined;
+  const usedKeys = new Set<string>();
+  for (const tab of tabs) {
+    if (!tab.pinned && tab.groupKey) {
+      usedKeys.add(tab.groupKey);
+    }
+  }
+  const pruned = groups.filter((group) => usedKeys.has(group.id));
+  return pruned.length > 0 ? pruned : undefined;
+}
 
 export function normalizeSessionTitle(raw: string): string {
   return raw.trim().replace(/\s+/g, ' ').slice(0, MAX_SESSION_TITLE_LEN);
@@ -71,6 +143,9 @@ export function normalizeSavedSessions(raw: unknown): SavedSession[] {
     const title = normalizeSessionTitle(item.title);
     if (!title) continue;
 
+    const rawGroups = normalizeSavedSessionGroups(item.groups);
+    const validGroupIds = new Set(rawGroups.map((group) => group.id));
+
     const tabs: SavedSessionTab[] = [];
     const seenTabIds = new Set<string>();
     for (let i = 0; i < item.tabs.length && tabs.length < MAX_TABS_PER_SESSION; i += 1) {
@@ -86,19 +161,27 @@ export function normalizeSavedSessions(raw: unknown): SavedSession[] {
       }
       seenTabIds.add(id);
 
+      const pinned = Boolean(rec.pinned);
       const savedTab: SavedSessionTab = {
         id,
         url,
-        pinned: Boolean(rec.pinned),
+        pinned,
       };
       if (typeof rec.title === 'string' && rec.title.trim()) {
         savedTab.title = rec.title.trim();
+      }
+      if (!pinned && typeof rec.groupKey === 'string') {
+        const groupKey = rec.groupKey.trim();
+        if (groupKey && validGroupIds.has(groupKey)) {
+          savedTab.groupKey = groupKey;
+        }
       }
       tabs.push(savedTab);
     }
 
     if (tabs.length === 0) continue;
 
+    const groups = pruneUnusedSessionGroups(tabs, rawGroups);
     const updatedAt =
       typeof item.updatedAt === 'number' && Number.isFinite(item.updatedAt)
         ? item.updatedAt
@@ -111,6 +194,7 @@ export function normalizeSavedSessions(raw: unknown): SavedSession[] {
       createdAt: item.createdAt,
       updatedAt,
       tabs,
+      ...(groups ? { groups } : {}),
     });
   }
 

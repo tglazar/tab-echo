@@ -99,6 +99,7 @@ function makeContext(overrides?: Partial<CommandContext>): CommandContext {
     onUngroupAll: vi.fn(),
     onToggleAutoDedup: vi.fn(),
     onToggleSkipAlreadyOpen: vi.fn(),
+    onToggleLazyRestore: vi.fn(),
     onSetScope: vi.fn(),
     onSwitchView: vi.fn(),
     onApplySearchFilter: vi.fn(),
@@ -755,6 +756,34 @@ describe('command palette selection integration & keyboard guards', () => {
       (r) => r.command.id
     );
     expect(plMatch).toContain('toggle-skip-open-on-restore');
+  });
+
+  it('wires toggle-lazy-restore command with badge state, run(), and EN/PL search', () => {
+    const onToggleLazyRestore = vi.fn();
+
+    setLocale('en');
+    const onCtx = makeContext({ onToggleLazyRestore });
+    onCtx.data.settings.lazyRestoreOnLargeSessions = true;
+    const onCmd = new Map(buildCommands(onCtx).map((c) => [c.id, c])).get('toggle-lazy-restore');
+    expect(onCmd?.badge).toBe('On');
+    expect(onCmd?.badgeTone).toBe('brand');
+    onCmd?.run();
+    expect(onToggleLazyRestore).toHaveBeenCalledWith(false);
+
+    const enMatch = filterCommands(buildCommands(onCtx), '>lazy restore').map((r) => r.command.id);
+    expect(enMatch).toContain('toggle-lazy-restore');
+
+    setLocale('pl');
+    const offCtx = makeContext({ onToggleLazyRestore });
+    offCtx.data.settings.lazyRestoreOnLargeSessions = false;
+    const offCmd = new Map(buildCommands(offCtx).map((c) => [c.id, c])).get('toggle-lazy-restore');
+    expect(offCmd?.badge).toBe('Wył.');
+    expect(offCmd?.badgeTone).toBe('neutral');
+    offCmd?.run();
+    expect(onToggleLazyRestore).toHaveBeenCalledWith(true);
+
+    const plMatch = filterCommands(buildCommands(offCtx), '>leniwe').map((r) => r.command.id);
+    expect(plMatch).toContain('toggle-lazy-restore');
   });
 
   it('wires saved session export & import commands with disabled states and EN/PL fuzzy search', () => {

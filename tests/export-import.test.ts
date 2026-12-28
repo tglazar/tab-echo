@@ -47,6 +47,7 @@ describe('settings backup serialization & parsing', () => {
       keepStrategy: 'last-accessed',
       protectSplitView: false,
       skipAlreadyOpenOnRestore: false,
+      lazyRestoreOnLargeSessions: false,
       whitelistDomains: ['mail.google.com', 'localhost'],
       domainGrouping: {
         enabled: true,
@@ -119,6 +120,9 @@ describe('settings backup serialization & parsing', () => {
         })
       ).ok
     ).toBe(false);
+    expect(parseSettingsBackup(JSON.stringify({ lazyRestoreOnLargeSessions: 'nope' })).ok).toBe(
+      false
+    );
     expect(parseSettingsBackup(' '.repeat(MAX_IMPORT_FILE_BYTES + 1)).ok).toBe(false);
     expect(parseSettingsBackup('', 'en')).toEqual({ ok: false, error: 'Backup file is empty' });
     expect(parseSettingsBackup('', 'pl')).toEqual({
@@ -579,6 +583,73 @@ describe('saved sessions export & import', () => {
       expect(parsedEnv.sessions).toHaveLength(MAX_SAVED_SESSIONS);
       expect(parsedEnv.sessions[0]!.id).toBe(`s-${MAX_SAVED_SESSIONS + 4}`);
       expect(parsedEnv.sessions[MAX_SAVED_SESSIONS - 1]!.id).toBe('s-5');
+    }
+  });
+
+  it('round-trips saved session tab groups in JSON, sanitizes metadata, drops pinned/dangling keys, and supports v0.7 sessions', () => {
+    const grouped: SavedSession = {
+      id: 'g-session',
+      title: 'Grouped Session',
+      createdAt: 5000,
+      updatedAt: 5000,
+      groups: [
+        { id: 'g1', title: 'Work\nTabs', color: 'blue', collapsed: true },
+        { id: 'g-unused', title: 'Unused', color: 'red', collapsed: false },
+        { id: 'g-bad-color', title: 'x'.repeat(80), color: 'neon' as never, collapsed: false },
+      ],
+      tabs: [
+        { id: 't1', url: 'https://a.example/', title: 'A', pinned: true, groupKey: 'g1' },
+        { id: 't2', url: 'https://b.example/', title: 'B', pinned: false, groupKey: 'g1' },
+        { id: 't3', url: 'https://c.example/', title: 'C', pinned: false, groupKey: 'g-bad-color' },
+        { id: 't4', url: 'https://d.example/', title: 'D', pinned: false, groupKey: 'missing' },
+      ],
+    };
+
+    const exported = formatSavedSessionsExport({
+      sessions: [grouped],
+      format: 'json',
+      exportedAt: new Date('2026-12-28T10:00:00.000Z'),
+    });
+    expect(exported.sessionCount).toBe(1);
+    expect(exported.tabCount).toBe(4);
+
+    const parsed = parseSavedSessionsImport(exported.content);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      const session = parsed.sessions[0]!;
+      expect(session.groups).toEqual([
+        { id: 'g1', title: 'Work Tabs', color: 'blue', collapsed: true },
+        { id: 'g-bad-color', title: 'x'.repeat(64), color: 'grey', collapsed: false },
+      ]);
+      expect(session.tabs).toEqual([
+        { id: 't1', url: 'https://a.example/', title: 'A', pinned: true },
+        { id: 't2', url: 'https://b.example/', title: 'B', pinned: false, groupKey: 'g1' },
+        { id: 't3', url: 'https://c.example/', title: 'C', pinned: false, groupKey: 'g-bad-color' },
+        { id: 't4', url: 'https://d.example/', title: 'D', pinned: false },
+      ]);
+    }
+
+    // Backwards compatibility with v0.7 sessions without groups
+    const legacy = JSON.stringify({
+      schema: SESSIONS_EXPORT_SCHEMA,
+      version: SESSIONS_EXPORT_VERSION,
+      exportedAt: '2026-12-20T10:00:00.000Z',
+      sessionCount: 1,
+      tabCount: 1,
+      sessions: [
+        {
+          id: 'legacy-1',
+          title: 'Legacy',
+          createdAt: 100,
+          updatedAt: 100,
+          tabs: [{ id: 'legacy-1:0', url: 'https://legacy.example/', pinned: false }],
+        },
+      ],
+    });
+    const parsedLegacy = parseSavedSessionsImport(legacy);
+    expect(parsedLegacy.ok).toBe(true);
+    if (parsedLegacy.ok) {
+      expect(parsedLegacy.sessions[0]!.groups).toBeUndefined();
     }
   });
 });

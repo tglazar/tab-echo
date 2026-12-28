@@ -722,6 +722,37 @@ export const PL_MESSAGES: Record<keyof typeof EN_MESSAGES, string> = {
     'Reguły przekraczają limit synchronizacji Chrome (maks. 8 KB).',
   'options.domainRules.toastSaved': 'Zapisano regułę parametrów URL',
   'options.domainRules.toastRemoved': 'Usunięto regułę dla {domain}',
+
+  // Saved Sessions: Tab Groups & Lazy Restore
+  'saved.group.unnamed': 'Grupa',
+  'saved.group.listAria': 'Grupy kart',
+  'saved.group.collapsed': 'zwinięta',
+  'saved.group.chipTitle': '{name} ({color}, {tabs})',
+  'saved.group.chipTitleCollapsed': '{name} ({color}, {tabs}, zwinięta)',
+  'saved.group.color.grey': 'szary',
+  'saved.group.color.blue': 'niebieski',
+  'saved.group.color.red': 'czerwony',
+  'saved.group.color.yellow': 'żółty',
+  'saved.group.color.green': 'zielony',
+  'saved.group.color.pink': 'różowy',
+  'saved.group.color.purple': 'fioletowy',
+  'saved.group.color.cyan': 'cyjan',
+  'saved.group.color.orange': 'pomarańczowy',
+  'saved.lazy.label': 'Leniwe ({threshold}+)',
+  'saved.lazy.title':
+    'Przywraca sesje z min. {threshold} kartami jako uśpione, aby oszczędzać pamięć RAM (grupy kart są odtwarzane przed uśpieniem)',
+  'saved.lazy.enabled': 'Włączono leniwe przywracanie ({threshold}+ kart)',
+  'saved.lazy.disabled': 'Wyłączono leniwe przywracanie',
+  'options.automation.lazyRestoreLabel': 'Leniwie przywracaj duże sesje ({threshold}+ kart)',
+  'options.automation.lazyRestoreDesc':
+    'Otwiera nieaktywne karty jako uśpione, aby oszczędzać RAM; zapisane grupy kart są odtwarzane przed uśpieniem.',
+  'cmd.toggleLazyRestore.enable': 'Włącz leniwe przywracanie dużych sesji ({threshold}+)',
+  'cmd.toggleLazyRestore.disable': 'Wyłącz leniwe przywracanie dużych sesji ({threshold}+)',
+  'cmd.toggleLazyRestore.enableDesc':
+    'Otwieraj nieaktywne karty jako uśpione przy przywracaniu {threshold}+ kart',
+  'cmd.toggleLazyRestore.disableDesc': 'Ładuj od razu wszystkie przywracane karty',
+  'toast.openedSavedTabsLazy': 'Otwarto {count} ({sleeping})',
+  'toast.openedSavedTabsLazySkipped': 'Otwarto {count} ({sleeping}, pominięto {skipped})',
 };
 
 export const PL_PLURALS: Record<keyof typeof EN_PLURALS, PluralForms> = {
@@ -757,4 +788,5 @@ export const PL_PLURALS: Record<keyof typeof EN_PLURALS, PluralForms> = {
   savedSessionGen: ['zapisanej sesji', 'zapisanych sesji', 'zapisanych sesji'],
   alreadyOpen: ['już otwartą', 'już otwarte', 'już otwartych'],
   line: ['linię', 'linie', 'linii'],
+  sleeping: ['uśpiona', 'uśpione', 'uśpionych'],
 };
