@@ -913,7 +913,7 @@ export function buildCommands(ctx: CommandContext): CommandItem[] {
       description:
         savedSessionCount > 0
           ? t('cmd.exportSessionsUrls.desc', {
-              count: tCount(savedSessionCount, 'savedSession'),
+              count: tCount(savedSessionCount, 'savedSessionGen'),
             })
           : t('cmd.exportSessions.empty'),
       keywords: [

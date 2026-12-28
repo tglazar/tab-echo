@@ -454,7 +454,7 @@ export const EN_MESSAGES = {
   'cmd.exportSessionsUrls.label': 'Export saved sessions as URL list (.txt)',
   'cmd.exportSessionsUrls.desc': 'Download URLs from {count}',
   'cmd.exportSessions.empty': 'No saved sessions to export',
-  'cmd.importSessions.label': 'Import saved sessions (.json / .txt)',
+  'cmd.importSessions.label': 'Import saved sessions (.json / .txt / .md)',
   'cmd.importSessions.sidePanelDesc': 'Import from TabEcho JSON, OneTab, URL list, or Markdown',
   'cmd.importSessions.popupDesc': 'Open Settings to import JSON, OneTab, URLs, or Markdown',
   'cmd.openOptions.label': 'Open settings',
@@ -498,7 +498,7 @@ export const EN_MESSAGES = {
   'saved.deleteAria': 'Delete saved session {title}',
   'saved.exportBtnTitle': 'Export saved sessions (.json)',
   'saved.exportBtnAria': 'Export saved sessions as JSON',
-  'saved.importBtnTitle': 'Import saved sessions (.json / .txt)',
+  'saved.importBtnTitle': 'Import saved sessions (.json / .txt / .md)',
   'saved.importBtnAria': 'Import saved sessions from file',
   'saved.importBtnLabel': 'Import',
   'saved.openTabTitle': 'Open tab: {title}\n{url}',
@@ -517,7 +517,7 @@ export const EN_MESSAGES = {
   'toast.importTruncatedSuffix': '{base} (limit {max} sessions)',
   'toast.importAllDuplicates': 'All sessions in this file are already saved',
   'toast.importLimitReached': 'Saved sessions limit reached (max. {max})',
-  'toast.undoneImport': 'Undid import ({count})',
+  'toast.undoneImport': 'Undid import of {count}',
   'toast.viewSaved': 'View',
   'toast.openedSavedTabs': 'Opened {count}',
   'toast.openedSavedTabsSkipped': 'Opened {count} (skipped {skipped})',
@@ -663,7 +663,7 @@ export const EN_MESSAGES = {
   'options.backup.sessionsFormatJson': 'JSON (.json)',
   'options.backup.sessionsFormatOneTab': 'OneTab (.txt)',
   'options.backup.sessionsFormatUrls': 'URL list (.txt)',
-  'options.backup.importSessionsBtn': 'Import (.json / .txt)',
+  'options.backup.importSessionsBtn': 'Import (.json / .txt / .md)',
 
   // Options: Shortcuts card
   'options.shortcuts.title': 'Keyboard shortcuts',
@@ -700,6 +700,7 @@ export const EN_PLURALS = {
   session: ['session', 'sessions'],
   sessionAcc: ['session', 'sessions'],
   savedSession: ['saved session', 'saved sessions'],
+  savedSessionGen: ['saved session', 'saved sessions'],
   alreadyOpen: ['already open', 'already open'],
   line: ['line', 'lines'],
 } as const satisfies Record<string, PluralFormsEn>;

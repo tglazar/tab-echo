@@ -472,7 +472,7 @@ describe('saved sessions export & import', () => {
     expect(parseSavedSessionsImport('a'.repeat(MAX_IMPORT_FILE_BYTES + 1)).ok).toBe(false);
     expect(
       parseSavedSessionsImport(
-        'javascript:alert(1)\ndata:text/html,<h1>x</h1>\nvbscript:msg\nchrome://quit'
+        'javascript:alert(1)\ndata:text/html,<h1>x</h1>\nvbscript:msg\nchrome://quit\nchrome:///quit\nabout:crash\nnote: buy milk\nlocalhost:3000/app\nC:\\Users\\a.txt\nmailto:user@example.com\nsteam://run/123\nview-source:javascript:alert(1)\nhttps://example.com/path - Title'
       ).ok
     ).toBe(false);
     expect(
@@ -513,6 +513,59 @@ describe('saved sessions export & import', () => {
     if (parsedSessions.ok) {
       expect(parsedSessions.sessions).toHaveLength(MAX_SAVED_SESSIONS);
       expect(parsedSessions.skippedLines).toBe(3);
+    }
+  });
+
+  it('preserves raw URLs containing | and ignores Markdown headings without skippedLines', () => {
+    const fontsUrl = 'https://fonts.googleapis.com/css?family=Roboto|Open+Sans';
+    const input = `# TabEcho — Open tabs (2)\n## fonts.googleapis.com (2×)\n${fontsUrl}\nhttps://example.com/a | Custom | Title\n`;
+    const parsed = parseSavedSessionsImport(input);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.skippedLines).toBe(0);
+      expect(parsed.sessions).toHaveLength(1);
+      expect(parsed.sessions[0]!.tabs).toEqual([
+        { id: expect.any(String), url: fontsUrl, pinned: false },
+        {
+          id: expect.any(String),
+          url: 'https://example.com/a',
+          title: 'Custom | Title',
+          pinned: false,
+        },
+      ]);
+    }
+  });
+
+  it('keeps the newest MAX_SAVED_SESSIONS when importing ascending JSON arrays or envelopes', () => {
+    const ascending: SavedSession[] = Array.from({ length: MAX_SAVED_SESSIONS + 5 }, (_, i) => ({
+      id: `s-${i}`,
+      title: `Session ${i}`,
+      createdAt: 1000 + i,
+      updatedAt: 1000 + i,
+      tabs: [{ id: `s-${i}:0`, url: `https://example-${i}.com/`, pinned: false }],
+    }));
+
+    const parsedArr = parseSavedSessionsImport(JSON.stringify(ascending));
+    expect(parsedArr.ok).toBe(true);
+    if (parsedArr.ok) {
+      expect(parsedArr.sessions).toHaveLength(MAX_SAVED_SESSIONS);
+      expect(parsedArr.sessions[0]!.id).toBe(`s-${MAX_SAVED_SESSIONS + 4}`);
+      expect(parsedArr.sessions[MAX_SAVED_SESSIONS - 1]!.id).toBe('s-5');
+    }
+
+    const parsedEnv = parseSavedSessionsImport(
+      JSON.stringify({
+        schema: SESSIONS_EXPORT_SCHEMA,
+        version: SESSIONS_EXPORT_VERSION,
+        exportedAt: '2026-12-28T10:00:00.000Z',
+        sessions: ascending,
+      })
+    );
+    expect(parsedEnv.ok).toBe(true);
+    if (parsedEnv.ok) {
+      expect(parsedEnv.sessions).toHaveLength(MAX_SAVED_SESSIONS);
+      expect(parsedEnv.sessions[0]!.id).toBe(`s-${MAX_SAVED_SESSIONS + 4}`);
+      expect(parsedEnv.sessions[MAX_SAVED_SESSIONS - 1]!.id).toBe('s-5');
     }
   });
 });

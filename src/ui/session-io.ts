@@ -22,7 +22,7 @@ export function createSessionsFileInput(onFileSelected: (file: File) => void): H
     className: 'visually-hidden',
     attrs: {
       type: 'file',
-      accept: '.json,.txt,application/json,text/plain',
+      accept: '.json,.txt,.md,application/json,text/plain,text/markdown',
       tabindex: '-1',
       'aria-hidden': 'true',
     },
@@ -179,7 +179,7 @@ export async function importSavedSessionsFromFile(
           });
           await options?.onAfterChange?.();
           toast.show(
-            t('toast.undoneImport', { count: tCount(undone.deletedCount, 'savedSession') }),
+            t('toast.undoneImport', { count: tCount(undone.deletedCount, 'savedSessionGen') }),
             'info',
             2200
           );

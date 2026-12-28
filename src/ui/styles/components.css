@@ -1141,6 +1141,35 @@
     forced-color-adjust: none;
     background-color: HighlightText;
   }
+
+  .switch-input {
+    forced-color-adjust: none;
+    border: 1px solid ButtonText;
+    background: Canvas;
+  }
+
+  .switch-input::after {
+    background: ButtonText;
+    box-shadow: none;
+  }
+
+  .switch-input:checked {
+    border-color: Highlight;
+    background: Highlight;
+  }
+
+  .switch-input:checked::after {
+    background: HighlightText;
+  }
+
+  .switch-input:disabled {
+    border-color: GrayText;
+    opacity: 1;
+  }
+
+  .switch-input:disabled::after {
+    background: GrayText;
+  }
 }
 
 /* Bulk Action Bar (role="toolbar") */

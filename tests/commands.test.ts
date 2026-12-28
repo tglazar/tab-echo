@@ -810,5 +810,19 @@ describe('command palette selection integration & keyboard guards', () => {
     expect(plById.get('export-sessions-json')?.description).toBe(
       'Pobierz 1 zapisaną sesję jako pełną kopię zapasową'
     );
+    expect(plById.get('export-sessions-urls')?.description).toBe(
+      'Pobierz adresy URL z 1 zapisanej sesji'
+    );
+    ctx.data.savedSessions.push({
+      id: 's2',
+      title: 'Personal',
+      createdAt: 2000,
+      updatedAt: 2000,
+      tabs: [{ id: 's2:0', url: 'https://b.example/', pinned: false }],
+    });
+    const plTwoById = new Map(buildCommands(ctx).map((c) => [c.id, c]));
+    expect(plTwoById.get('export-sessions-urls')?.description).toBe(
+      'Pobierz adresy URL z 2 zapisanych sesji'
+    );
   });
 });

@@ -670,7 +670,7 @@ function parseJsonSessionsImport(
       const seenSessionIds = new Set<string>();
       let skippedLines = 0;
 
-      for (let i = 0; i < parsed.sessions.length && sessions.length < MAX_SAVED_SESSIONS; i += 1) {
+      for (let i = 0; i < parsed.sessions.length; i += 1) {
         const { session, skippedLines: skipped } = normalizeImportedSessionRecord(
           parsed.sessions[i],
           `import-${now}-${i}`,
@@ -691,7 +691,11 @@ function parseJsonSessionsImport(
         return { ok: false, error: t('export.sessionsError.noValidUrls', undefined, locale) };
       }
 
-      return { ok: true, sessions, format: 'json', preserveIds: true, skippedLines };
+      const sorted = sessions
+        .sort((a, b) => b.createdAt - a.createdAt)
+        .slice(0, MAX_SAVED_SESSIONS);
+
+      return { ok: true, sessions: sorted, format: 'json', preserveIds: true, skippedLines };
     }
 
     if (schema === TABS_EXPORT_SCHEMA) {
@@ -727,7 +731,7 @@ function parseJsonSessionsImport(
     let allHadIds = parsed.length > 0;
     let skippedLines = 0;
 
-    for (let i = 0; i < parsed.length && sessions.length < MAX_SAVED_SESSIONS; i += 1) {
+    for (let i = 0; i < parsed.length; i += 1) {
       const raw = parsed[i];
       if (!isPlainObject(raw) || !Array.isArray(raw.tabs)) {
         skippedLines += 1;
@@ -756,7 +760,9 @@ function parseJsonSessionsImport(
       return { ok: false, error: t('export.sessionsError.noValidUrls', undefined, locale) };
     }
 
-    return { ok: true, sessions, format: 'json', preserveIds: allHadIds, skippedLines };
+    const sorted = sessions.sort((a, b) => b.createdAt - a.createdAt).slice(0, MAX_SAVED_SESSIONS);
+
+    return { ok: true, sessions: sorted, format: 'json', preserveIds: allHadIds, skippedLines };
   }
 
   return { ok: false, error: t('export.sessionsError.invalidFormat', undefined, locale) };
@@ -782,6 +788,7 @@ function parseTextSessionsImport(
     for (const rawLine of lines) {
       const line = rawLine.trim();
       if (!line) continue;
+      if (/^#{1,6}\s/.test(line)) continue;
 
       const mdMatch = MARKDOWN_LINK_RE.exec(line);
       if (mdMatch) {
@@ -809,10 +816,12 @@ function parseTextSessionsImport(
         continue;
       }
 
-      const pipeIdx = line.indexOf('|');
-      if (pipeIdx !== -1) {
+      const pipeMatch = /\s+\|(?:\s|$)/.exec(line);
+      if (pipeMatch) {
+        const pipeIdx = pipeMatch.index;
+        const pipeEnd = pipeIdx + pipeMatch[0].length;
         const rawUrl = line.slice(0, pipeIdx).trim();
-        const rawTitle = sanitizeSingleLineTitle(line.slice(pipeIdx + 1));
+        const rawTitle = sanitizeSingleLineTitle(line.slice(pipeEnd));
         if (!isSavableTabUrl(rawUrl)) {
           skippedLines += 1;
           continue;

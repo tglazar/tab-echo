@@ -459,7 +459,7 @@ export const PL_MESSAGES: Record<keyof typeof EN_MESSAGES, string> = {
   'cmd.exportSessionsUrls.label': 'Eksportuj zapisane sesje jako listę URL (.txt)',
   'cmd.exportSessionsUrls.desc': 'Pobierz adresy URL z {count}',
   'cmd.exportSessions.empty': 'Brak zapisanych sesji do eksportu',
-  'cmd.importSessions.label': 'Importuj zapisane sesje (.json / .txt)',
+  'cmd.importSessions.label': 'Importuj zapisane sesje (.json / .txt / .md)',
   'cmd.importSessions.sidePanelDesc': 'Wczytaj plik TabEcho JSON, OneTab, listę URL lub Markdown',
   'cmd.importSessions.popupDesc':
     'Otwórz ustawienia, aby zaimportować JSON, OneTab, URL lub Markdown',
@@ -504,7 +504,7 @@ export const PL_MESSAGES: Record<keyof typeof EN_MESSAGES, string> = {
   'saved.deleteAria': 'Usuń zapisaną sesję {title}',
   'saved.exportBtnTitle': 'Eksportuj zapisane sesje (.json)',
   'saved.exportBtnAria': 'Eksportuj zapisane sesje jako JSON',
-  'saved.importBtnTitle': 'Importuj zapisane sesje (.json / .txt)',
+  'saved.importBtnTitle': 'Importuj zapisane sesje (.json / .txt / .md)',
   'saved.importBtnAria': 'Importuj zapisane sesje z pliku',
   'saved.importBtnLabel': 'Importuj',
   'saved.openTabTitle': 'Otwórz kartę: {title}\n{url}',
@@ -523,7 +523,7 @@ export const PL_MESSAGES: Record<keyof typeof EN_MESSAGES, string> = {
   'toast.importTruncatedSuffix': '{base} (limit {max} sesji)',
   'toast.importAllDuplicates': 'Wszystkie sesje z tego pliku są już zapisane',
   'toast.importLimitReached': 'Osiągnięto limit zapisanych sesji (maks. {max})',
-  'toast.undoneImport': 'Cofnięto import ({count})',
+  'toast.undoneImport': 'Cofnięto import {count}',
   'toast.viewSaved': 'Zobacz',
   'toast.openedSavedTabs': 'Otwarto {count}',
   'toast.openedSavedTabsSkipped': 'Otwarto {count} (pominięto {skipped})',
@@ -674,7 +674,7 @@ export const PL_MESSAGES: Record<keyof typeof EN_MESSAGES, string> = {
   'options.backup.sessionsFormatJson': 'JSON (.json)',
   'options.backup.sessionsFormatOneTab': 'OneTab (.txt)',
   'options.backup.sessionsFormatUrls': 'Lista URL (.txt)',
-  'options.backup.importSessionsBtn': 'Importuj (.json / .txt)',
+  'options.backup.importSessionsBtn': 'Importuj (.json / .txt / .md)',
 
   // Options: Shortcuts card
   'options.shortcuts.title': 'Skróty klawiszowe',
@@ -716,6 +716,7 @@ export const PL_PLURALS: Record<keyof typeof EN_PLURALS, PluralForms> = {
   session: ['sesja', 'sesje', 'sesji'],
   sessionAcc: ['sesję', 'sesje', 'sesji'],
   savedSession: ['zapisaną sesję', 'zapisane sesje', 'zapisanych sesji'],
+  savedSessionGen: ['zapisanej sesji', 'zapisanych sesji', 'zapisanych sesji'],
   alreadyOpen: ['już otwartą', 'już otwarte', 'już otwartych'],
   line: ['linię', 'linie', 'linii'],
 };

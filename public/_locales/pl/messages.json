@@ -1,6 +1,6 @@
 {
   "extDescription": {
-    "message": "Wykrywaj, podświetlaj i zamykaj duplikaty kart z inteligentnym dopasowaniem URL, cofaniem jednym kliknięciem, panelem bocznym i grupowaniem domen."
+    "message": "Wykrywaj, usypiaj, zapisuj i zamykaj duplikaty kart w Chrome z filtrami, cofaniem, panelem bocznym i grupowaniem domen."
   },
   "cmdCloseDuplicates": {
     "message": "Zamknij zduplikowane zakładki"
