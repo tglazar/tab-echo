@@ -949,6 +949,7 @@ export function renderBulkBar(
         allSelectedPinned: false,
         groupableCount: 0,
         saveableCount: 0,
+        discardableCount: 0,
       },
       visibleTabCount: 0,
       busy: ui.busy,
@@ -972,7 +973,10 @@ export function renderBulkBar(
 
   if (!visible && hadBulkFocus) {
     const rows = getRenderedRows(shell);
-    const targetRow = rows.length > 0 ? rows[Math.max(0, ui.focusedRowIndex)] : undefined;
+    const targetRow =
+      rows.length > 0
+        ? rows[Math.min(Math.max(0, ui.focusedRowIndex), rows.length - 1)]
+        : undefined;
     const focusTarget =
       targetRow?.querySelector<HTMLElement>('.tab-row__main') ?? shell.searchInput;
     focusTarget.focus({ preventScroll: true });

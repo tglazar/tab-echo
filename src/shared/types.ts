@@ -182,6 +182,13 @@ export interface SetTabsPinnedResult {
   pinned: boolean;
 }
 
+export interface DiscardTabsResult {
+  discardedCount: number;
+  skippedActiveCount: number;
+  skippedAlreadyDiscardedCount: number;
+  failedCount: number;
+}
+
 export interface CloseDuplicatesResult {
   closedCount: number;
   protectedCount: number;
@@ -220,6 +227,8 @@ export type ExtensionMessage =
   | { type: 'CLOSE_TABS'; tabIds: number[] }
   | { type: 'GROUP_TABS'; tabIds: number[]; title?: string }
   | { type: 'SET_TABS_PINNED'; tabIds: number[]; pinned: boolean }
+  | { type: 'DISCARD_TABS'; tabIds: number[] }
+  | { type: 'DISCARD_INACTIVE_TABS'; windowId?: number }
   | { type: 'RESTORE_CLOSED_TABS'; batchId: string; recordIds?: string[]; windowId?: number }
   | { type: 'DELETE_UNDO_BATCH'; batchId: string; windowId?: number }
   | { type: 'CLEAR_UNDO_HISTORY'; windowId?: number }

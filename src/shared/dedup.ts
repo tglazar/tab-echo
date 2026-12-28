@@ -13,7 +13,7 @@ export function isInSplitView(tab: Pick<TabSnapshot, 'splitViewId'>): boolean {
   return isValidSplitViewId(tab.splitViewId);
 }
 
-function isProtectedTab(tab: TabSnapshot, settings: TabEchoSettings): boolean {
+export function isProtectedTab(tab: TabSnapshot, settings: TabEchoSettings): boolean {
   return (
     (settings.protectPinned && tab.pinned) ||
     (settings.protectAudible && tab.audible) ||

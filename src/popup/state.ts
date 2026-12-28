@@ -117,6 +117,18 @@ export function pruneKeeperOverrides(
   }
 }
 
+export function remapKeeperOverrides(
+  keeperOverrides: Map<string, number>,
+  removedTabId: number,
+  addedTabId: number
+): void {
+  for (const [key, tabId] of keeperOverrides.entries()) {
+    if (tabId === removedTabId) {
+      keeperOverrides.set(key, addedTabId);
+    }
+  }
+}
+
 export function getTabSearchQuery(rawQuery: string): string {
   return isCommandQuery(rawQuery) ? '' : rawQuery;
 }

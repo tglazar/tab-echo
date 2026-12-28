@@ -32,6 +32,7 @@ import {
   type DedupScope,
   type DeleteSavedSessionResult,
   type DensityMode,
+  type DiscardTabsResult,
   type DuplicateGroup,
   type GroupByDomainResult,
   type HighlightTabsResult,
@@ -76,6 +77,7 @@ import {
   getTabSearchQuery,
   getVisibleTabIds,
   pruneKeeperOverrides,
+  remapKeeperOverrides,
   type ActiveView,
 } from './state';
 import {
@@ -202,6 +204,7 @@ const callbacks: PopupRenderCallbacks = {
   onOpenOptions: () => void chrome.runtime.openOptionsPage(),
   onGroupByDomain: (windowId) => void handleGroupByDomain(windowId),
   onUngroupAll: (windowId) => void handleUngroupAll(windowId),
+  onDiscardInactiveTabs: (windowId) => void handleDiscardInactiveTabs(windowId),
   onHighlightGroup: (group, currentWindowId) => void handleHighlightGroup(group, currentWindowId),
   onCloseGroup: (group) => void handleCloseGroup(group),
   onSwitchTab: (tab) => void handleSwitchTab(tab),
@@ -832,6 +835,28 @@ async function handleUngroupAll(windowId?: number): Promise<void> {
   );
 }
 
+async function handleDiscardInactiveTabs(windowId?: number): Promise<void> {
+  await runAction(
+    () =>
+      sendExtensionMessage<DiscardTabsResult>({
+        type: 'DISCARD_INACTIVE_TABS',
+        windowId: windowId ?? hostWindowId,
+      }),
+    (res) => {
+      if (res.discardedCount > 0) {
+        toast.show(
+          t('toast.discardedTabs', { count: tCount(res.discardedCount, 'tab') }),
+          'success'
+        );
+      } else if (res.failedCount > 0) {
+        toast.show(t('toast.couldNotDiscardTabs'), 'info');
+      } else {
+        toast.show(t('toast.noInactiveToDiscard'), 'info');
+      }
+    }
+  );
+}
+
 async function handleToggleAutoDedup(enabled: boolean): Promise<void> {
   shell.autoDedupToggle.setChecked(enabled);
   try {
@@ -1283,7 +1308,10 @@ function scheduleLiveRefresh(): void {
 if (chrome.tabs) {
   chrome.tabs.onCreated.addListener(scheduleLiveRefresh);
   chrome.tabs.onRemoved.addListener(scheduleLiveRefresh);
-  chrome.tabs.onReplaced?.addListener(scheduleLiveRefresh);
+  chrome.tabs.onReplaced?.addListener((addedTabId, removedTabId) => {
+    remapKeeperOverrides(ui.keeperOverrides, removedTabId, addedTabId);
+    scheduleLiveRefresh();
+  });
   chrome.tabs.onActivated.addListener(scheduleLiveRefresh);
   chrome.tabs.onUpdated.addListener((_tabId, changeInfo) => {
     if (

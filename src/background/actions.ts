@@ -4,13 +4,16 @@ import {
   findDuplicateGroups,
   findDuplicatesForTab,
   findExistingDuplicateForNewTab,
+  isProtectedTab,
 } from '../shared/dedup';
 import { pickGroupColor, planDomainGroups } from '../shared/domain-grouping';
 import { resolveLocale, t, tCount } from '../shared/i18n';
+import { isTabDiscardable } from '../shared/selection';
 import { loadSettings } from '../shared/settings';
 import type {
   CloseDuplicatesResult,
   CloseTabsResult,
+  DiscardTabsResult,
   DuplicateGroup,
   GroupByDomainResult,
   GroupTabsResult,
@@ -21,6 +24,7 @@ import type {
   TabSnapshot,
   UngroupAllResult,
 } from '../shared/types';
+import { POPUP_CACHE_KEY } from '../shared/types';
 import { extractHostname, isGroupableHttpUrl, isOptionsPageUrl } from '../shared/url-normalizer';
 import {
   BADGE_COLOR_MUTED,
@@ -34,6 +38,15 @@ import { getUndoBatches, isRecentlyRestoredTab, recordUndoBatch } from './undo';
 
 // Synchronous in-memory lock guards against same-tick onCreated + onUpdated races before the first await.
 const dedupInFlight = new Set<number>();
+
+export async function invalidatePopupCache(): Promise<void> {
+  if (!chrome.storage?.local?.remove) return;
+  try {
+    await chrome.storage.local.remove(POPUP_CACHE_KEY);
+  } catch {
+    // Ignore storage restriction errors for ephemeral cache
+  }
+}
 
 export async function resolveWindowIncognito(windowId?: number): Promise<boolean> {
   if (windowId === undefined || windowId === chrome.windows.WINDOW_ID_NONE) {
@@ -410,6 +423,97 @@ export async function setTabsPinned(
   }
 
   return { updatedCount, pinned };
+}
+
+async function discardTabSnapshots(tabs: readonly TabSnapshot[]): Promise<DiscardTabsResult> {
+  let skippedActiveCount = 0;
+  let skippedAlreadyDiscardedCount = 0;
+  const candidates: TabSnapshot[] = [];
+
+  for (const tab of tabs) {
+    if (tab.discarded) {
+      skippedAlreadyDiscardedCount += 1;
+    } else if (tab.active) {
+      skippedActiveCount += 1;
+    } else if (isTabDiscardable(tab)) {
+      candidates.push(tab);
+    }
+  }
+
+  candidates.sort((a, b) => {
+    if (a.windowId !== b.windowId) return a.windowId - b.windowId;
+    return a.index - b.index;
+  });
+
+  if (candidates.length === 0) {
+    return {
+      discardedCount: 0,
+      skippedActiveCount,
+      skippedAlreadyDiscardedCount,
+      failedCount: 0,
+    };
+  }
+
+  if (typeof chrome.tabs?.discard !== 'function') {
+    return {
+      discardedCount: 0,
+      skippedActiveCount,
+      skippedAlreadyDiscardedCount,
+      failedCount: candidates.length,
+    };
+  }
+
+  let discardedCount = 0;
+  let failedCount = 0;
+  for (const tab of candidates) {
+    try {
+      const discarded = await chrome.tabs.discard(tab.id);
+      if (discarded) discardedCount += 1;
+      else failedCount += 1;
+    } catch {
+      failedCount += 1;
+    }
+  }
+
+  if (discardedCount > 0) {
+    await invalidatePopupCache();
+  }
+
+  return {
+    discardedCount,
+    skippedActiveCount,
+    skippedAlreadyDiscardedCount,
+    failedCount,
+  };
+}
+
+export async function discardTabs(tabIds: number[]): Promise<DiscardTabsResult> {
+  const uniqueIds = new Set(tabIds);
+  if (uniqueIds.size === 0) {
+    return {
+      discardedCount: 0,
+      skippedActiveCount: 0,
+      skippedAlreadyDiscardedCount: 0,
+      failedCount: 0,
+    };
+  }
+
+  const allTabs = await queryTabSnapshots({});
+  const targetTabs = allTabs.filter((tab) => uniqueIds.has(tab.id));
+  return discardTabSnapshots(targetTabs);
+}
+
+export async function discardInactiveTabs(windowId?: number): Promise<DiscardTabsResult> {
+  const [settings, allTabs] = await Promise.all([loadSettings(), queryTabSnapshots({})]);
+  const targetWindowId = windowId ?? (await getFocusedWindowId());
+  const scopedTabs =
+    settings.scope === 'all-windows'
+      ? allTabs
+      : allTabs.filter((tab) => targetWindowId === undefined || tab.windowId === targetWindowId);
+  const candidates = scopedTabs.filter(
+    (tab) => isTabDiscardable(tab) && !isProtectedTab(tab, settings)
+  );
+  return discardTabSnapshots(candidates);
 }
 
 export async function switchToTab(tabId: number, windowId: number): Promise<void> {

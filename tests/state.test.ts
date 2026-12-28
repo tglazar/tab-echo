@@ -9,6 +9,7 @@ import {
   getFilteredUndoBatches,
   getRemainingMatchingTabs,
   getVisibleTabIds,
+  remapKeeperOverrides,
 } from '../src/popup/state';
 import { parseSearchQuery } from '../src/shared/search-query';
 import { DEFAULT_SETTINGS } from '../src/shared/settings';
@@ -467,5 +468,20 @@ describe('search filter tokens integration in popup state', () => {
     const filteredBatches = getFilteredUndoBatches(batches, 'is:dup older:7d site:reddit.com', NOW);
     expect(filteredBatches).toHaveLength(1);
     expect(filteredBatches[0]!.records.map((r) => r.record.id)).toEqual(['b1:1']);
+  });
+
+  it('remaps keeper overrides when Chrome replaces a discarded tab ID', () => {
+    const overrides = new Map<string, number>([
+      ['w:1|https://a.example/', 10],
+      ['w:1|https://b.example/', 20],
+    ]);
+
+    remapKeeperOverrides(overrides, 10, 101);
+    expect(overrides.get('w:1|https://a.example/')).toBe(101);
+    expect(overrides.get('w:1|https://b.example/')).toBe(20);
+
+    // No-op when removed ID is not present
+    remapKeeperOverrides(overrides, 999, 1000);
+    expect(overrides.size).toBe(2);
   });
 });
