@@ -9,6 +9,7 @@ import {
 import {
   MAX_TABS_PER_SESSION,
   type CloseTabsResult,
+  type DiscardTabsResult,
   type GroupTabsResult,
   type SaveSessionResult,
   type SetTabsPinnedResult,
@@ -26,6 +27,7 @@ export interface BulkActionHandlers {
   onClearSelection: () => void;
   onCloseSelected: () => void;
   onSaveAndCloseSelected: () => void;
+  onDiscardSelected: () => void;
   onGroupSelected: () => void;
   onTogglePinSelected: () => void;
   onCopySelectedUrls: () => void;
@@ -160,6 +162,44 @@ export function createBulkActionHandlers(deps: BulkActionDeps): BulkActionHandle
     );
   };
 
+  const discardSelected = async (): Promise<void> => {
+    if (!ui.data || ui.selectedTabIds.size === 0) return;
+    const tabIds = Array.from(ui.selectedTabIds);
+
+    await runAction(
+      () => sendExtensionMessage<DiscardTabsResult>({ type: 'DISCARD_TABS', tabIds }),
+      (res) => {
+        if (res.discardedCount > 0) {
+          // Chrome replaces discarded tab IDs; clear fully on clean success, or let
+          // refreshState()'s pruneSelection keep tabs that failed to discard selected.
+          if (res.failedCount === 0) {
+            ui.selectedTabIds.clear();
+            ui.selectionAnchorId = null;
+          }
+          const base = t('toast.discardedTabs', { count: tCount(res.discardedCount, 'tab') });
+          const message =
+            res.skippedActiveCount > 0
+              ? t('toast.skippedActiveSuffix', {
+                  base,
+                  count: tCount(res.skippedActiveCount, 'activeSkipped'),
+                })
+              : base;
+          toast.show(message, 'success');
+        } else if (
+          res.skippedAlreadyDiscardedCount > 0 &&
+          res.skippedActiveCount === 0 &&
+          res.failedCount === 0
+        ) {
+          toast.show(t('toast.alreadyDiscarded'), 'info');
+        } else if (res.skippedActiveCount > 0 && res.failedCount === 0) {
+          toast.show(t('toast.cannotDiscardActive'), 'info');
+        } else {
+          toast.show(t('toast.couldNotDiscardTabs'), 'info');
+        }
+      }
+    );
+  };
+
   const groupSelected = async (): Promise<void> => {
     if (!ui.data || ui.selectedTabIds.size === 0) return;
     const tabIds = Array.from(ui.selectedTabIds);
@@ -255,6 +295,7 @@ export function createBulkActionHandlers(deps: BulkActionDeps): BulkActionHandle
     onClearSelection: clearSelection,
     onCloseSelected: () => void closeSelected(),
     onSaveAndCloseSelected: () => void saveAndCloseSelected(),
+    onDiscardSelected: () => void discardSelected(),
     onGroupSelected: () => void groupSelected(),
     onTogglePinSelected: () => void togglePinSelected(),
     onCopySelectedUrls: () => void copySelectedTabs('urls'),

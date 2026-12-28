@@ -4,6 +4,8 @@ import {
   buildPopupState,
   closeDuplicates,
   closeTabs,
+  discardInactiveTabs,
+  discardTabs,
   groupSelectedTabs,
   groupTabsByDomain,
   maybeAutoDedup,
@@ -27,7 +29,7 @@ import {
 } from '../src/background/undo';
 import { getFilteredUndoBatches } from '../src/popup/state';
 import { DEFAULT_SETTINGS, STORAGE_KEY } from '../src/shared/settings';
-import type { TabEchoSettings, UndoBatch } from '../src/shared/types';
+import { POPUP_CACHE_KEY, type TabEchoSettings, type UndoBatch } from '../src/shared/types';
 
 interface MockState {
   sync: Record<string, unknown>;
@@ -142,6 +144,16 @@ function setupMockChrome(initialSettings: TabEchoSettings = DEFAULT_SETTINGS) {
           if (props.active !== undefined) tab.active = props.active;
           if (props.pinned !== undefined) tab.pinned = props.pinned;
         }
+        return tab;
+      }),
+      discard: vi.fn(async (tabId?: number) => {
+        if (tabId === undefined) return undefined;
+        const tab = state.tabs.find((t) => t.id === tabId);
+        if (!tab || tab.active || tab.discarded) {
+          throw new Error(`Cannot discard tab: ${tabId}`);
+        }
+        tab.discarded = true;
+        tab.id = state.nextTabId++;
         return tab;
       }),
       group: vi.fn(
@@ -980,5 +992,201 @@ describe('background actions and concurrency', () => {
     expect(
       getFilteredUndoBatches(batches, '-in:split')[0]!.records.map((r) => r.record.url)
     ).toEqual(['https://normal.example/']);
+  });
+
+  it('discards inactive tabs, skips active/already discarded, deduplicates IDs, and tracks failures', async () => {
+    const { state, mockChrome } = setupMockChrome();
+    state.tabs.push(
+      makeChromeTab({ id: 1, index: 0, url: 'https://active.example/', active: true }),
+      makeChromeTab({ id: 2, index: 1, url: 'https://sleep.example/', discarded: true }),
+      makeChromeTab({ id: 3, index: 2, url: 'https://one.example/' }),
+      makeChromeTab({ id: 4, index: 3, url: 'https://two.example/' }),
+      makeChromeTab({ id: 5, index: 4, url: 'https://fail.example/' }),
+      makeChromeTab({ id: 6, index: 5, url: 'https://undef.example/' })
+    );
+
+    const origDiscard = mockChrome.tabs.discard.getMockImplementation()!;
+    mockChrome.tabs.discard.mockImplementation(async (tabId?: number) => {
+      if (tabId === 5) throw new Error('Tab cannot be discarded');
+      if (tabId === 6) return undefined;
+      return origDiscard(tabId);
+    });
+
+    const empty = await discardTabs([]);
+    expect(empty).toEqual({
+      discardedCount: 0,
+      skippedActiveCount: 0,
+      skippedAlreadyDiscardedCount: 0,
+      failedCount: 0,
+    });
+
+    const res = await discardTabs([1, 2, 3, 3, 4, 5, 6]);
+    expect(res).toEqual({
+      discardedCount: 2,
+      skippedActiveCount: 1,
+      skippedAlreadyDiscardedCount: 1,
+      failedCount: 2,
+    });
+    expect(mockChrome.tabs.discard).toHaveBeenCalledTimes(4);
+    expect(state.tabs.find((t) => t.url === 'https://one.example/')?.discarded).toBe(true);
+    expect(state.tabs.find((t) => t.url === 'https://two.example/')?.discarded).toBe(true);
+    expect(state.tabs.find((t) => t.url === 'https://active.example/')?.discarded).toBe(false);
+  });
+
+  it('discardInactiveTabs respects scope and protection settings', async () => {
+    const protectedSettings: TabEchoSettings = {
+      ...DEFAULT_SETTINGS,
+      scope: 'window',
+      protectPinned: true,
+      protectAudible: true,
+      protectSplitView: true,
+    };
+    const { state } = setupMockChrome(protectedSettings);
+    state.tabs.push(
+      makeChromeTab({ id: 1, windowId: 1, index: 0, url: 'https://active.example/', active: true }),
+      makeChromeTab({
+        id: 2,
+        windowId: 1,
+        index: 1,
+        url: 'https://already.example/',
+        discarded: true,
+      }),
+      makeChromeTab({ id: 3, windowId: 1, index: 2, url: 'https://pinned.example/', pinned: true }),
+      makeChromeTab({
+        id: 4,
+        windowId: 1,
+        index: 3,
+        url: 'https://audible.example/',
+        audible: true,
+      }),
+      makeChromeTab({
+        id: 5,
+        windowId: 1,
+        index: 4,
+        url: 'https://split.example/',
+        splitViewId: 7,
+      }),
+      makeChromeTab({ id: 6, windowId: 1, index: 5, url: 'https://normal-w1.example/' }),
+      makeChromeTab({ id: 7, windowId: 2, index: 0, url: 'https://normal-w2.example/' })
+    );
+
+    const w1Res = await discardInactiveTabs(1);
+    expect(w1Res).toEqual({
+      discardedCount: 1,
+      skippedActiveCount: 0,
+      skippedAlreadyDiscardedCount: 0,
+      failedCount: 0,
+    });
+    expect(state.tabs.find((t) => t.url === 'https://normal-w1.example/')?.discarded).toBe(true);
+    expect(state.tabs.find((t) => t.url === 'https://normal-w2.example/')?.discarded).toBe(false);
+    expect(state.tabs.find((t) => t.url === 'https://pinned.example/')?.discarded).toBe(false);
+    expect(state.tabs.find((t) => t.url === 'https://audible.example/')?.discarded).toBe(false);
+    expect(state.tabs.find((t) => t.url === 'https://split.example/')?.discarded).toBe(false);
+
+    // Disable protections and expand scope to all windows
+    state.sync[STORAGE_KEY] = {
+      ...protectedSettings,
+      scope: 'all-windows',
+      protectPinned: false,
+      protectAudible: false,
+      protectSplitView: false,
+    };
+    const allRes = await discardInactiveTabs(1);
+    expect(allRes).toEqual({
+      discardedCount: 4,
+      skippedActiveCount: 0,
+      skippedAlreadyDiscardedCount: 0,
+      failedCount: 0,
+    });
+    expect(state.tabs.find((t) => t.url === 'https://pinned.example/')?.discarded).toBe(true);
+    expect(state.tabs.find((t) => t.url === 'https://audible.example/')?.discarded).toBe(true);
+    expect(state.tabs.find((t) => t.url === 'https://split.example/')?.discarded).toBe(true);
+    expect(state.tabs.find((t) => t.url === 'https://normal-w2.example/')?.discarded).toBe(true);
+    expect(state.tabs.find((t) => t.url === 'https://active.example/')?.discarded).toBe(false);
+  });
+
+  it('handles unavailable discard API, unknown IDs, deterministic ordering, cache invalidation, and scope edge cases', async () => {
+    const { state, mockChrome } = setupMockChrome({
+      ...DEFAULT_SETTINGS,
+      scope: 'window',
+    });
+    state.local[POPUP_CACHE_KEY] = { '1': { cachedAt: Date.now() } };
+    state.tabs.push(
+      makeChromeTab({ id: 10, windowId: 2, index: 1, url: 'https://w2-b.example/' }),
+      makeChromeTab({ id: 11, windowId: 1, index: 2, url: 'https://w1-b.example/' }),
+      makeChromeTab({ id: 12, windowId: 1, index: 1, url: 'https://w1-a.example/' }),
+      makeChromeTab({
+        id: 13,
+        windowId: 2,
+        index: 0,
+        url: 'https://w2-active.example/',
+        active: true,
+      })
+    );
+
+    // Unknown IDs do not invalidate popup cache
+    const stale = await discardTabs([999]);
+    expect(stale).toEqual({
+      discardedCount: 0,
+      skippedActiveCount: 0,
+      skippedAlreadyDiscardedCount: 0,
+      failedCount: 0,
+    });
+    expect(mockChrome.storage.local.remove).not.toHaveBeenCalled();
+
+    // Unavailable chrome.tabs.discard reports failedCount without crashing
+    const savedDiscard = mockChrome.tabs.discard;
+    (mockChrome.tabs as { discard?: unknown }).discard = undefined;
+    const noApi = await discardTabs([11, 12]);
+    expect(noApi).toEqual({
+      discardedCount: 0,
+      skippedActiveCount: 0,
+      skippedAlreadyDiscardedCount: 0,
+      failedCount: 2,
+    });
+    expect(mockChrome.storage.local.remove).not.toHaveBeenCalled();
+    mockChrome.tabs.discard = savedDiscard;
+
+    // Multi-window discard sorts deterministically by (windowId, index) and invalidates cache
+    const callOrder: number[] = [];
+    const origDiscard = savedDiscard.getMockImplementation()!;
+    savedDiscard.mockImplementation(async (tabId?: number) => {
+      if (tabId !== undefined) callOrder.push(tabId);
+      return origDiscard(tabId);
+    });
+
+    const orderedRes = await discardTabs([10, 11, 12, 13]);
+    expect(orderedRes).toEqual({
+      discardedCount: 3,
+      skippedActiveCount: 1,
+      skippedAlreadyDiscardedCount: 0,
+      failedCount: 0,
+    });
+    expect(callOrder).toEqual([12, 11, 10]);
+    expect(mockChrome.storage.local.remove).toHaveBeenCalledWith(POPUP_CACHE_KEY);
+
+    // Fallback to getFocusedWindowId() when windowId omitted + tab-group scope + active tab protection in w2
+    state.tabs = [
+      makeChromeTab({ id: 20, windowId: 1, index: 0, url: 'https://g1.example/', groupId: 5 }),
+      makeChromeTab({
+        id: 21,
+        windowId: 2,
+        index: 0,
+        url: 'https://w2-act.example/',
+        active: true,
+      }),
+      makeChromeTab({ id: 22, windowId: 2, index: 1, url: 'https://w2-idle.example/' }),
+    ];
+    state.sync[STORAGE_KEY] = { ...DEFAULT_SETTINGS, scope: 'tab-group' };
+    const focusedRes = await discardInactiveTabs();
+    expect(focusedRes.discardedCount).toBe(1);
+    expect(state.tabs.find((t) => t.url === 'https://g1.example/')?.discarded).toBe(true);
+    expect(state.tabs.find((t) => t.url === 'https://w2-idle.example/')?.discarded).toBe(false);
+
+    state.sync[STORAGE_KEY] = { ...DEFAULT_SETTINGS, scope: 'all-windows' };
+    const allWinRes = await discardInactiveTabs();
+    expect(allWinRes.discardedCount).toBe(1);
+    expect(state.tabs.find((t) => t.url === 'https://w2-idle.example/')?.discarded).toBe(true);
+    expect(state.tabs.find((t) => t.url === 'https://w2-act.example/')?.discarded).toBe(false);
   });
 });

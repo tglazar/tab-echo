@@ -1,4 +1,4 @@
-import { countTotalClosable } from '../shared/dedup';
+import { countTotalClosable, isProtectedTab } from '../shared/dedup';
 import { planDomainGroups } from '../shared/domain-grouping';
 import type { TabExportFormat, TabExportScope } from '../shared/export-import';
 import { fuzzyMatchFields, prepareFuzzyQuery } from '../shared/fuzzy';
@@ -11,7 +11,7 @@ import {
   tCount,
 } from '../shared/i18n';
 import { STALE_TAB_THRESHOLD_MS } from '../shared/search-query';
-import { getSelectionSummary } from '../shared/selection';
+import { getSelectionSummary, isTabDiscardable } from '../shared/selection';
 import {
   WINDOW_ID_NONE,
   type DedupScope,
@@ -68,6 +68,8 @@ export interface CommandActions {
   onCloseSelected: () => void;
   onSaveAndCloseSelected: () => void;
   onSaveWindowSession: (windowId?: number) => void;
+  onDiscardSelected: () => void;
+  onDiscardInactiveTabs: (windowId?: number) => void;
   onGroupSelected: () => void;
   onTogglePinSelected: () => void;
   onCopySelectedUrls: () => void;
@@ -133,6 +135,7 @@ export function buildCommands(ctx: CommandContext): CommandItem[] {
   let audibleCount = 0;
   let discardedCount = 0;
   let staleCount = 0;
+  let inactiveDiscardableCount = 0;
   for (const tab of data.allTabs) {
     if (tab.pinned) pinnedCount += 1;
     if (tab.audible) audibleCount += 1;
@@ -143,6 +146,9 @@ export function buildCommands(ctx: CommandContext): CommandItem[] {
     ) {
       staleCount += 1;
     }
+    if (isTabDiscardable(tab) && !isProtectedTab(tab, data.settings)) {
+      inactiveDiscardableCount += 1;
+    }
   }
   const autoEnabled = data.settings.autoDedup.enabled;
   const isPinnedSidePanel = isSidePanel && data.settings.openSurface === 'sidepanel';
@@ -152,6 +158,11 @@ export function buildCommands(ctx: CommandContext): CommandItem[] {
   const busyReason = t('cmd.reason.busy');
   const noSelectionReason = t('cmd.reason.noSelection');
   const activeBadge = t('common.active');
+  const discardUnavailableReason = selection.selectedTabs.every((tab) => tab.discarded)
+    ? t('toast.alreadyDiscarded')
+    : selection.selectedTabs.every((tab) => tab.active && !tab.discarded)
+      ? t('toast.cannotDiscardActive')
+      : t('bulk.discardDisabledTitle');
 
   return [
     {
@@ -257,6 +268,37 @@ export function buildCommands(ctx: CommandContext): CommandItem[] {
       disabled: groupedTabCount === 0 || busy,
       disabledReason: busy ? busyReason : t('cmd.ungroupAll.disabled'),
       run: () => ctx.onUngroupAll(targetWindowId),
+    },
+    {
+      id: 'discard-inactive-tabs',
+      label: t('cmd.discardInactive.label'),
+      description:
+        inactiveDiscardableCount > 0
+          ? t('cmd.discardInactive.desc', { count: tCount(inactiveDiscardableCount, 'tab') })
+          : t('cmd.discardInactive.empty'),
+      keywords: [
+        'sleep',
+        'discard',
+        'suspend',
+        'unload',
+        'inactive',
+        'background',
+        'ram',
+        'memory',
+        'free',
+        'hibernate',
+        'uspij',
+        'nieaktywne',
+        'pamiec',
+        'zwolnij',
+        'hibernuj',
+        'w tle',
+      ],
+      icon: 'moon',
+      badge: inactiveDiscardableCount > 0 ? String(inactiveDiscardableCount) : undefined,
+      disabled: inactiveDiscardableCount === 0 || busy,
+      disabledReason: busy ? busyReason : t('cmd.discardInactive.empty'),
+      run: () => ctx.onDiscardInactiveTabs(targetWindowId),
     },
     {
       id: 'toggle-auto-dedup',
@@ -564,6 +606,41 @@ export function buildCommands(ctx: CommandContext): CommandItem[] {
       disabled: !hasSelection || busy,
       disabledReason: busy ? busyReason : noSelectionReason,
       run: () => ctx.onCloseSelected(),
+    },
+    {
+      id: 'bulk-discard-selected',
+      label: t('cmd.bulkDiscard.label'),
+      description: !hasSelection
+        ? noSelectionReason
+        : selection.discardableCount === 0
+          ? discardUnavailableReason
+          : t('cmd.bulkDiscard.desc', { count: tCount(selection.discardableCount, 'tab') }),
+      keywords: [
+        'sleep',
+        'discard',
+        'suspend',
+        'unload',
+        'ram',
+        'memory',
+        'free',
+        'hibernate',
+        'selected',
+        'bulk',
+        'uspij',
+        'pamiec',
+        'zwolnij',
+        'hibernuj',
+        'zaznaczone',
+      ],
+      icon: 'moon',
+      badge: selection.discardableCount > 0 ? String(selection.discardableCount) : undefined,
+      disabled: !hasSelection || selection.discardableCount === 0 || busy,
+      disabledReason: busy
+        ? busyReason
+        : !hasSelection
+          ? noSelectionReason
+          : discardUnavailableReason,
+      run: () => ctx.onDiscardSelected(),
     },
     {
       id: 'bulk-group-selected',

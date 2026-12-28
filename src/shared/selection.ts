@@ -17,6 +17,11 @@ export interface SelectionSummary {
   allSelectedPinned: boolean;
   groupableCount: number;
   saveableCount: number;
+  discardableCount: number;
+}
+
+export function isTabDiscardable(tab: Pick<TabSnapshot, 'active' | 'discarded'>): boolean {
+  return !tab.active && !tab.discarded;
 }
 
 export function toggleTabSelection(
@@ -134,6 +139,7 @@ export function getSelectionSummary(
   const saveableCount = selectedTabs.filter(
     (tab) => tab.incognito !== true && isSavableTabUrl(tab.url)
   ).length;
+  const discardableCount = selectedTabs.filter(isTabDiscardable).length;
 
   return {
     selectedTabs,
@@ -144,6 +150,7 @@ export function getSelectionSummary(
     allSelectedPinned,
     groupableCount,
     saveableCount,
+    discardableCount,
   };
 }
 

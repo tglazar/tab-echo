@@ -5,6 +5,7 @@ import {
   formatTabsAsUrls,
   getOrderedSelectedTabs,
   getSelectionSummary,
+  isTabDiscardable,
   pruneSelection,
   toggleSelectAllVisible,
   toggleTabSelection,
@@ -118,6 +119,30 @@ describe('selection helpers', () => {
 
     const ordered = getOrderedSelectedTabs(new Set([1, 2, 4]), [4, 2, 2], tabs);
     expect(ordered.map((tab) => tab.id)).toEqual([4, 2, 1]);
+  });
+
+  it('determines discardability and counts discardableCount in summary', () => {
+    expect(isTabDiscardable({ active: false, discarded: false })).toBe(true);
+    expect(isTabDiscardable({ active: false, discarded: undefined })).toBe(true);
+    expect(isTabDiscardable({ active: true, discarded: false })).toBe(false);
+    expect(isTabDiscardable({ active: false, discarded: true })).toBe(false);
+    expect(isTabDiscardable({ active: true, discarded: true })).toBe(false);
+
+    const tabs = [
+      makeTab({ id: 1, url: 'https://active.example/', active: true }),
+      makeTab({ id: 2, url: 'https://sleeping.example/', discarded: true }),
+      makeTab({ id: 3, url: 'https://frozen.example/', frozen: true }),
+      makeTab({ id: 4, url: 'https://normal.example/' }),
+    ];
+
+    const summary = getSelectionSummary(new Set([1, 2, 3, 4]), [1, 2, 3, 4], tabs);
+    expect(summary.discardableCount).toBe(2);
+
+    const activeOnly = getSelectionSummary(new Set([1]), [1], tabs);
+    expect(activeOnly.discardableCount).toBe(0);
+
+    const sleepingOnly = getSelectionSummary(new Set([2]), [2], tabs);
+    expect(sleepingOnly.discardableCount).toBe(0);
   });
 });
 

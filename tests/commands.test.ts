@@ -12,7 +12,12 @@ import { isTextEntryElement } from '../src/popup/keyboard';
 import { createInitialUiState, getVisibleTabIds } from '../src/popup/state';
 import { setLocale } from '../src/shared/i18n';
 import { DEFAULT_SETTINGS } from '../src/shared/settings';
-import type { DuplicateGroup, PopupStatePayload, TabSnapshot } from '../src/shared/types';
+import {
+  WINDOW_ID_NONE,
+  type DuplicateGroup,
+  type PopupStatePayload,
+  type TabSnapshot,
+} from '../src/shared/types';
 
 function makeTab(overrides: Partial<TabSnapshot> & { id: number; url: string }): TabSnapshot {
   return {
@@ -106,6 +111,8 @@ function makeContext(overrides?: Partial<CommandContext>): CommandContext {
     onCloseSelected: vi.fn(),
     onSaveAndCloseSelected: vi.fn(),
     onSaveWindowSession: vi.fn(),
+    onDiscardSelected: vi.fn(),
+    onDiscardInactiveTabs: vi.fn(),
     onGroupSelected: vi.fn(),
     onTogglePinSelected: vi.fn(),
     onCopySelectedUrls: vi.fn(),
@@ -547,5 +554,169 @@ describe('command palette selection integration & keyboard guards', () => {
     expect(emptyById.get('filter-audible')?.disabled).toBe(true);
     expect(emptyById.get('filter-discarded')?.disabled).toBe(true);
     expect(emptyById.get('filter-stale')?.disabled).toBe(true);
+  });
+
+  it('configures bulk-discard-selected and discard-inactive-tabs commands and supports EN/PL search', () => {
+    const onDiscardSelected = vi.fn();
+    const onDiscardInactiveTabs = vi.fn();
+
+    const baseTabs = [
+      makeTab({ id: 1, url: 'https://active.example/', active: true }),
+      makeTab({ id: 2, url: 'https://discarded.example/', discarded: true }),
+      makeTab({ id: 3, url: 'https://pinned.example/', pinned: true }),
+      makeTab({ id: 4, url: 'https://audible.example/', audible: true }),
+      makeTab({ id: 5, url: 'https://split.example/', splitViewId: 2 }),
+      makeTab({ id: 6, url: 'https://idle-a.example/' }),
+      makeTab({ id: 7, url: 'https://idle-b.example/' }),
+    ];
+
+    const makeDiscardCtx = (selected: number[]) => {
+      const ctx = makeContext({
+        selectedTabIds: new Set(selected),
+        visibleTabIds: baseTabs.map((t) => t.id),
+        onDiscardSelected,
+        onDiscardInactiveTabs,
+      });
+      ctx.data.allTabs = baseTabs;
+      return ctx;
+    };
+
+    // Empty selection disables bulk-discard-selected; inactive count skips active, discarded, and protected tabs.
+    setLocale('en');
+    const emptyById = new Map(buildCommands(makeDiscardCtx([])).map((c) => [c.id, c]));
+    expect(emptyById.get('bulk-discard-selected')?.disabled).toBe(true);
+    expect(emptyById.get('discard-inactive-tabs')?.disabled).toBe(false);
+    expect(emptyById.get('discard-inactive-tabs')?.badge).toBe('2');
+    emptyById.get('discard-inactive-tabs')?.run();
+    expect(onDiscardInactiveTabs).toHaveBeenCalledWith(1);
+
+    // Active-only selection
+    const activeById = new Map(buildCommands(makeDiscardCtx([1])).map((c) => [c.id, c]));
+    expect(activeById.get('bulk-discard-selected')?.disabled).toBe(true);
+    expect(activeById.get('bulk-discard-selected')?.description).toBe(
+      'Active tabs cannot be put to sleep'
+    );
+
+    // Discarded-only selection
+    const discardedById = new Map(buildCommands(makeDiscardCtx([2])).map((c) => [c.id, c]));
+    expect(discardedById.get('bulk-discard-selected')?.disabled).toBe(true);
+    expect(discardedById.get('bulk-discard-selected')?.description).toBe(
+      'Selected tabs are already sleeping'
+    );
+
+    // Mixed active + discarded selection
+    const mixedUnavailable = new Map(buildCommands(makeDiscardCtx([1, 2])).map((c) => [c.id, c]));
+    expect(mixedUnavailable.get('bulk-discard-selected')?.disabled).toBe(true);
+    expect(mixedUnavailable.get('bulk-discard-selected')?.description).toBe(
+      'Active or already sleeping tabs cannot be put to sleep'
+    );
+
+    // Discardable selection enables command and runs handler
+    const discardable = new Map(buildCommands(makeDiscardCtx([1, 6, 7])).map((c) => [c.id, c]));
+    expect(discardable.get('bulk-discard-selected')?.disabled).toBe(false);
+    expect(discardable.get('bulk-discard-selected')?.badge).toBe('2');
+    discardable.get('bulk-discard-selected')?.run();
+    expect(onDiscardSelected).toHaveBeenCalledTimes(1);
+
+    // Fuzzy search works in EN
+    const enMatches = filterCommands(buildCommands(makeDiscardCtx([6])), '>sleep').map(
+      (item) => item.command.id
+    );
+    expect(enMatches).toContain('discard-inactive-tabs');
+    expect(enMatches).toContain('bulk-discard-selected');
+
+    // Fuzzy search works in PL
+    setLocale('pl');
+    const plMatches = filterCommands(buildCommands(makeDiscardCtx([6])), '>uspij').map(
+      (item) => item.command.id
+    );
+    expect(plMatches).toContain('discard-inactive-tabs');
+    expect(plMatches).toContain('bulk-discard-selected');
+
+    // Disable protectPinned & protectSplitView -> inactive count grows
+    const unprotectedCtx = makeDiscardCtx([]);
+    unprotectedCtx.data.settings.protectPinned = false;
+    unprotectedCtx.data.settings.protectSplitView = false;
+    const unprotectedById = new Map(buildCommands(unprotectedCtx).map((c) => [c.id, c]));
+    expect(unprotectedById.get('discard-inactive-tabs')?.badge).toBe('4');
+
+    // Polish plurals (1 kartę, 2 karty, 5 kart) and >free / >zwolnij keywords
+    setLocale('en');
+    const enFree = filterCommands(buildCommands(makeDiscardCtx([6])), '>free').map(
+      (item) => item.command.id
+    );
+    expect(enFree).toContain('discard-inactive-tabs');
+    expect(enFree).toContain('bulk-discard-selected');
+
+    setLocale('pl');
+    const plZwolnij = filterCommands(buildCommands(makeDiscardCtx([6])), '>zwolnij').map(
+      (item) => item.command.id
+    );
+    expect(plZwolnij).toContain('discard-inactive-tabs');
+    expect(plZwolnij).toContain('bulk-discard-selected');
+
+    const plOne = new Map(buildCommands(makeDiscardCtx([6])).map((c) => [c.id, c]));
+    expect(plOne.get('bulk-discard-selected')?.description).toBe(
+      'Uśpij 1 kartę, aby zwolnić pamięć RAM'
+    );
+    const plTwo = new Map(buildCommands(makeDiscardCtx([6, 7])).map((c) => [c.id, c]));
+    expect(plTwo.get('bulk-discard-selected')?.description).toBe(
+      'Uśpij 2 karty, aby zwolnić pamięć RAM'
+    );
+    expect(plTwo.get('discard-inactive-tabs')?.description).toBe(
+      'Uśpij 2 karty (pomija aktywne i chronione)'
+    );
+
+    const fiveTabs = [
+      makeTab({ id: 1, url: 'https://a.example/' }),
+      makeTab({ id: 2, url: 'https://b.example/' }),
+      makeTab({ id: 3, url: 'https://c.example/' }),
+      makeTab({ id: 4, url: 'https://d.example/' }),
+      makeTab({ id: 5, url: 'https://e.example/' }),
+    ];
+    const fiveCtx = makeContext({
+      selectedTabIds: new Set([1, 2, 3, 4, 5]),
+      visibleTabIds: [1, 2, 3, 4, 5],
+    });
+    fiveCtx.data.allTabs = fiveTabs;
+    const plFive = new Map(buildCommands(fiveCtx).map((c) => [c.id, c]));
+    expect(plFive.get('bulk-discard-selected')?.description).toBe(
+      'Uśpij 5 kart, aby zwolnić pamięć RAM'
+    );
+
+    // busy: true disables both commands with cmd.reason.busy
+    setLocale('en');
+    const busyCtx = makeDiscardCtx([6]);
+    busyCtx.busy = true;
+    const busyById = new Map(buildCommands(busyCtx).map((c) => [c.id, c]));
+    expect(busyById.get('discard-inactive-tabs')?.disabled).toBe(true);
+    expect(busyById.get('discard-inactive-tabs')?.disabledReason).toBe(
+      'Another action is in progress'
+    );
+    expect(busyById.get('bulk-discard-selected')?.disabled).toBe(true);
+    expect(busyById.get('bulk-discard-selected')?.disabledReason).toBe(
+      'Another action is in progress'
+    );
+
+    // Empty inactiveDiscardableCount disables discard-inactive-tabs
+    const noneInactiveCtx = makeContext();
+    noneInactiveCtx.data.allTabs = [
+      makeTab({ id: 1, url: 'https://active.example/', active: true }),
+      makeTab({ id: 2, url: 'https://pinned.example/', pinned: true }),
+    ];
+    const noneInactiveById = new Map(buildCommands(noneInactiveCtx).map((c) => [c.id, c]));
+    expect(noneInactiveById.get('discard-inactive-tabs')?.disabled).toBe(true);
+    expect(noneInactiveById.get('discard-inactive-tabs')?.disabledReason).toBe(
+      'No inactive tabs to put to sleep'
+    );
+
+    // WINDOW_ID_NONE passes undefined windowId to onDiscardInactiveTabs
+    const noWinCb = vi.fn();
+    const noWinCtx = makeDiscardCtx([]);
+    noWinCtx.data.currentWindowId = WINDOW_ID_NONE;
+    noWinCtx.onDiscardInactiveTabs = noWinCb;
+    const noWinById = new Map(buildCommands(noWinCtx).map((c) => [c.id, c]));
+    noWinById.get('discard-inactive-tabs')?.run();
+    expect(noWinCb).toHaveBeenCalledWith(undefined);
   });
 });

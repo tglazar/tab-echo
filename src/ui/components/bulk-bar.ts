@@ -8,6 +8,7 @@ export interface BulkBarCallbacks {
   onClearSelection: () => void;
   onCloseSelected: () => void;
   onSaveAndCloseSelected: () => void;
+  onDiscardSelected: () => void;
   onGroupSelected: () => void;
   onTogglePinSelected: () => void;
   onCopySelectedUrls: () => void;
@@ -39,7 +40,7 @@ function createToolbarButton(options: {
   title: string;
   ariaLabel?: string;
   className?: string;
-  collapsibleLabel?: 'default' | 'narrow';
+  collapsibleLabel?: 'default' | 'narrow' | 'xs';
   onClick: () => void;
 }): ToolbarButtonParts {
   const iconWrap = el('span', { className: 'btn__icon', attrs: { 'aria-hidden': 'true' } }, [
@@ -50,7 +51,9 @@ function createToolbarButton(options: {
       ? 'bulk-bar__btn-label--collapsible'
       : options.collapsibleLabel === 'narrow'
         ? 'bulk-bar__btn-label--collapsible-sm'
-        : undefined;
+        : options.collapsibleLabel === 'xs'
+          ? 'bulk-bar__btn-label--collapsible-xs'
+          : undefined;
   const labelEl = el('span', {
     className: labelClass,
     text: options.label,
@@ -178,6 +181,7 @@ export function createBulkBar(callbacks: BulkBarCallbacks): BulkBarController {
     title: t('bulk.closeTitle'),
     ariaLabel: t('bulk.closeAria'),
     className: 'btn--danger',
+    collapsibleLabel: 'xs',
     onClick: callbacks.onCloseSelected,
   });
 
@@ -189,6 +193,16 @@ export function createBulkBar(callbacks: BulkBarCallbacks): BulkBarController {
     className: 'btn--bezeled',
     collapsibleLabel: 'narrow',
     onClick: callbacks.onSaveAndCloseSelected,
+  });
+
+  const discardParts = createToolbarButton({
+    icon: 'moon',
+    label: t('bulk.discardLabel'),
+    title: t('bulk.discardTitle'),
+    ariaLabel: t('bulk.discardAria'),
+    className: 'btn--secondary',
+    collapsibleLabel: 'default',
+    onClick: callbacks.onDiscardSelected,
   });
 
   const groupParts = createToolbarButton({
@@ -235,7 +249,7 @@ export function createBulkBar(callbacks: BulkBarCallbacks): BulkBarController {
       className: 'bulk-bar__group',
       attrs: { role: 'group', 'aria-label': t('bulk.manageGroupAria') },
     },
-    [closeParts.button, saveParts.button, groupParts.button, pinParts.button]
+    [closeParts.button, saveParts.button, discardParts.button, groupParts.button, pinParts.button]
   );
 
   const separator = el('span', {
@@ -264,14 +278,16 @@ export function createBulkBar(callbacks: BulkBarCallbacks): BulkBarController {
     [manageGroup, separator, copyGroup]
   );
 
-  installRovingTabindex(toolbar, [
+  const toolbarButtons = [
     closeParts.button,
     saveParts.button,
+    discardParts.button,
     groupParts.button,
     pinParts.button,
     copyUrlsParts.button,
     copyMdParts.button,
-  ]);
+  ];
+  installRovingTabindex(toolbar, toolbarButtons);
 
   const element = el(
     'section',
@@ -284,6 +300,7 @@ export function createBulkBar(callbacks: BulkBarCallbacks): BulkBarController {
 
   let currentPinIcon: 'pin' | 'pin-off' = 'pin';
   let renderedLocale: ResolvedLocale = getLocale();
+  let wasVisible = false;
 
   const refreshLocale = () => {
     renderedLocale = getLocale();
@@ -298,7 +315,11 @@ export function createBulkBar(callbacks: BulkBarCallbacks): BulkBarController {
     saveParts.labelEl.textContent = t('bulk.saveLabel');
     saveParts.button.title = t('bulk.saveTitle');
     saveParts.button.setAttribute('aria-label', t('bulk.saveAria'));
+    discardParts.labelEl.textContent = t('bulk.discardLabel');
+    discardParts.button.title = t('bulk.discardTitle');
+    discardParts.button.setAttribute('aria-label', t('bulk.discardAria'));
     groupParts.labelEl.textContent = t('bulk.groupLabel');
+    groupParts.button.title = t('bulk.groupTitle');
     groupParts.button.setAttribute('aria-label', t('bulk.groupAria'));
     copyUrlsParts.labelEl.textContent = t('bulk.copyUrlsLabel');
     copyUrlsParts.button.title = t('bulk.copyUrlsTitle');
@@ -321,7 +342,10 @@ export function createBulkBar(callbacks: BulkBarCallbacks): BulkBarController {
       }
       const { visible, summary, visibleTabCount, busy } = state;
       element.hidden = !visible;
-      if (!visible) return;
+      if (!visible) {
+        wasVisible = false;
+        return;
+      }
 
       selectAllInput.checked = summary.allVisibleSelected;
       selectAllInput.indeterminate = summary.someVisibleSelected;
@@ -348,6 +372,20 @@ export function createBulkBar(callbacks: BulkBarCallbacks): BulkBarController {
           ? t('toast.incognitoCannotSave')
           : t('bulk.saveTitle');
 
+      const cannotDiscard = busy || summary.discardableCount === 0;
+      setToolbarButtonAriaDisabled(discardParts.button, cannotDiscard);
+      if (hasSelection && summary.discardableCount === 0) {
+        const allDiscarded = summary.selectedTabs.every((tab) => tab.discarded);
+        const allActive = summary.selectedTabs.every((tab) => tab.active && !tab.discarded);
+        discardParts.button.title = allDiscarded
+          ? t('toast.alreadyDiscarded')
+          : allActive
+            ? t('toast.cannotDiscardActive')
+            : t('bulk.discardDisabledTitle');
+      } else {
+        discardParts.button.title = t('bulk.discardTitle');
+      }
+
       const cannotGroup = busy || summary.groupableCount === 0;
       setToolbarButtonAriaDisabled(groupParts.button, cannotGroup);
       groupParts.button.title =
@@ -368,6 +406,17 @@ export function createBulkBar(callbacks: BulkBarCallbacks): BulkBarController {
 
       setToolbarButtonAriaDisabled(copyUrlsParts.button, busy || !hasSelection);
       setToolbarButtonAriaDisabled(copyMdParts.button, busy || !hasSelection);
+
+      if (!wasVisible) {
+        const firstEnabledIdx = toolbarButtons.findIndex(
+          (btn) => btn.getAttribute('aria-disabled') !== 'true'
+        );
+        const activeIdx = firstEnabledIdx >= 0 ? firstEnabledIdx : 0;
+        toolbarButtons.forEach((btn, idx) => {
+          btn.tabIndex = idx === activeIdx ? 0 : -1;
+        });
+        wasVisible = true;
+      }
     },
   };
 }

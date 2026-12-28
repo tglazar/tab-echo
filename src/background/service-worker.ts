@@ -7,7 +7,6 @@ import {
   saveSettings,
 } from '../shared/settings';
 import {
-  POPUP_CACHE_KEY,
   type CloseTabResult,
   type ExtensionMessage,
   type ExtensionResponse,
@@ -19,11 +18,14 @@ import {
   buildPopupState,
   closeDuplicates,
   closeTabs,
+  discardInactiveTabs,
+  discardTabs,
   groupSelectedTabs,
   groupTabsByDomain,
   handleCloseFeedback,
   highlightDuplicatesForTab,
   highlightTabs,
+  invalidatePopupCache,
   maybeAutoDedup,
   resolveWindowIncognito,
   saveAndCloseTabs,
@@ -67,16 +69,11 @@ import {
 
 let suppressNextSyncChange = false;
 
-function invalidatePopupCache(): void {
-  if (!chrome.storage?.local?.remove) return;
-  void chrome.storage.local.remove(POPUP_CACHE_KEY).catch(() => {});
-}
-
 async function applySettingsSideEffects(
   nextSettings: TabEchoSettings,
   prevSettings?: TabEchoSettings
 ): Promise<void> {
-  invalidatePopupCache();
+  await invalidatePopupCache();
   if (!prevSettings || prevSettings.openSurface !== nextSettings.openSurface) {
     await syncActionSurface(nextSettings);
   }
@@ -164,6 +161,14 @@ async function handleMessage(message: ExtensionMessage): Promise<ExtensionRespon
     case 'SET_TABS_PINNED': {
       const data = await setTabsPinned(message.tabIds, message.pinned);
       await refreshBadge(true);
+      return { ok: true, data };
+    }
+    case 'DISCARD_TABS': {
+      const data = await discardTabs(message.tabIds);
+      return { ok: true, data };
+    }
+    case 'DISCARD_INACTIVE_TABS': {
+      const data = await discardInactiveTabs(message.windowId);
       return { ok: true, data };
     }
     case 'RESTORE_CLOSED_TABS': {
@@ -265,6 +270,10 @@ async function handleMessage(message: ExtensionMessage): Promise<ExtensionRespon
       }
       await applySettingsSideEffects(saved, current);
       return { ok: true, data: saved };
+    }
+    default: {
+      const unknownType = (message as { type?: unknown })?.type;
+      return { ok: false, error: `Unsupported message type: ${String(unknownType)}` };
     }
   }
 }

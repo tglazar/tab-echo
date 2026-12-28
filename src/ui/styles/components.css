@@ -182,7 +182,8 @@
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  padding: 1px 6.5px;
+  padding: 0 6px;
+  border: 1px solid transparent;
   border-radius: var(--radius-pill);
   font-size: 10.5px;
   font-weight: 600;
@@ -214,6 +215,16 @@
 .pill--neutral {
   background: var(--surface-alt);
   color: var(--text-muted);
+}
+
+.pill--sleeping {
+  background: color-mix(in srgb, var(--text-muted) 10%, var(--surface));
+  color: var(--text-muted);
+}
+
+.pill--frozen {
+  background: color-mix(in srgb, var(--brand) 12%, var(--surface));
+  color: var(--brand-ink);
 }
 
 /* Toggle switch (native checkbox with role="switch") */
@@ -416,6 +427,23 @@
 
 .tab-row--selected {
   background: color-mix(in srgb, var(--brand-soft) 55%, transparent);
+}
+
+.tab-row--discarded .tab-row__favicon-wrap {
+  border: 1px dashed var(--border-strong);
+}
+
+.tab-row--discarded .tab-row__favicon,
+.tab-row--discarded .tab-row__favicon-fallback {
+  opacity: 0.65;
+}
+
+.tab-row--discarded .tab-row__title {
+  color: var(--text-muted);
+}
+
+.tab-row--frozen .tab-row__favicon-wrap {
+  border: 1px dotted var(--brand);
 }
 
 .tab-row--selected.tab-row--kbd-focused,
@@ -1073,6 +1101,22 @@
 }
 
 @media (forced-colors: active) {
+  .pill {
+    border-color: CanvasText;
+  }
+
+  .pill--sleeping {
+    border-style: dashed;
+  }
+
+  .pill--frozen {
+    border-style: dotted;
+  }
+
+  .tab-row--discarded .tab-row__favicon-fallback {
+    opacity: 1;
+  }
+
   .tab-row--kbd-focused {
     outline: 2px solid Highlight;
     outline-offset: -2px;
@@ -1194,6 +1238,12 @@
 
   .bulk-bar__btn {
     border-color: ButtonText;
+  }
+
+  .bulk-bar__btn[aria-disabled='true'] {
+    color: GrayText;
+    border-color: GrayText;
+    opacity: 1;
   }
 
   .bulk-bar__sep {

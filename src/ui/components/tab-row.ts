@@ -4,7 +4,7 @@ import { t } from '../../shared/i18n';
 import type { TabSnapshot } from '../../shared/types';
 import { extractHostname, formatDisplayUrl } from '../../shared/url-normalizer';
 import { createButton } from './button';
-import { createHighlightedText, el } from './dom';
+import { createHighlightedText, createIcon, el } from './dom';
 
 export interface TabRowOptions {
   tab: TabSnapshot;
@@ -98,6 +98,21 @@ export function createTabRow(options: TabRowOptions): HTMLElement {
   if (options.isProtected && !tab.pinned && !tab.audible && !isInSplitView(tab)) {
     pills.push(el('span', { className: 'pill pill--neutral', text: t('tab.protected') }));
   }
+  if (tab.discarded) {
+    pills.push(
+      el('span', { className: 'pill pill--sleeping', title: t('tab.discardedTitle') }, [
+        createIcon('moon', 10),
+        el('span', { className: 'pill__label', text: t('tab.discarded') }),
+      ])
+    );
+  } else if (tab.frozen) {
+    pills.push(
+      el('span', { className: 'pill pill--frozen', title: t('tab.frozenTitle') }, [
+        createIcon('snowflake', 10),
+        el('span', { className: 'pill__label', text: t('tab.frozen') }),
+      ])
+    );
+  }
   if (options.duplicateCount && options.duplicateCount > 1) {
     pills.push(
       el('span', {
@@ -143,12 +158,17 @@ export function createTabRow(options: TabRowOptions): HTMLElement {
       })
     : null;
 
+  const pillsId = pills.length > 0 ? `tab-row-pills-${tab.id}` : undefined;
+
   const mainBtn = el(
     'button',
     {
       className: 'tab-row__main',
       title: t('tab.switchTitle', { title: titleText, url: tab.url }),
-      attrs: { type: 'button' },
+      attrs: {
+        type: 'button',
+        'aria-describedby': pillsId,
+      },
     },
     [
       options.hideFavicon ? createIndexMarker(tab, options.isKeeper) : createFavicon(tab),
@@ -205,6 +225,8 @@ export function createTabRow(options: TabRowOptions): HTMLElement {
   const rowClasses = ['tab-row'];
   if (options.hideUrl) rowClasses.push('tab-row--compact');
   if (options.selected) rowClasses.push('tab-row--selected');
+  if (tab.discarded) rowClasses.push('tab-row--discarded');
+  else if (tab.frozen) rowClasses.push('tab-row--frozen');
 
   const rowChildren: HTMLElement[] = [];
   if (options.onToggleSelect) {
@@ -244,7 +266,7 @@ export function createTabRow(options: TabRowOptions): HTMLElement {
     rowChildren
   );
   if (pills.length > 0) {
-    row.append(el('div', { className: 'tab-row__pills' }, pills));
+    row.append(el('div', { id: pillsId, className: 'tab-row__pills' }, pills));
   }
   row.append(actions);
   return row;

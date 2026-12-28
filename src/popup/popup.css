@@ -1026,16 +1026,35 @@ html.density-compact .dup-card__list .history-row + .history-row::before {
     padding: 0 6px;
     gap: 3px;
   }
+
+  .pill--sleeping,
+  .pill--frozen {
+    padding: 2px 5px;
+    gap: 0;
+  }
+
+  .pill--sleeping .pill__label,
+  .pill--frozen .pill__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
 }
 
-/* Keep all 6 bulk actions on a single row in the 460px popup as well as narrow sidebars */
-@media (max-width: 480px) {
+/* Keep all 7 bulk actions on a single row in the 460px popup as well as narrow sidebars */
+@media (max-width: 520px) {
   .bulk-bar__btn-label--collapsible {
     display: none;
   }
 }
 
-@media (max-width: 340px) {
+@media (max-width: 390px) {
   .bulk-bar__btn-label--collapsible-sm,
   .bulk-bar__sep {
     display: none;
@@ -1043,6 +1062,12 @@ html.density-compact .dup-card__list .history-row + .history-row::before {
 
   .bulk-bar__btn {
     padding: 0 5px;
+  }
+}
+
+@media (max-width: 330px) {
+  .bulk-bar__btn-label--collapsible-xs {
+    display: none;
   }
 }
 
