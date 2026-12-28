@@ -102,6 +102,11 @@ export const PL_MESSAGES: Record<keyof typeof EN_MESSAGES, string> = {
   'export.md.duplicatesTitle': '# TabEcho — Duplikaty ({groups}, {tabs})',
   'export.md.selectedTitle': '# TabEcho — Zaznaczone karty ({count})',
   'export.md.openTitle': '# TabEcho — Otwarte karty ({count})',
+  'export.sessionsError.empty': 'Plik importu jest pusty',
+  'export.sessionsError.invalidFormat': 'Nieprawidłowy format pliku zapisanych sesji',
+  'export.sessionsError.wrongSchema':
+    'Nieobsługiwany format JSON — oczekiwano eksportu sesji lub kart TabEcho',
+  'export.sessionsError.noValidUrls': 'Nie znaleziono żadnych poprawnych adresów URL do zapisania',
 
   // Background: context menus & badge
   'menu.openSidePanel': 'Otwórz w panelu bocznym',
@@ -447,6 +452,17 @@ export const PL_MESSAGES: Record<keyof typeof EN_MESSAGES, string> = {
   'cmd.exportDupJson.label': 'Eksportuj duplikaty jako JSON (.json)',
   'cmd.exportDupJson.desc': 'Pobierz {count} jako plik .json',
   'cmd.exportDup.empty': 'Brak grup duplikatów do eksportu',
+  'cmd.exportSessionsJson.label': 'Eksportuj zapisane sesje jako JSON (.json)',
+  'cmd.exportSessionsJson.desc': 'Pobierz {count} jako pełną kopię zapasową',
+  'cmd.exportSessionsOneTab.label': 'Eksportuj zapisane sesje dla OneTab (.txt)',
+  'cmd.exportSessionsOneTab.desc': 'Pobierz {count} w formacie URL | Tytuł',
+  'cmd.exportSessionsUrls.label': 'Eksportuj zapisane sesje jako listę URL (.txt)',
+  'cmd.exportSessionsUrls.desc': 'Pobierz adresy URL z {count}',
+  'cmd.exportSessions.empty': 'Brak zapisanych sesji do eksportu',
+  'cmd.importSessions.label': 'Importuj zapisane sesje (.json / .txt / .md)',
+  'cmd.importSessions.sidePanelDesc': 'Wczytaj plik TabEcho JSON, OneTab, listę URL lub Markdown',
+  'cmd.importSessions.popupDesc':
+    'Otwórz ustawienia, aby zaimportować JSON, OneTab, URL lub Markdown',
   'cmd.openOptions.label': 'Otwórz ustawienia',
   'cmd.openOptions.desc': 'Konfiguracja reguł dopasowania, wyjątków i whitelisty',
 
@@ -467,6 +483,9 @@ export const PL_MESSAGES: Record<keyof typeof EN_MESSAGES, string> = {
   'saved.emptySearchTitle': 'Brak pasujących sesji',
   'saved.emptySearchDesc': 'Żadna zapisana sesja ani karta nie pasuje do frazy „{query}”.',
   'saved.summary': '{sessions} · {tabs}',
+  'saved.skipOpenLabel': 'Pomiń otwarte',
+  'saved.skipOpenTitle':
+    'Pomija adresy URL, które są już otwarte (zgodnie z trybem porównywania URL), a dla pojedynczej karty przełącza na istniejącą',
   'saved.saveWindowBtn': 'Zapisz okno',
   'saved.open': 'Otwórz',
   'saved.openAll': 'Otwórz wszystko',
@@ -483,6 +502,11 @@ export const PL_MESSAGES: Record<keyof typeof EN_MESSAGES, string> = {
   'saved.renameInputAria': 'Nazwa sesji',
   'saved.deleteTitle': 'Usuń zapisaną sesję',
   'saved.deleteAria': 'Usuń zapisaną sesję {title}',
+  'saved.exportBtnTitle': 'Eksportuj zapisane sesje (.json)',
+  'saved.exportBtnAria': 'Eksportuj zapisane sesje jako JSON',
+  'saved.importBtnTitle': 'Importuj zapisane sesje (.json / .txt / .md)',
+  'saved.importBtnAria': 'Importuj zapisane sesje z pliku',
+  'saved.importBtnLabel': 'Importuj',
   'saved.openTabTitle': 'Otwórz kartę: {title}\n{url}',
   'saved.openTabSr': 'Otwórz kartę: ',
   'toast.savedAndClosed': 'Zapisano i zamknięto {count}',
@@ -491,8 +515,22 @@ export const PL_MESSAGES: Record<keyof typeof EN_MESSAGES, string> = {
   'toast.savedTruncatedSuffix': '{base} (limit {max} kart)',
   'toast.incognitoCannotSave': 'Kart w trybie incognito nie można zapisać na dysku',
   'toast.noTabsToSave': 'Brak kart do zapisania',
+  'toast.noSessionsToExport': 'Brak zapisanych sesji do wyeksportowania',
+  'toast.exportedSessions': 'Wyeksportowano {sessions} ({filename})',
+  'toast.copiedSessions': 'Skopiowano {sessions} ({tabs})',
+  'toast.importedSessions': 'Zaimportowano {sessions} ({tabs})',
+  'toast.importSkippedSuffix': '{base} (pominięto {count})',
+  'toast.importTruncatedSuffix': '{base} (limit {max} sesji)',
+  'toast.importAllDuplicates': 'Wszystkie sesje z tego pliku są już zapisane',
+  'toast.importLimitReached': 'Osiągnięto limit zapisanych sesji (maks. {max})',
+  'toast.undoneImport': 'Cofnięto import {count}',
   'toast.viewSaved': 'Zobacz',
   'toast.openedSavedTabs': 'Otwarto {count}',
+  'toast.openedSavedTabsSkipped': 'Otwarto {count} (pominięto {skipped})',
+  'toast.allSavedTabsAlreadyOpen': 'Wszystkie karty są już otwarte (pominięto {count})',
+  'toast.switchedToOpenTab': 'Przełączono na już otwartą kartę',
+  'toast.skipOpenEnabled': 'Włączono pomijanie otwartych kart',
+  'toast.skipOpenDisabled': 'Wyłączono pomijanie otwartych kart',
   'toast.renamedSession': 'Zmieniono nazwę sesji',
   'toast.deletedSession': 'Usunięto zapisaną sesję',
   'toast.restoredDeletedSession': 'Przywrócono zapisaną sesję',
@@ -500,6 +538,8 @@ export const PL_MESSAGES: Record<keyof typeof EN_MESSAGES, string> = {
   'error.openSession': 'Nie udało się otworzyć zapisanej sesji.',
   'error.renameSession': 'Nie udało się zmienić nazwy sesji.',
   'error.deleteSession': 'Nie udało się usunąć sesji.',
+  'error.importSessions': 'Nie udało się zaimportować zapisanych sesji.',
+  'error.exportSessions': 'Nie udało się wyeksportować zapisanych sesji.',
   'cmd.viewSaved.label': 'Widok: Zapisane sesje',
   'cmd.viewSaved.desc': 'Przeglądaj i otwieraj {count}',
   'cmd.viewSaved.empty': 'Brak zapisanych sesji',
@@ -508,6 +548,11 @@ export const PL_MESSAGES: Record<keyof typeof EN_MESSAGES, string> = {
   'cmd.saveWindowSession.label': 'Zapisz bieżące okno jako sesję',
   'cmd.saveWindowSession.desc': 'Zapisz {count} lokalnie bez zamykania',
   'cmd.saveWindowSession.empty': 'Brak zwykłych kart do zapisania w tym oknie',
+  'cmd.toggleSkipOpen.enable': 'Włącz pomijanie otwartych kart przy przywracaniu',
+  'cmd.toggleSkipOpen.disable': 'Wyłącz pomijanie otwartych kart przy przywracaniu',
+  'cmd.toggleSkipOpen.enableDesc': 'Pomijaj już otwarte adresy URL podczas przywracania sesji',
+  'cmd.toggleSkipOpen.disableDesc':
+    'Otwieraj wszystkie karty, nawet jeśli ich adres jest już otwarty',
 
   // Options page
   'options.pageTitle': 'TabEcho — Ustawienia',
@@ -582,6 +627,9 @@ export const PL_MESSAGES: Record<keyof typeof EN_MESSAGES, string> = {
   'options.automation.focusLabel': 'Przełącz na istniejącą kartę',
   'options.automation.focusDesc':
     'Po zamknięciu nowego duplikatu automatycznie przenieś fokus na otwartą już kartę.',
+  'options.automation.skipOpenLabel': 'Pomijaj już otwarte karty przy przywracaniu sesji',
+  'options.automation.skipOpenDesc':
+    'Używa wybranego trybu porównywania URL i przełącza na istniejącą kartę przy otwieraniu pojedynczej karty.',
 
   // Options: Grouping card
   'options.grouping.title': 'Grupowanie według domeny',
@@ -619,6 +667,14 @@ export const PL_MESSAGES: Record<keyof typeof EN_MESSAGES, string> = {
   'options.backup.copyBtn': 'Kopiuj',
   'options.backup.noDuplicates': 'Brak duplikatów do wyeksportowania',
   'options.backup.noTabs': 'Brak otwartych kart do wyeksportowania',
+  'options.backup.sessionsLabel': 'Zapisane sesje',
+  'options.backup.sessionsHint':
+    'Eksportuj sesje jako JSON, format OneTab lub listę URL albo importuj z JSON, OneTab, URL czy Markdown (maks. 1 MB).',
+  'options.backup.sessionsFormatAria': 'Format eksportu zapisanych sesji',
+  'options.backup.sessionsFormatJson': 'JSON (.json)',
+  'options.backup.sessionsFormatOneTab': 'OneTab (.txt)',
+  'options.backup.sessionsFormatUrls': 'Lista URL (.txt)',
+  'options.backup.importSessionsBtn': 'Importuj (.json / .txt / .md)',
 
   // Options: Shortcuts card
   'options.shortcuts.title': 'Skróty klawiszowe',
@@ -658,5 +714,9 @@ export const PL_PLURALS: Record<keyof typeof EN_PLURALS, PluralForms> = {
   markdownLink: ['link Markdown', 'linki Markdown', 'linków Markdown'],
   selectedFem: ['zaznaczona', 'zaznaczone', 'zaznaczonych'],
   session: ['sesja', 'sesje', 'sesji'],
+  sessionAcc: ['sesję', 'sesje', 'sesji'],
   savedSession: ['zapisaną sesję', 'zapisane sesje', 'zapisanych sesji'],
+  savedSessionGen: ['zapisanej sesji', 'zapisanych sesji', 'zapisanych sesji'],
+  alreadyOpen: ['już otwartą', 'już otwarte', 'już otwartych'],
+  line: ['linię', 'linie', 'linii'],
 };

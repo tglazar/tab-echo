@@ -2,6 +2,7 @@ import { t, tCount } from '../shared/i18n';
 import { MAX_SESSION_TITLE_LEN, type SavedSession } from '../shared/types';
 import { createButton } from '../ui/components/button';
 import { createHighlightedText, createIcon, el } from '../ui/components/dom';
+import { createToggleRow } from '../ui/components/toggle-switch';
 import { formatExactDateTime, formatRelativeTime } from '../ui/time';
 import { getFilteredSavedSessions, type UiState } from './state';
 
@@ -11,7 +12,11 @@ export interface RenderSavedViewParams {
   hasQuery: boolean;
   canSaveCurrentWindow: boolean;
   isIncognitoWindow: boolean;
+  skipAlreadyOpenOnRestore: boolean;
+  onToggleSkipAlreadyOpen: (enabled: boolean) => void;
   onSaveCurrentWindow: () => void;
+  onExportSessions: () => void;
+  onImportSessions: () => void;
   onRestoreSavedSession: (
     sessionId: string,
     options?: { tabIds?: string[]; openInNewWindow?: boolean }
@@ -35,7 +40,11 @@ export function renderSavedView(params: RenderSavedViewParams): Node[] {
     hasQuery,
     canSaveCurrentWindow,
     isIncognitoWindow,
+    skipAlreadyOpenOnRestore,
+    onToggleSkipAlreadyOpen,
     onSaveCurrentWindow,
+    onExportSessions,
+    onImportSessions,
     onRestoreSavedSession,
     onStartRenameSession,
     onCommitRenameSession,
@@ -66,7 +75,20 @@ export function renderSavedView(params: RenderSavedViewParams): Node[] {
       onClick: onSaveCurrentWindow,
     });
     cta.dataset.savedAction = 'save-window-empty';
-    empty.append(cta);
+
+    const importEmptyBtn = createButton({
+      label: t('saved.importBtnLabel'),
+      icon: 'upload',
+      variant: 'secondary',
+      size: 'sm',
+      disabled: ui.busy,
+      title: t('saved.importBtnTitle'),
+      ariaLabel: t('saved.importBtnAria'),
+      onClick: onImportSessions,
+    });
+    importEmptyBtn.dataset.savedAction = 'import-sessions-empty';
+
+    empty.append(el('div', { className: 'saved-empty__actions' }, [cta, importEmptyBtn]));
     return [empty];
   }
 
@@ -85,11 +107,36 @@ export function renderSavedView(params: RenderSavedViewParams): Node[] {
   const nodes: Node[] = [];
   if (!hasQuery) {
     const totalTabs = sessions.reduce((sum, session) => sum + session.tabs.length, 0);
+    const exportBtn = createButton({
+      icon: 'download',
+      iconSize: 13,
+      variant: 'icon',
+      size: 'xs',
+      disabled: ui.busy,
+      title: t('saved.exportBtnTitle'),
+      ariaLabel: t('saved.exportBtnAria'),
+      onClick: onExportSessions,
+    });
+    exportBtn.dataset.savedAction = 'export-sessions';
+
+    const importBtn = createButton({
+      icon: 'upload',
+      iconSize: 13,
+      variant: 'icon',
+      size: 'xs',
+      disabled: ui.busy,
+      title: t('saved.importBtnTitle'),
+      ariaLabel: t('saved.importBtnAria'),
+      onClick: onImportSessions,
+    });
+    importBtn.dataset.savedAction = 'import-sessions';
+
     const saveBtn = createButton({
       label: t('saved.saveWindowBtn'),
       icon: 'bookmark-plus',
       variant: 'ghost',
       size: 'xs',
+      className: 'saved-summary__save-btn',
       disabled: ui.busy || !canSaveCurrentWindow,
       title: canSaveCurrentWindow ? t('saved.emptyAction') : t('toast.incognitoCannotSave'),
       onClick: onSaveCurrentWindow,
@@ -104,10 +151,23 @@ export function renderSavedView(params: RenderSavedViewParams): Node[] {
             tabs: tCount(totalTabs, 'tabNom'),
           }),
         }),
-        el('div', { className: 'history-summary__actions' }, [saveBtn]),
+        el('div', { className: 'history-summary__actions' }, [exportBtn, importBtn, saveBtn]),
       ])
     );
   }
+
+  const skipOpenToggle = createToggleRow({
+    id: 'saved-skip-open-toggle',
+    label: t('saved.skipOpenLabel'),
+    checked: skipAlreadyOpenOnRestore,
+    compact: true,
+    disabled: ui.busy,
+    onChange: onToggleSkipAlreadyOpen,
+  });
+  skipOpenToggle.element.title = t('saved.skipOpenTitle');
+  skipOpenToggle.input.title = t('saved.skipOpenTitle');
+  skipOpenToggle.input.dataset.savedAction = 'toggle-skip-open';
+  nodes.push(el('div', { className: 'saved-options-strip' }, [skipOpenToggle.element]));
 
   for (const match of filtered) {
     const { session, titleIndices, tabs, partialTabMatch } = match;

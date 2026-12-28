@@ -2,15 +2,26 @@ import { describe, expect, it } from 'vite-plus/test';
 import {
   MAX_IMPORT_FILE_BYTES,
   MAX_SYNC_SETTINGS_BYTES,
+  SESSIONS_EXPORT_SCHEMA,
+  SESSIONS_EXPORT_VERSION,
   SETTINGS_BACKUP_SCHEMA,
   TABS_EXPORT_SCHEMA,
   buildExportFilename,
+  formatSavedSessionsExport,
   formatTabsExport,
+  parseSavedSessionsImport,
   parseSettingsBackup,
   serializeSettingsBackup,
 } from '../src/shared/export-import';
 import { DEFAULT_SETTINGS } from '../src/shared/settings';
-import type { DuplicateGroup, TabEchoSettings, TabSnapshot } from '../src/shared/types';
+import {
+  MAX_SAVED_SESSIONS,
+  MAX_TABS_PER_SESSION,
+  type DuplicateGroup,
+  type SavedSession,
+  type TabEchoSettings,
+  type TabSnapshot,
+} from '../src/shared/types';
 
 function makeTab(overrides: Partial<TabSnapshot> & { id: number; url: string }): TabSnapshot {
   return {
@@ -35,6 +46,7 @@ describe('settings backup serialization & parsing', () => {
       matchMode: 'strip-tracking',
       keepStrategy: 'last-accessed',
       protectSplitView: false,
+      skipAlreadyOpenOnRestore: false,
       whitelistDomains: ['mail.google.com', 'localhost'],
       domainGrouping: {
         enabled: true,
@@ -91,6 +103,9 @@ describe('settings backup serialization & parsing', () => {
     expect(parseSettingsBackup(JSON.stringify({ theme: { colors: {} } })).ok).toBe(false);
     expect(parseSettingsBackup(JSON.stringify({ language: 'de' })).ok).toBe(false);
     expect(parseSettingsBackup(JSON.stringify({ protectSplitView: 'nope' })).ok).toBe(false);
+    expect(parseSettingsBackup(JSON.stringify({ skipAlreadyOpenOnRestore: 'nope' })).ok).toBe(
+      false
+    );
     expect(parseSettingsBackup(' '.repeat(MAX_IMPORT_FILE_BYTES + 1)).ok).toBe(false);
     expect(parseSettingsBackup('', 'en')).toEqual({ ok: false, error: 'Backup file is empty' });
     expect(parseSettingsBackup('', 'pl')).toEqual({
@@ -222,5 +237,335 @@ describe('tabs & duplicates export formatting', () => {
     expect(buildExportFilename('selected-tabs', 'txt', localDate)).toBe(
       'tabecho-selected-tabs-2026-12-22.txt'
     );
+    expect(buildExportFilename('sessions', 'json', localDate)).toBe(
+      'tabecho-sessions-2026-12-22.json'
+    );
+  });
+});
+
+describe('saved sessions export & import', () => {
+  const sampleSessions: SavedSession[] = [
+    {
+      id: 's-1',
+      title: 'Research',
+      createdAt: 2000,
+      updatedAt: 2500,
+      tabs: [
+        {
+          id: 's-1:0',
+          url: 'https://github.com/tglazar/tab-echo',
+          title: 'TabEcho | Repo\nLine 2\tTab',
+          pinned: true,
+        },
+        {
+          id: 's-1:1',
+          url: 'https://developer.chrome.com/docs/extensions',
+          pinned: false,
+        },
+      ],
+    },
+    {
+      id: 's-2',
+      title: 'Reading',
+      createdAt: 1000,
+      updatedAt: 1000,
+      tabs: [
+        {
+          id: 's-2:0',
+          url: 'https://example.org/article',
+          title: 'Article | Example | Blog',
+          pinned: false,
+        },
+      ],
+    },
+  ];
+
+  it('round-trips JSON backup envelope preserving ids, titles, timestamps, and pinned state', () => {
+    const exported = formatSavedSessionsExport({
+      sessions: sampleSessions,
+      format: 'json',
+      exportedAt: new Date('2026-12-28T10:00:00.000Z'),
+    });
+    expect(exported.extension).toBe('json');
+    expect(exported.mimeType).toBe('application/json;charset=utf-8');
+    expect(exported.sessionCount).toBe(2);
+    expect(exported.tabCount).toBe(3);
+
+    const envelope = JSON.parse(exported.content) as {
+      schema: string;
+      version: number;
+      exportedAt: string;
+      sessionCount: number;
+      tabCount: number;
+      sessions: SavedSession[];
+    };
+    expect(envelope.schema).toBe(SESSIONS_EXPORT_SCHEMA);
+    expect(envelope.version).toBe(SESSIONS_EXPORT_VERSION);
+    expect(envelope.exportedAt).toBe('2026-12-28T10:00:00.000Z');
+    expect(envelope.sessions[0]!.tabs[0]!.title).toBe('TabEcho | Repo Line 2 Tab');
+
+    const parsed = parseSavedSessionsImport(exported.content);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.format).toBe('json');
+      expect(parsed.preserveIds).toBe(true);
+      expect(parsed.skippedLines).toBe(0);
+      expect(parsed.sessions).toHaveLength(2);
+      expect(parsed.sessions[0]!.id).toBe('s-1');
+      expect(parsed.sessions[0]!.tabs[0]!.pinned).toBe(true);
+    }
+  });
+
+  it('exports empty content cleanly for 0 sessions across all formats', () => {
+    expect(formatSavedSessionsExport({ sessions: [], format: 'json' })).toEqual({
+      content: '',
+      sessionCount: 0,
+      tabCount: 0,
+      mimeType: 'application/json;charset=utf-8',
+      extension: 'json',
+    });
+    expect(formatSavedSessionsExport({ sessions: [], format: 'onetab' })).toEqual({
+      content: '',
+      sessionCount: 0,
+      tabCount: 0,
+      mimeType: 'text/plain;charset=utf-8',
+      extension: 'txt',
+    });
+    expect(formatSavedSessionsExport({ sessions: [], format: 'urls' })).toEqual({
+      content: '',
+      sessionCount: 0,
+      tabCount: 0,
+      mimeType: 'text/plain;charset=utf-8',
+      extension: 'txt',
+    });
+  });
+
+  it('exports and re-imports OneTab multi-group text preserving titles containing |', () => {
+    const exported = formatSavedSessionsExport({
+      sessions: sampleSessions,
+      format: 'onetab',
+    });
+    expect(exported.extension).toBe('txt');
+    expect(exported.content).toBe(
+      'https://github.com/tglazar/tab-echo | TabEcho | Repo Line 2 Tab\n' +
+        'https://developer.chrome.com/docs/extensions\n\n' +
+        'https://example.org/article | Article | Example | Blog\n'
+    );
+
+    const parsed = parseSavedSessionsImport(exported.content, { now: 5000 });
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.format).toBe('onetab');
+      expect(parsed.preserveIds).toBe(false);
+      expect(parsed.skippedLines).toBe(0);
+      expect(parsed.sessions).toHaveLength(2);
+      expect(parsed.sessions[0]!.tabs[0]!.title).toBe('TabEcho | Repo Line 2 Tab');
+      expect(parsed.sessions[0]!.tabs[1]!.title).toBeUndefined();
+      expect(parsed.sessions[1]!.tabs[0]!.title).toBe('Article | Example | Blog');
+      expect(parsed.sessions[0]!.createdAt).toBeGreaterThan(parsed.sessions[1]!.createdAt);
+    }
+  });
+
+  it('exports and re-imports plain URL lists separated by blank lines', () => {
+    const exported = formatSavedSessionsExport({
+      sessions: sampleSessions,
+      format: 'urls',
+    });
+    expect(exported.content).toBe(
+      'https://github.com/tglazar/tab-echo\n' +
+        'https://developer.chrome.com/docs/extensions\n\n' +
+        'https://example.org/article\n'
+    );
+
+    const parsed = parseSavedSessionsImport(exported.content, { now: 9000 });
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.format).toBe('urls');
+      expect(parsed.preserveIds).toBe(false);
+      expect(parsed.sessions).toHaveLength(2);
+      expect(parsed.sessions[0]!.title).toBe('github.com + 1');
+      expect(parsed.sessions[1]!.title).toBe('example.org');
+    }
+  });
+
+  it('imports raw SavedSession[] array and tabecho-tabs export as a single session', () => {
+    const rawArray = JSON.stringify(sampleSessions);
+    const parsedArr = parseSavedSessionsImport(rawArray);
+    expect(parsedArr.ok).toBe(true);
+    if (parsedArr.ok) {
+      expect(parsedArr.format).toBe('json');
+      expect(parsedArr.preserveIds).toBe(true);
+      expect(parsedArr.sessions).toHaveLength(2);
+    }
+
+    const tabsExport = JSON.stringify({
+      schema: TABS_EXPORT_SCHEMA,
+      version: 1,
+      exportedAt: '2026-12-28T10:00:00.000Z',
+      scope: 'all',
+      tabCount: 2,
+      tabs: [
+        { title: 'One', url: 'https://one.example/', windowId: 1, pinned: true, groupId: -1 },
+        { title: 'Evil', url: 'javascript:alert(1)', windowId: 1, pinned: false, groupId: -1 },
+        { title: 'Two', url: 'https://two.example/', windowId: 1, pinned: false, groupId: -1 },
+      ],
+    });
+    const parsedTabs = parseSavedSessionsImport(tabsExport, { fallbackTitle: 'Imported Tabs' });
+    expect(parsedTabs.ok).toBe(true);
+    if (parsedTabs.ok) {
+      expect(parsedTabs.format).toBe('json');
+      expect(parsedTabs.preserveIds).toBe(false);
+      expect(parsedTabs.skippedLines).toBe(1);
+      expect(parsedTabs.sessions).toHaveLength(1);
+      expect(parsedTabs.sessions[0]!.tabs).toHaveLength(2);
+      expect(parsedTabs.sessions[0]!.tabs[0]!.pinned).toBe(true);
+    }
+  });
+
+  it('imports Markdown link lists (including escaped brackets and bare links)', () => {
+    const md =
+      '[First \\[Draft\\]](https://github.com/a%281%29/pulls)\n' +
+      '- [Second](<https://example.org/wiki/Foo_(bar)>)\n' +
+      '* [Bad JS](javascript:alert(1))\n\n' +
+      '1. [Third](https://docs.example.com/guide)\n';
+    const parsed = parseSavedSessionsImport(md);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.preserveIds).toBe(false);
+      expect(parsed.skippedLines).toBe(1);
+      expect(parsed.sessions).toHaveLength(2);
+      expect(parsed.sessions[0]!.tabs).toEqual([
+        {
+          id: expect.any(String),
+          url: 'https://github.com/a%281%29/pulls',
+          title: 'First [Draft]',
+          pinned: false,
+        },
+        {
+          id: expect.any(String),
+          url: 'https://example.org/wiki/Foo_(bar)',
+          title: 'Second',
+          pinned: false,
+        },
+      ]);
+      expect(parsed.sessions[1]!.tabs[0]!.url).toBe('https://docs.example.com/guide');
+    }
+  });
+
+  it('handles UTF-8 BOM and CRLF line endings', () => {
+    const raw = '\uFEFFhttps://a.example/ | Alpha\r\n\r\nhttps://b.example/ | Beta\r\n';
+    const parsed = parseSavedSessionsImport(raw);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.format).toBe('onetab');
+      expect(parsed.sessions).toHaveLength(2);
+    }
+  });
+
+  it('strictly rejects disallowed schemes, oversize files, empty/corrupt inputs, and wrong schemas', () => {
+    expect(parseSavedSessionsImport('', { locale: 'en' }).ok).toBe(false);
+    expect(parseSavedSessionsImport('   \n\n  ', { locale: 'pl' })).toEqual({
+      ok: false,
+      error: 'Plik importu jest pusty',
+    });
+    expect(parseSavedSessionsImport('{broken').ok).toBe(false);
+    expect(parseSavedSessionsImport('a'.repeat(MAX_IMPORT_FILE_BYTES + 1)).ok).toBe(false);
+    expect(
+      parseSavedSessionsImport(
+        'javascript:alert(1)\ndata:text/html,<h1>x</h1>\nvbscript:msg\nchrome://quit\nchrome:///quit\nabout:crash\nnote: buy milk\nlocalhost:3000/app\nC:\\Users\\a.txt\nmailto:user@example.com\nsteam://run/123\nview-source:javascript:alert(1)\nhttps://example.com/path - Title'
+      ).ok
+    ).toBe(false);
+    expect(
+      parseSavedSessionsImport(
+        JSON.stringify({ schema: SETTINGS_BACKUP_SCHEMA, version: 1, settings: {} })
+      ).ok
+    ).toBe(false);
+    expect(
+      parseSavedSessionsImport(
+        JSON.stringify({ schema: SESSIONS_EXPORT_SCHEMA, version: 99, sessions: sampleSessions })
+      ).ok
+    ).toBe(false);
+    expect(
+      parseSavedSessionsImport(
+        JSON.stringify({ schema: SESSIONS_EXPORT_SCHEMA, version: 1, sessions: [] })
+      ).ok
+    ).toBe(false);
+  });
+
+  it('caps imported tabs per session and total sessions at configured limits', () => {
+    const manyUrls = Array.from(
+      { length: MAX_TABS_PER_SESSION + 5 },
+      (_, i) => `https://example.com/${i}`
+    ).join('\n');
+    const parsedTabs = parseSavedSessionsImport(manyUrls);
+    expect(parsedTabs.ok).toBe(true);
+    if (parsedTabs.ok) {
+      expect(parsedTabs.sessions[0]!.tabs).toHaveLength(MAX_TABS_PER_SESSION);
+      expect(parsedTabs.skippedLines).toBe(5);
+    }
+
+    const manySessions = Array.from(
+      { length: MAX_SAVED_SESSIONS + 3 },
+      (_, i) => `https://site-${i}.example/`
+    ).join('\n\n');
+    const parsedSessions = parseSavedSessionsImport(manySessions);
+    expect(parsedSessions.ok).toBe(true);
+    if (parsedSessions.ok) {
+      expect(parsedSessions.sessions).toHaveLength(MAX_SAVED_SESSIONS);
+      expect(parsedSessions.skippedLines).toBe(3);
+    }
+  });
+
+  it('preserves raw URLs containing | and ignores Markdown headings without skippedLines', () => {
+    const fontsUrl = 'https://fonts.googleapis.com/css?family=Roboto|Open+Sans';
+    const input = `# TabEcho — Open tabs (2)\n## fonts.googleapis.com (2×)\n${fontsUrl}\nhttps://example.com/a | Custom | Title\n`;
+    const parsed = parseSavedSessionsImport(input);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.skippedLines).toBe(0);
+      expect(parsed.sessions).toHaveLength(1);
+      expect(parsed.sessions[0]!.tabs).toEqual([
+        { id: expect.any(String), url: fontsUrl, pinned: false },
+        {
+          id: expect.any(String),
+          url: 'https://example.com/a',
+          title: 'Custom | Title',
+          pinned: false,
+        },
+      ]);
+    }
+  });
+
+  it('keeps the newest MAX_SAVED_SESSIONS when importing ascending JSON arrays or envelopes', () => {
+    const ascending: SavedSession[] = Array.from({ length: MAX_SAVED_SESSIONS + 5 }, (_, i) => ({
+      id: `s-${i}`,
+      title: `Session ${i}`,
+      createdAt: 1000 + i,
+      updatedAt: 1000 + i,
+      tabs: [{ id: `s-${i}:0`, url: `https://example-${i}.com/`, pinned: false }],
+    }));
+
+    const parsedArr = parseSavedSessionsImport(JSON.stringify(ascending));
+    expect(parsedArr.ok).toBe(true);
+    if (parsedArr.ok) {
+      expect(parsedArr.sessions).toHaveLength(MAX_SAVED_SESSIONS);
+      expect(parsedArr.sessions[0]!.id).toBe(`s-${MAX_SAVED_SESSIONS + 4}`);
+      expect(parsedArr.sessions[MAX_SAVED_SESSIONS - 1]!.id).toBe('s-5');
+    }
+
+    const parsedEnv = parseSavedSessionsImport(
+      JSON.stringify({
+        schema: SESSIONS_EXPORT_SCHEMA,
+        version: SESSIONS_EXPORT_VERSION,
+        exportedAt: '2026-12-28T10:00:00.000Z',
+        sessions: ascending,
+      })
+    );
+    expect(parsedEnv.ok).toBe(true);
+    if (parsedEnv.ok) {
+      expect(parsedEnv.sessions).toHaveLength(MAX_SAVED_SESSIONS);
+      expect(parsedEnv.sessions[0]!.id).toBe(`s-${MAX_SAVED_SESSIONS + 4}`);
+      expect(parsedEnv.sessions[MAX_SAVED_SESSIONS - 1]!.id).toBe('s-5');
+    }
   });
 });

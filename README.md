@@ -44,16 +44,18 @@
 
 ### Safety & Control
 
-- **Keep strategies** — automatically keep the active, oldest, or newest tab (`active-or-oldest`, `active-or-newest`, `oldest`, `newest`), with one-click manual keeper override per group in the UI.
-- **Tab protection** — protect pinned tabs, audible (media-playing) tabs, and custom whitelisted domains from being closed.
+- **Keep strategies** — automatically keep the active, most recently used, oldest, or newest tab (`active-or-oldest`, `active-or-newest`, `last-accessed`, `oldest`, `newest`), with one-click manual keeper override per group in the UI.
+- **Tab protection** — protect pinned tabs, audible (media-playing) tabs, Chrome Split View tabs (`protectSplitView`), and custom whitelisted domains from being closed.
 - **Atomic Undo & Recently Closed history** — restore closed duplicate batches in one click (with best-effort restoration back into their original Chrome tab groups), or browse the **History** tab to search and selectively restore individual tabs or entire batches from the current session.
+- **Saved Sessions (Save & Close)** — stash selected tabs or the current window locally in Chrome (Incognito tabs are never saved to disk), rename inline, restore individual tabs or entire sessions, automatically **skip already open tabs** on restore (focusing an existing tab when opening a single item), and export/import sessions in **JSON**, **OneTab (`URL | Title`)**, or **URL list** format with Undo.
 - **Local Export & Import** — export and import settings and domain whitelist as JSON (with one-click undo), and export open tabs, duplicates, or selected tabs as Markdown (`.md`), URL lists (`.txt`), or JSON (`.json`) directly in the Options page or command palette — 100% locally.
 - **English & Polish localization (i18n)** — switch instantly between **System**, **EN**, and **PL** in Options or the command palette (`>language`), with Chrome-native `_locales` metadata for `manifest.json` and zero-flicker `<html lang>` initialization.
 
 ### Productivity & Interface
 
-- **Fuzzy search & command palette (`⌘K` / `>` / `⌘⇧P`)** — diacritic-aware fuzzy matching (including Polish `ą ć ę ł ń ó ś ź ż`) with highlighted matches across tab title, hostname, and URL, exact quoted phrase search (`"exact phrase"` without fuzzy fallback), plus a built-in command palette triggered with `>` or `⌘⇧P` / `Ctrl+Shift+P`.
-- **Multi-select & bulk actions** — select multiple tabs with checkboxes, `Shift+Click`, `Space`, or `⌘A`/`Ctrl+A` in both views, then close (with one-click Undo), create a Chrome tab group, pin/unpin, or copy as a URL list or Markdown.
+- **Fuzzy search, smart filter tokens & command palette (`⌘K` / `>` / `⌘⇧P`)** — diacritic-aware fuzzy matching (including Polish `ą ć ę ł ń ó ś ź ż`) with highlighted matches across tab title, hostname, and URL, exact quoted phrase search (`"exact phrase"` without fuzzy fallback), filter tokens (`is:dup`, `is:pinned`, `is:audible`, `is:discarded`, `is:frozen`, `in:group`, `in:split`, `site:`, `older:7d`, and `-negations`) paired with an interactive filter popover, plus a built-in command palette triggered with `>` or `⌘⇧P` / `Ctrl+Shift+P`.
+- **Tab sleeping & lifecycle indicators** — put selected or inactive background tabs to sleep (`chrome.tabs.discard`) from the bulk action bar or command palette to free memory, and spot `Sleeping` / `Frozen` tabs directly in the list.
+- **Multi-select & bulk actions** — select multiple tabs with checkboxes, `Shift+Click`, `Space`, or `⌘A`/`Ctrl+A` in both views, then close (with one-click Undo), stash to a saved session, sleep (`discard`), create a Chrome tab group, pin/unpin, or copy as a URL list or Markdown.
 - **Popup & Chrome Side Panel (`chrome.sidePanel`)** — switch to the Side Panel in one click from the popup header or context menu, or set it as the default toolbar action.
 - **Auto-dedup (optional)** — automatically close newly opened duplicate tabs and optionally focus the existing tab.
 - **Domain-based tab grouping (optional)** — group tabs by domain while reusing existing matching tab groups.
@@ -134,11 +136,11 @@ pnpm build
 
 ```text
 src/
-  background/   # MV3 service worker: actions, badge, undo, context menus, snapshots
+  background/   # MV3 service worker: actions, badge, undo, sessions, context menus, snapshots
   options/      # Extension settings page
-  popup/        # Popup & Side Panel UI: state, views, keyboard shortcuts, actions
-  shared/       # Shared core: dedup engine, i18n (EN/PL), URL normalizer, settings, types
-  ui/           # DOM components, messaging, theme & locale managers, CSS tokens & styles
+  popup/        # Popup & Side Panel UI: state, views, filter menu, keyboard shortcuts, actions
+  shared/       # Shared core: dedup, search query, sessions, export/import, i18n (EN/PL), types
+  ui/           # DOM components, session I/O, messaging, theme & locale managers, CSS tokens & styles
 public/
   _locales/     # Chrome-native localized manifest messages (en / pl)
   icons/        # Rendered PNG icons (16 / 32 / 48 / 128 px)
@@ -155,14 +157,14 @@ tests/          # Vitest unit test suite
 
 TabEcho requests only the permissions required for tab management and runs **100% locally** with no external network requests or telemetry:
 
-| Permission     | Purpose                                                                                           |
-| :------------- | :------------------------------------------------------------------------------------------------ |
-| `tabs`         | Read open tabs, highlight duplicates, focus existing tabs, and close/restore duplicates.          |
-| `storage`      | Persist user preferences and domain whitelist locally.                                            |
-| `contextMenus` | Provide quick right-click actions for deduplication and Side Panel access.                        |
-| `tabGroups`    | Scope deduplication to tab groups, group tabs by domain, and restore closed tabs to their groups. |
-| `alarms`       | Schedule background cleanup tasks in the MV3 service worker.                                      |
-| `sidePanel`    | Support opening TabEcho in Chrome's native Side Panel.                                            |
+| Permission     | Purpose                                                                                                                                                        |
+| :------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tabs`         | Read open tabs (including Split View/discarded/frozen states), discard inactive tabs, highlight duplicates, focus existing tabs, and close/restore duplicates. |
+| `storage`      | Persist user preferences, domain whitelist, temporary session undo snapshots, and user-initiated local saved sessions (excluding Incognito tabs).              |
+| `contextMenus` | Provide quick right-click actions for deduplication and Side Panel access.                                                                                     |
+| `tabGroups`    | Scope deduplication to tab groups, group tabs by domain, and restore closed tabs to their groups.                                                              |
+| `alarms`       | Schedule background cleanup tasks in the MV3 service worker.                                                                                                   |
+| `sidePanel`    | Support opening TabEcho in Chrome's native Side Panel.                                                                                                         |
 
 ---
 

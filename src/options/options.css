@@ -735,9 +735,17 @@ legend.field__label {
   gap: 4px;
 }
 
+#saved-sessions-backup .export-controls__field {
+  max-inline-size: 240px;
+}
+
 @media (max-width: 600px) {
   .export-controls {
     grid-template-columns: 1fr;
+  }
+
+  #saved-sessions-backup .export-controls__field {
+    max-inline-size: none;
   }
 }
 

@@ -98,6 +98,7 @@ function makeContext(overrides?: Partial<CommandContext>): CommandContext {
     onGroupByDomain: vi.fn(),
     onUngroupAll: vi.fn(),
     onToggleAutoDedup: vi.fn(),
+    onToggleSkipAlreadyOpen: vi.fn(),
     onSetScope: vi.fn(),
     onSwitchView: vi.fn(),
     onApplySearchFilter: vi.fn(),
@@ -118,6 +119,8 @@ function makeContext(overrides?: Partial<CommandContext>): CommandContext {
     onCopySelectedUrls: vi.fn(),
     onCopySelectedMarkdown: vi.fn(),
     onExportTabs: vi.fn(),
+    onExportSessions: vi.fn(),
+    onImportSessions: vi.fn(),
     onClearUndoHistory: vi.fn(),
     ...overrides,
   };
@@ -718,5 +721,108 @@ describe('command palette selection integration & keyboard guards', () => {
     const noWinById = new Map(buildCommands(noWinCtx).map((c) => [c.id, c]));
     noWinById.get('discard-inactive-tabs')?.run();
     expect(noWinCb).toHaveBeenCalledWith(undefined);
+  });
+
+  it('wires toggle-skip-open-on-restore command with badge state, run(), and EN/PL search', () => {
+    const onToggleSkipAlreadyOpen = vi.fn();
+
+    setLocale('en');
+    const onCtx = makeContext({ onToggleSkipAlreadyOpen });
+    onCtx.data.settings.skipAlreadyOpenOnRestore = true;
+    const onCmd = new Map(buildCommands(onCtx).map((c) => [c.id, c])).get(
+      'toggle-skip-open-on-restore'
+    );
+    expect(onCmd?.badge).toBe('On');
+    expect(onCmd?.badgeTone).toBe('brand');
+    onCmd?.run();
+    expect(onToggleSkipAlreadyOpen).toHaveBeenCalledWith(false);
+
+    const enMatch = filterCommands(buildCommands(onCtx), '>skip open').map((r) => r.command.id);
+    expect(enMatch).toContain('toggle-skip-open-on-restore');
+
+    setLocale('pl');
+    const offCtx = makeContext({ onToggleSkipAlreadyOpen });
+    offCtx.data.settings.skipAlreadyOpenOnRestore = false;
+    const offCmd = new Map(buildCommands(offCtx).map((c) => [c.id, c])).get(
+      'toggle-skip-open-on-restore'
+    );
+    expect(offCmd?.badge).toBe('Wył.');
+    expect(offCmd?.badgeTone).toBe('neutral');
+    offCmd?.run();
+    expect(onToggleSkipAlreadyOpen).toHaveBeenCalledWith(true);
+
+    const plMatch = filterCommands(buildCommands(offCtx), '>pomin otwarte').map(
+      (r) => r.command.id
+    );
+    expect(plMatch).toContain('toggle-skip-open-on-restore');
+  });
+
+  it('wires saved session export & import commands with disabled states and EN/PL fuzzy search', () => {
+    const onExportSessions = vi.fn();
+    const onImportSessions = vi.fn();
+
+    const emptyCtx = makeContext({ onExportSessions, onImportSessions });
+    emptyCtx.data.savedSessions = [];
+    const emptyById = new Map(buildCommands(emptyCtx).map((c) => [c.id, c]));
+    expect(emptyById.get('export-sessions-json')?.disabled).toBe(true);
+    expect(emptyById.get('export-sessions-onetab')?.disabled).toBe(true);
+    expect(emptyById.get('export-sessions-urls')?.disabled).toBe(true);
+    expect(emptyById.get('import-sessions')?.disabled).toBe(false);
+
+    const ctx = makeContext({ onExportSessions, onImportSessions, isSidePanel: true });
+    ctx.data.savedSessions = [
+      {
+        id: 's1',
+        title: 'Work',
+        createdAt: 1000,
+        updatedAt: 1000,
+        tabs: [{ id: 's1:0', url: 'https://a.example/', pinned: false }],
+      },
+    ];
+    const byId = new Map(buildCommands(ctx).map((c) => [c.id, c]));
+    expect(byId.get('export-sessions-json')?.disabled).toBe(false);
+    expect(byId.get('export-sessions-onetab')?.disabled).toBe(false);
+    expect(byId.get('export-sessions-urls')?.disabled).toBe(false);
+    expect(byId.get('import-sessions')?.disabled).toBe(false);
+
+    byId.get('export-sessions-json')?.run();
+    byId.get('export-sessions-onetab')?.run();
+    byId.get('export-sessions-urls')?.run();
+    byId.get('import-sessions')?.run();
+    expect(onExportSessions).toHaveBeenNthCalledWith(1, 'json');
+    expect(onExportSessions).toHaveBeenNthCalledWith(2, 'onetab');
+    expect(onExportSessions).toHaveBeenNthCalledWith(3, 'urls');
+    expect(onImportSessions).toHaveBeenCalledTimes(1);
+
+    setLocale('en');
+    const enOneTab = filterCommands(buildCommands(ctx), '>onetab').map((r) => r.command.id);
+    expect(enOneTab).toContain('export-sessions-onetab');
+    expect(enOneTab).toContain('import-sessions');
+
+    const enPopupCtx = makeContext({ isSidePanel: false });
+    const enPopupById = new Map(buildCommands(enPopupCtx).map((c) => [c.id, c]));
+    expect(enPopupById.get('import-sessions')?.description).toContain('Settings');
+
+    setLocale('pl');
+    const plImport = filterCommands(buildCommands(ctx), '>importuj sesje').map((r) => r.command.id);
+    expect(plImport[0]).toBe('import-sessions');
+    const plById = new Map(buildCommands(ctx).map((c) => [c.id, c]));
+    expect(plById.get('export-sessions-json')?.description).toBe(
+      'Pobierz 1 zapisaną sesję jako pełną kopię zapasową'
+    );
+    expect(plById.get('export-sessions-urls')?.description).toBe(
+      'Pobierz adresy URL z 1 zapisanej sesji'
+    );
+    ctx.data.savedSessions.push({
+      id: 's2',
+      title: 'Personal',
+      createdAt: 2000,
+      updatedAt: 2000,
+      tabs: [{ id: 's2:0', url: 'https://b.example/', pinned: false }],
+    });
+    const plTwoById = new Map(buildCommands(ctx).map((c) => [c.id, c]));
+    expect(plTwoById.get('export-sessions-urls')?.description).toBe(
+      'Pobierz adresy URL z 2 zapisanych sesji'
+    );
   });
 });

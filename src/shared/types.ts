@@ -4,6 +4,7 @@ export const SESSION_UNDO_KEY = 'tabecho_undo_batches';
 export const LOCAL_SAVED_SESSIONS_KEY = 'tabecho_saved_sessions_v1';
 export const MAX_SESSION_TITLE_LEN = 80;
 export const MAX_TABS_PER_SESSION = 200;
+export const MAX_SAVED_SESSIONS = 200;
 export const POPUP_CACHE_KEY = 'tabecho_popup_cache_v1';
 
 export type UrlMatchMode = 'exact' | 'ignore-hash' | 'strip-tracking' | 'ignore-query';
@@ -47,6 +48,7 @@ export interface TabEchoSettings {
   protectPinned: boolean;
   protectAudible: boolean;
   protectSplitView: boolean;
+  skipAlreadyOpenOnRestore: boolean;
   whitelistDomains: string[];
   autoDedup: AutoDedupSettings;
   domainGrouping: DomainGroupingSettings;
@@ -63,6 +65,7 @@ export interface TabEchoSettingsPatch {
   protectPinned?: boolean;
   protectAudible?: boolean;
   protectSplitView?: boolean;
+  skipAlreadyOpenOnRestore?: boolean;
   whitelistDomains?: string[];
   autoDedup?: Partial<AutoDedupSettings>;
   domainGrouping?: Partial<DomainGroupingSettings>;
@@ -123,10 +126,21 @@ export interface SaveSessionResult {
 
 export interface RestoreSavedSessionResult {
   restoredCount: number;
+  skippedOpenCount?: number;
+  focusedExisting?: boolean;
+  allAlreadyOpen?: boolean;
 }
 
 export interface DeleteSavedSessionResult {
   deleted?: SavedSession;
+}
+
+export interface ImportSavedSessionsResult {
+  importedSessionIds: string[];
+  importedCount: number;
+  importedTabCount: number;
+  skippedDuplicateCount: number;
+  truncatedSessionCount: number;
 }
 
 export interface PopupStatePayload {
@@ -240,10 +254,14 @@ export type ExtensionMessage =
       tabIds?: string[];
       openInNewWindow?: boolean;
       windowId?: number;
+      skipAlreadyOpen?: boolean;
     }
   | { type: 'RENAME_SAVED_SESSION'; sessionId: string; title: string }
   | { type: 'DELETE_SAVED_SESSION'; sessionId: string }
+  | { type: 'DELETE_SAVED_SESSIONS'; sessionIds: string[] }
   | { type: 'REINSERT_SAVED_SESSION'; session: SavedSession }
+  | { type: 'GET_SAVED_SESSIONS' }
+  | { type: 'IMPORT_SAVED_SESSIONS'; sessions: SavedSession[]; preserveIds?: boolean }
   | { type: 'GET_EXPORT_DATA'; scope: 'all' | 'duplicates'; windowId?: number }
   | { type: 'SWITCH_TO_TAB'; tabId: number; windowId: number }
   | { type: 'GROUP_BY_DOMAIN'; windowId?: number }

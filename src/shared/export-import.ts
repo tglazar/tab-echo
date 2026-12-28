@@ -1,6 +1,7 @@
 import { getTabDisplayTitle } from './fuzzy';
 import { t, tCount, type ResolvedLocale } from './i18n';
 import { formatTabMarkdownLine } from './selection';
+import { normalizeSessionTitle, suggestSessionTitle } from './sessions';
 import {
   DEFAULT_SETTINGS,
   VALID_DENSITIES,
@@ -12,30 +13,82 @@ import {
   VALID_THEMES,
   mergeSettings,
 } from './settings';
-import type {
-  DedupScope,
-  DensityMode,
-  DuplicateGroup,
-  KeepStrategy,
-  LanguageMode,
-  OpenSurface,
-  TabEchoSettings,
-  TabSnapshot,
-  ThemeMode,
-  UrlMatchMode,
+import {
+  MAX_SAVED_SESSIONS,
+  MAX_TABS_PER_SESSION,
+  type DedupScope,
+  type DensityMode,
+  type DuplicateGroup,
+  type KeepStrategy,
+  type LanguageMode,
+  type OpenSurface,
+  type SavedSession,
+  type SavedSessionTab,
+  type TabEchoSettings,
+  type TabSnapshot,
+  type ThemeMode,
+  type UrlMatchMode,
 } from './types';
+import { isSavableTabUrl } from './url-normalizer';
 import { isPlainObject } from './utils';
 
 export const SETTINGS_BACKUP_SCHEMA = 'tabecho-settings';
 export const SETTINGS_BACKUP_VERSION = 1;
 export const TABS_EXPORT_SCHEMA = 'tabecho-tabs';
 export const TABS_EXPORT_VERSION = 1;
+export const SESSIONS_EXPORT_SCHEMA = 'tabecho-sessions';
+export const SESSIONS_EXPORT_VERSION = 1;
 export const MAX_IMPORT_FILE_BYTES = 1024 * 1024;
 export const MAX_SYNC_SETTINGS_BYTES = 7500;
 
 export type TabExportFormat = 'markdown' | 'urls' | 'json';
 export type TabExportScope = 'all' | 'duplicates' | 'selected';
-export type ExportFilenamePrefix = 'settings' | 'tabs' | 'duplicates' | 'selected-tabs';
+export type SessionExportFormat = 'json' | 'onetab' | 'urls';
+export type ExportFilenamePrefix =
+  | 'settings'
+  | 'tabs'
+  | 'duplicates'
+  | 'selected-tabs'
+  | 'sessions';
+
+export interface SessionsExportEnvelope {
+  schema: typeof SESSIONS_EXPORT_SCHEMA;
+  version: number;
+  exportedAt: string;
+  sessionCount: number;
+  tabCount: number;
+  sessions: SavedSession[];
+}
+
+export interface SessionsExportResult {
+  content: string;
+  sessionCount: number;
+  tabCount: number;
+  mimeType: string;
+  extension: 'json' | 'txt';
+}
+
+export interface FormatSavedSessionsExportOptions {
+  sessions: readonly SavedSession[];
+  format: SessionExportFormat;
+  exportedAt?: Date;
+}
+
+export interface ParseSavedSessionsImportOptions {
+  fallbackTitle?: string;
+  locale?: ResolvedLocale;
+  now?: number;
+}
+
+export type ParseSavedSessionsImportResult =
+  | {
+      ok: true;
+      sessions: SavedSession[];
+      format: SessionExportFormat;
+      preserveIds: boolean;
+      skippedLines: number;
+    }
+  | { ok: false; error: string };
 
 export interface SettingsBackupEnvelope {
   schema: typeof SETTINGS_BACKUP_SCHEMA;
@@ -129,6 +182,12 @@ function hasValidRawSettingsFields(candidate: Record<string, unknown>): boolean 
     return false;
   }
   if ('protectSplitView' in candidate && typeof candidate.protectSplitView !== 'boolean') {
+    return false;
+  }
+  if (
+    'skipAlreadyOpenOnRestore' in candidate &&
+    typeof candidate.skipAlreadyOpenOnRestore !== 'boolean'
+  ) {
     return false;
   }
   if (
@@ -407,4 +466,464 @@ export function buildExportFilename(
   const month = String(now.getMonth() + 1).padStart(2, '0');
   const day = String(now.getDate()).padStart(2, '0');
   return `tabecho-${prefix}-${year}-${month}-${day}.${extension}`;
+}
+
+function sanitizeSingleLineTitle(raw: string): string {
+  return raw.replace(/[\r\n\t]+/g, ' ').trim();
+}
+
+export function formatSavedSessionsExport(
+  options: FormatSavedSessionsExportOptions
+): SessionsExportResult {
+  const { format, exportedAt = new Date() } = options;
+  const cleanSessions: SavedSession[] = [];
+
+  for (const session of options.sessions) {
+    const tabs = session.tabs
+      .map((tab) => {
+        const url = tab.url.trim();
+        if (!url) return null;
+        const clean: SavedSessionTab = {
+          id: tab.id,
+          url,
+          pinned: Boolean(tab.pinned),
+        };
+        if (typeof tab.title === 'string') {
+          const singleLine = sanitizeSingleLineTitle(tab.title);
+          if (singleLine) clean.title = singleLine;
+        }
+        return clean;
+      })
+      .filter((tab): tab is SavedSessionTab => tab !== null);
+
+    if (tabs.length === 0) continue;
+    cleanSessions.push({
+      id: session.id,
+      title: session.title,
+      createdAt: session.createdAt,
+      updatedAt: session.updatedAt,
+      tabs,
+    });
+  }
+
+  const sessionCount = cleanSessions.length;
+  const tabCount = cleanSessions.reduce((sum, session) => sum + session.tabs.length, 0);
+
+  if (format === 'json') {
+    if (sessionCount === 0) {
+      return {
+        content: '',
+        sessionCount: 0,
+        tabCount: 0,
+        mimeType: 'application/json;charset=utf-8',
+        extension: 'json',
+      };
+    }
+    const payload: SessionsExportEnvelope = {
+      schema: SESSIONS_EXPORT_SCHEMA,
+      version: SESSIONS_EXPORT_VERSION,
+      exportedAt: exportedAt.toISOString(),
+      sessionCount,
+      tabCount,
+      sessions: cleanSessions,
+    };
+    return {
+      content: `${JSON.stringify(payload, null, 2)}\n`,
+      sessionCount,
+      tabCount,
+      mimeType: 'application/json;charset=utf-8',
+      extension: 'json',
+    };
+  }
+
+  if (sessionCount === 0) {
+    return {
+      content: '',
+      sessionCount: 0,
+      tabCount: 0,
+      mimeType: 'text/plain;charset=utf-8',
+      extension: 'txt',
+    };
+  }
+
+  const blocks = cleanSessions.map((session) =>
+    session.tabs
+      .map((tab) => {
+        if (format === 'onetab' && tab.title) {
+          return `${tab.url} | ${sanitizeSingleLineTitle(tab.title)}`;
+        }
+        return tab.url;
+      })
+      .join('\n')
+  );
+
+  return {
+    content: `${blocks.join('\n\n')}\n`,
+    sessionCount,
+    tabCount,
+    mimeType: 'text/plain;charset=utf-8',
+    extension: 'txt',
+  };
+}
+
+const MARKDOWN_LINK_RE = /^(?:[-*+]\s+|\d+\.\s+)?\[((?:\\.|[^\]\\])*)\]\((.+)\)$/;
+
+function unescapeMarkdownTitle(raw: string): string {
+  return raw.replace(/\\([\\[\]])/g, '$1').trim();
+}
+
+function normalizeImportedSessionRecord(
+  item: unknown,
+  fallbackId: string,
+  fallbackTitle: string,
+  now: number
+): { session: SavedSession | null; skippedLines: number } {
+  if (!isPlainObject(item) || !Array.isArray(item.tabs)) {
+    return { session: null, skippedLines: 1 };
+  }
+
+  const sessionId =
+    typeof item.id === 'string' && item.id.trim().length > 0 ? item.id.trim() : fallbackId;
+  const tabs: SavedSessionTab[] = [];
+  const seenTabIds = new Set<string>();
+  let skippedLines = 0;
+
+  for (let i = 0; i < item.tabs.length; i += 1) {
+    const rec = item.tabs[i];
+    if (!isPlainObject(rec) || typeof rec.url !== 'string') {
+      skippedLines += 1;
+      continue;
+    }
+    const url = rec.url.trim();
+    if (!isSavableTabUrl(url)) {
+      skippedLines += 1;
+      continue;
+    }
+    if (tabs.length >= MAX_TABS_PER_SESSION) {
+      skippedLines += 1;
+      continue;
+    }
+
+    let id =
+      typeof rec.id === 'string' && rec.id.trim().length > 0 ? rec.id.trim() : `${sessionId}:${i}`;
+    if (seenTabIds.has(id)) {
+      id = `${sessionId}:${i}`;
+      if (seenTabIds.has(id)) {
+        id = `${sessionId}:${tabs.length}:${i}`;
+      }
+    }
+    seenTabIds.add(id);
+
+    const savedTab: SavedSessionTab = {
+      id,
+      url,
+      pinned: Boolean(rec.pinned),
+    };
+    if (typeof rec.title === 'string') {
+      const cleanTitle = sanitizeSingleLineTitle(rec.title);
+      if (cleanTitle) savedTab.title = cleanTitle;
+    }
+    tabs.push(savedTab);
+  }
+
+  if (tabs.length === 0) {
+    return { session: null, skippedLines };
+  }
+
+  const rawTitle = typeof item.title === 'string' ? normalizeSessionTitle(item.title) : '';
+  const title = rawTitle || suggestSessionTitle(tabs, fallbackTitle);
+  const createdAt =
+    typeof item.createdAt === 'number' && Number.isFinite(item.createdAt) ? item.createdAt : now;
+  const updatedAt =
+    typeof item.updatedAt === 'number' && Number.isFinite(item.updatedAt)
+      ? item.updatedAt
+      : createdAt;
+
+  return {
+    session: { id: sessionId, title, createdAt, updatedAt, tabs },
+    skippedLines,
+  };
+}
+
+function parseJsonSessionsImport(
+  parsed: unknown,
+  fallbackTitle: string,
+  locale: ResolvedLocale | undefined,
+  now: number
+): ParseSavedSessionsImportResult {
+  if (isPlainObject(parsed)) {
+    const schema = parsed.schema;
+    if (schema === SESSIONS_EXPORT_SCHEMA) {
+      if (
+        typeof parsed.version !== 'number' ||
+        !Number.isInteger(parsed.version) ||
+        parsed.version < 1 ||
+        parsed.version > SESSIONS_EXPORT_VERSION
+      ) {
+        return { ok: false, error: t('export.error.unsupportedVersion', undefined, locale) };
+      }
+      if (!Array.isArray(parsed.sessions)) {
+        return { ok: false, error: t('export.sessionsError.invalidFormat', undefined, locale) };
+      }
+
+      const sessions: SavedSession[] = [];
+      const seenSessionIds = new Set<string>();
+      let skippedLines = 0;
+
+      for (let i = 0; i < parsed.sessions.length; i += 1) {
+        const { session, skippedLines: skipped } = normalizeImportedSessionRecord(
+          parsed.sessions[i],
+          `import-${now}-${i}`,
+          fallbackTitle,
+          now - i
+        );
+        skippedLines += skipped;
+        if (!session) continue;
+        if (seenSessionIds.has(session.id)) {
+          skippedLines += 1;
+          continue;
+        }
+        seenSessionIds.add(session.id);
+        sessions.push(session);
+      }
+
+      if (sessions.length === 0) {
+        return { ok: false, error: t('export.sessionsError.noValidUrls', undefined, locale) };
+      }
+
+      const sorted = sessions
+        .sort((a, b) => b.createdAt - a.createdAt)
+        .slice(0, MAX_SAVED_SESSIONS);
+
+      return { ok: true, sessions: sorted, format: 'json', preserveIds: true, skippedLines };
+    }
+
+    if (schema === TABS_EXPORT_SCHEMA) {
+      if (
+        typeof parsed.version !== 'number' ||
+        !Number.isInteger(parsed.version) ||
+        parsed.version < 1 ||
+        parsed.version > TABS_EXPORT_VERSION
+      ) {
+        return { ok: false, error: t('export.error.unsupportedVersion', undefined, locale) };
+      }
+      if (!Array.isArray(parsed.tabs)) {
+        return { ok: false, error: t('export.sessionsError.invalidFormat', undefined, locale) };
+      }
+      const { session, skippedLines } = normalizeImportedSessionRecord(
+        { id: `import-tabs-${now}`, createdAt: now, updatedAt: now, tabs: parsed.tabs },
+        `import-tabs-${now}`,
+        fallbackTitle,
+        now
+      );
+      if (!session) {
+        return { ok: false, error: t('export.sessionsError.noValidUrls', undefined, locale) };
+      }
+      return { ok: true, sessions: [session], format: 'json', preserveIds: false, skippedLines };
+    }
+
+    return { ok: false, error: t('export.sessionsError.wrongSchema', undefined, locale) };
+  }
+
+  if (Array.isArray(parsed)) {
+    const sessions: SavedSession[] = [];
+    const seenSessionIds = new Set<string>();
+    let allHadIds = parsed.length > 0;
+    let skippedLines = 0;
+
+    for (let i = 0; i < parsed.length; i += 1) {
+      const raw = parsed[i];
+      if (!isPlainObject(raw) || !Array.isArray(raw.tabs)) {
+        skippedLines += 1;
+        continue;
+      }
+      if (typeof raw.id !== 'string' || !raw.id.trim()) {
+        allHadIds = false;
+      }
+      const { session, skippedLines: skipped } = normalizeImportedSessionRecord(
+        raw,
+        `import-${now}-${i}`,
+        fallbackTitle,
+        now - i
+      );
+      skippedLines += skipped;
+      if (!session) continue;
+      if (seenSessionIds.has(session.id)) {
+        skippedLines += 1;
+        continue;
+      }
+      seenSessionIds.add(session.id);
+      sessions.push(session);
+    }
+
+    if (sessions.length === 0) {
+      return { ok: false, error: t('export.sessionsError.noValidUrls', undefined, locale) };
+    }
+
+    const sorted = sessions.sort((a, b) => b.createdAt - a.createdAt).slice(0, MAX_SAVED_SESSIONS);
+
+    return { ok: true, sessions: sorted, format: 'json', preserveIds: allHadIds, skippedLines };
+  }
+
+  return { ok: false, error: t('export.sessionsError.invalidFormat', undefined, locale) };
+}
+
+function parseTextSessionsImport(
+  text: string,
+  fallbackTitle: string,
+  locale: ResolvedLocale | undefined,
+  now: number
+): ParseSavedSessionsImportResult {
+  const normalizedText = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  const rawBlocks = normalizedText.split(/\n[ \t]*\n+/);
+  const sessions: SavedSession[] = [];
+  let sawOneTab = false;
+  let skippedLines = 0;
+
+  for (let b = 0; b < rawBlocks.length; b += 1) {
+    const lines = rawBlocks[b]!.split('\n');
+    const tabs: SavedSessionTab[] = [];
+    const sessionId = `import-${now}-${b}`;
+
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line) continue;
+      if (/^#{1,6}\s/.test(line)) continue;
+
+      const mdMatch = MARKDOWN_LINK_RE.exec(line);
+      if (mdMatch) {
+        const rawTitle = unescapeMarkdownTitle(mdMatch[1] ?? '');
+        let rawUrl = (mdMatch[2] ?? '').trim();
+        if (rawUrl.startsWith('<') && rawUrl.endsWith('>')) {
+          rawUrl = rawUrl.slice(1, -1).trim();
+        }
+        if (!isSavableTabUrl(rawUrl)) {
+          skippedLines += 1;
+          continue;
+        }
+        if (tabs.length >= MAX_TABS_PER_SESSION) {
+          skippedLines += 1;
+          continue;
+        }
+        const tab: SavedSessionTab = {
+          id: `${sessionId}:${tabs.length}`,
+          url: rawUrl,
+          pinned: false,
+        };
+        const cleanTitle = sanitizeSingleLineTitle(rawTitle);
+        if (cleanTitle) tab.title = cleanTitle;
+        tabs.push(tab);
+        continue;
+      }
+
+      const pipeMatch = /\s+\|(?:\s|$)/.exec(line);
+      if (pipeMatch) {
+        const pipeIdx = pipeMatch.index;
+        const pipeEnd = pipeIdx + pipeMatch[0].length;
+        const rawUrl = line.slice(0, pipeIdx).trim();
+        const rawTitle = sanitizeSingleLineTitle(line.slice(pipeEnd));
+        if (!isSavableTabUrl(rawUrl)) {
+          skippedLines += 1;
+          continue;
+        }
+        if (tabs.length >= MAX_TABS_PER_SESSION) {
+          skippedLines += 1;
+          continue;
+        }
+        sawOneTab = true;
+        const tab: SavedSessionTab = {
+          id: `${sessionId}:${tabs.length}`,
+          url: rawUrl,
+          pinned: false,
+        };
+        if (rawTitle) tab.title = rawTitle;
+        tabs.push(tab);
+        continue;
+      }
+
+      if (!isSavableTabUrl(line)) {
+        skippedLines += 1;
+        continue;
+      }
+      if (tabs.length >= MAX_TABS_PER_SESSION) {
+        skippedLines += 1;
+        continue;
+      }
+      tabs.push({
+        id: `${sessionId}:${tabs.length}`,
+        url: line,
+        pinned: false,
+      });
+    }
+
+    if (tabs.length === 0) continue;
+    if (sessions.length >= MAX_SAVED_SESSIONS) {
+      skippedLines += tabs.length;
+      continue;
+    }
+
+    const createdAt = now - sessions.length;
+    sessions.push({
+      id: sessionId,
+      title: suggestSessionTitle(tabs, fallbackTitle),
+      createdAt,
+      updatedAt: createdAt,
+      tabs,
+    });
+  }
+
+  if (sessions.length === 0) {
+    return { ok: false, error: t('export.sessionsError.noValidUrls', undefined, locale) };
+  }
+
+  return {
+    ok: true,
+    sessions,
+    format: sawOneTab ? 'onetab' : 'urls',
+    preserveIds: false,
+    skippedLines,
+  };
+}
+
+export function parseSavedSessionsImport(
+  rawText: string,
+  options?: ParseSavedSessionsImportOptions
+): ParseSavedSessionsImportResult {
+  const locale = options?.locale;
+  if (utf8ByteLength(rawText) > MAX_IMPORT_FILE_BYTES) {
+    return { ok: false, error: t('export.error.fileTooLarge', undefined, locale) };
+  }
+
+  const stripped = rawText.replace(/^\uFEFF/, '');
+  const trimmed = stripped.trim();
+  if (!trimmed) {
+    return { ok: false, error: t('export.sessionsError.empty', undefined, locale) };
+  }
+
+  const fallbackTitle = options?.fallbackTitle ?? t('saved.defaultTitle', undefined, locale);
+  const now = options?.now ?? Date.now();
+
+  if (trimmed.startsWith('{')) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      return { ok: false, error: t('export.error.invalidJson', undefined, locale) };
+    }
+    return parseJsonSessionsImport(parsed, fallbackTitle, locale, now);
+  }
+
+  if (trimmed.startsWith('[')) {
+    try {
+      const parsed: unknown = JSON.parse(trimmed);
+      return parseJsonSessionsImport(parsed, fallbackTitle, locale, now);
+    } catch {
+      // Allow Markdown link lists that begin with `[Title](https://...)`
+      if (!trimmed.includes('](')) {
+        return { ok: false, error: t('export.error.invalidJson', undefined, locale) };
+      }
+    }
+  }
+
+  return parseTextSessionsImport(trimmed, fallbackTitle, locale, now);
 }

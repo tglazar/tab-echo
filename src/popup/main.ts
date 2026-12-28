@@ -1,6 +1,7 @@
 import {
   buildExportFilename,
   formatTabsExport,
+  type SessionExportFormat,
   type TabExportFormat,
   type TabExportScope,
 } from '../shared/export-import';
@@ -56,6 +57,11 @@ import {
   subscribeExternalLanguageChanges,
 } from '../ui/locale';
 import { sendExtensionMessage } from '../ui/messaging';
+import {
+  createSessionsFileInput,
+  importSavedSessionsFromFile,
+  runSavedSessionsExport,
+} from '../ui/session-io';
 import {
   applyDensity,
   applyTheme,
@@ -154,6 +160,17 @@ function cancelClearHistoryConfirm(restoreFocus = false): void {
 const toast = createToastController(document.body);
 const ui = createInitialUiState();
 
+const sessionsFileInput = isSidePanel
+  ? createSessionsFileInput((file) => {
+      void importSavedSessionsFromFile(file, toast, {
+        onAfterChange: () => refreshState(),
+      });
+    })
+  : null;
+if (sessionsFileInput) {
+  root.append(sessionsFileInput);
+}
+
 let shellRef: PopupShell | null = null;
 const bulkActions = createBulkActionHandlers({
   ui,
@@ -200,6 +217,8 @@ const callbacks: PopupRenderCallbacks = {
   onCancelRenameSession: () => cancelRenameSession(),
   onDeleteSavedSession: (sessionId) => void handleDeleteSavedSession(sessionId),
   onExportTabs: (scope, format) => handleExportTabs(scope, format),
+  onExportSessions: (format) => handleExportSessions(format),
+  onImportSessions: () => handleImportSessions(),
   onSidePanelAction: () => void handleSidePanelAction(),
   onOpenOptions: () => void chrome.runtime.openOptionsPage(),
   onGroupByDomain: (windowId) => void handleGroupByDomain(windowId),
@@ -220,6 +239,7 @@ const callbacks: PopupRenderCallbacks = {
   onSwitchView: (view) => switchView(view),
   onApplySearchFilter: (filterQuery) => applySearchFilter(filterQuery),
   onToggleAutoDedup: (checked) => void handleToggleAutoDedup(checked),
+  onToggleSkipAlreadyOpen: (checked) => void handleToggleSkipAlreadyOpen(checked),
   ...bulkActions,
   onExecuteCommand: (command) => handleExecuteCommand(command),
 };
@@ -470,7 +490,21 @@ async function handleRestoreSavedSession(
         windowId: hostWindowId,
       }),
     (res) => {
-      if (res.restoredCount > 0) {
+      const skipped = res.skippedOpenCount ?? 0;
+      if (res.focusedExisting) {
+        toast.show(t('toast.switchedToOpenTab'), 'info', 2200);
+      } else if (res.restoredCount > 0 && skipped > 0) {
+        toast.show(
+          t('toast.openedSavedTabsSkipped', {
+            count: tCount(res.restoredCount, 'tab'),
+            skipped: tCount(skipped, 'alreadyOpen'),
+          }),
+          'success',
+          2600
+        );
+      } else if (res.allAlreadyOpen && skipped > 0) {
+        toast.show(t('toast.allSavedTabsAlreadyOpen', { count: skipped }), 'info', 2400);
+      } else if (res.restoredCount > 0) {
         toast.show(
           t('toast.openedSavedTabs', { count: tCount(res.restoredCount, 'tab') }),
           'success',
@@ -569,6 +603,25 @@ async function handleDeleteSavedSession(sessionId: string): Promise<void> {
       shell.contentPanel.querySelector<HTMLElement>('[data-saved-action="save-window"]') ??
       shell.searchInput);
   nextFocusTarget?.focus({ preventScroll: true });
+}
+
+function handleExportSessions(format: SessionExportFormat): void {
+  void runSavedSessionsExport({
+    format,
+    mode: 'download',
+    toast,
+    sessions: ui.data?.savedSessions,
+  });
+}
+
+function handleImportSessions(): void {
+  if (isSidePanel && sessionsFileInput) {
+    sessionsFileInput.click();
+    return;
+  }
+  const url = chrome.runtime.getURL('options.html#import-sessions');
+  void chrome.tabs.create({ url });
+  window.close();
 }
 
 function handleExportTabs(scope: TabExportScope, format: TabExportFormat): void {
@@ -879,6 +932,47 @@ async function handleToggleAutoDedup(enabled: boolean): Promise<void> {
   }
 }
 
+let skipOpenToggleSeq = 0;
+
+async function handleToggleSkipAlreadyOpen(enabled: boolean): Promise<void> {
+  const seq = ++skipOpenToggleSeq;
+  refreshSeq += 1;
+  if (ui.data) {
+    ui.data.settings.skipAlreadyOpenOnRestore = enabled;
+  }
+  const syncDomToggle = (checked: boolean) => {
+    const input = shell.contentPanel.querySelector<HTMLInputElement>('#saved-skip-open-toggle');
+    if (input) {
+      input.checked = checked;
+    }
+  };
+  syncDomToggle(enabled);
+  try {
+    const updated = await sendExtensionMessage<TabEchoSettings>({
+      type: 'UPDATE_SETTINGS',
+      patch: { skipAlreadyOpenOnRestore: enabled },
+    });
+    if (seq !== skipOpenToggleSeq) return;
+    if (ui.data) {
+      ui.data.settings = updated;
+    }
+    syncDomToggle(updated.skipAlreadyOpenOnRestore);
+    toast.show(
+      enabled ? t('toast.skipOpenEnabled') : t('toast.skipOpenDisabled'),
+      enabled ? 'success' : 'info',
+      2000
+    );
+  } catch (err) {
+    if (seq !== skipOpenToggleSeq) return;
+    if (ui.data) {
+      ui.data.settings.skipAlreadyOpenOnRestore = !enabled;
+    }
+    syncDomToggle(!enabled);
+    const message = err instanceof Error ? err.message : t('error.saveSettingGeneric');
+    toast.show(message, 'error');
+  }
+}
+
 function clearSearch(focusInput = true, shouldRender = true, preservePrePalette = false): void {
   if (!preservePrePalette && isCommandQuery(ui.query) && ui.prePaletteQuery !== null) {
     const restored = ui.prePaletteQuery;
@@ -1109,7 +1203,8 @@ function handleExecuteCommand(command: CommandItem): void {
     return;
   }
 
-  const closesPopup = command.id === 'side-panel-action' && !isSidePanel;
+  const closesPopup =
+    (command.id === 'side-panel-action' || command.id === 'import-sessions') && !isSidePanel;
   const prevRenderCount = renderCount;
 
   // Clear command mode synchronously BEFORE invoking command.run() so view switches

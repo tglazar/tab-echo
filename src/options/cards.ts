@@ -4,6 +4,7 @@ import {
   formatTabsExport,
   parseSettingsBackup,
   serializeSettingsBackup,
+  type SessionExportFormat,
   type TabExportFormat,
 } from '../shared/export-import';
 import {
@@ -40,6 +41,11 @@ import { createToggleRow } from '../ui/components/toggle-switch';
 import { downloadTextFile } from '../ui/download';
 import { applyLanguage } from '../ui/locale';
 import { sendExtensionMessage } from '../ui/messaging';
+import {
+  createSessionsFileInput,
+  importSavedSessionsFromFile,
+  runSavedSessionsExport,
+} from '../ui/session-io';
 import { applyDensity, applyTheme } from '../ui/theme';
 
 const MATCH_MODE_OPTIONS: Array<{
@@ -796,6 +802,19 @@ export function buildAutomationCard(ctx: CardContext): HTMLElement {
   });
   focusExistingToggle.input.disabled = !ctx.settings.autoDedup.enabled;
 
+  const skipAlreadyOpenToggle = createToggleRow({
+    id: 'skip-open-on-restore',
+    label: t('options.automation.skipOpenLabel'),
+    description: t('options.automation.skipOpenDesc'),
+    checked: ctx.settings.skipAlreadyOpenOnRestore,
+    onChange: (checked) => {
+      void ctx.persistPatch({ skipAlreadyOpenOnRestore: checked }).catch((err) => {
+        skipAlreadyOpenToggle.setChecked(!checked);
+        ctx.toast.show(err instanceof Error ? err.message : t('error.saveSettings'), 'error');
+      });
+    },
+  });
+
   return el('section', { className: 'options-card' }, [
     el('div', { className: 'options-card__header' }, [
       el('h2', { className: 'options-card__title', text: t('options.automation.title') }),
@@ -806,6 +825,8 @@ export function buildAutomationCard(ctx: CardContext): HTMLElement {
     ]),
     autoDedupToggle.element,
     focusExistingToggle.element,
+    el('hr', { className: 'divider' }),
+    skipAlreadyOpenToggle.element,
   ]);
 }
 
@@ -1067,6 +1088,35 @@ export function buildBackupCard(ctx: CardContext): HTMLElement {
     }
   };
 
+  const sessionsFormatSelect = el(
+    'select',
+    {
+      id: 'sessions-export-format-select',
+      className: 'field__select',
+      attrs: { name: 'sessionsExportFormat' },
+    },
+    [
+      el('option', { text: t('options.backup.sessionsFormatJson'), attrs: { value: 'json' } }),
+      el('option', { text: t('options.backup.sessionsFormatOneTab'), attrs: { value: 'onetab' } }),
+      el('option', { text: t('options.backup.sessionsFormatUrls'), attrs: { value: 'urls' } }),
+    ]
+  );
+
+  const sessionsFileInput = createSessionsFileInput((file) => {
+    void importSavedSessionsFromFile(file, ctx.toast);
+  });
+
+  const importSessionsBtn = createButton({
+    label: t('options.backup.importSessionsBtn'),
+    icon: 'upload',
+    variant: 'secondary',
+    size: 'sm',
+    onClick: () => {
+      sessionsFileInput.click();
+    },
+  });
+  importSessionsBtn.id = 'import-sessions-btn';
+
   return el('section', { className: 'options-card' }, [
     el('div', { className: 'options-card__header' }, [
       el('h2', { className: 'options-card__title', text: t('options.backup.title') }),
@@ -1119,6 +1169,50 @@ export function buildBackupCard(ctx: CardContext): HTMLElement {
           size: 'sm',
           onClick: () => void runTabsExport('copy'),
         }),
+      ]),
+    ]),
+    el('hr', { className: 'divider' }),
+    el('div', { id: 'saved-sessions-backup', className: 'field' }, [
+      el('span', { className: 'field__label', text: t('options.backup.sessionsLabel') }),
+      el('p', {
+        className: 'field__hint',
+        text: t('options.backup.sessionsHint'),
+      }),
+      el('div', { className: 'field export-controls__field' }, [
+        el('label', {
+          className: 'visually-hidden',
+          text: t('options.backup.sessionsFormatAria'),
+          attrs: { for: 'sessions-export-format-select' },
+        }),
+        wrapSelect(sessionsFormatSelect),
+      ]),
+      el('div', { className: 'backup-actions' }, [
+        createButton({
+          label: t('options.backup.downloadBtn'),
+          icon: 'download',
+          variant: 'bezeled',
+          size: 'sm',
+          onClick: () =>
+            void runSavedSessionsExport({
+              format: sessionsFormatSelect.value as SessionExportFormat,
+              mode: 'download',
+              toast: ctx.toast,
+            }),
+        }),
+        createButton({
+          label: t('options.backup.copyBtn'),
+          icon: 'copy',
+          variant: 'secondary',
+          size: 'sm',
+          onClick: () =>
+            void runSavedSessionsExport({
+              format: sessionsFormatSelect.value as SessionExportFormat,
+              mode: 'copy',
+              toast: ctx.toast,
+            }),
+        }),
+        importSessionsBtn,
+        sessionsFileInput,
       ]),
     ]),
   ]);

@@ -100,6 +100,11 @@ export const EN_MESSAGES = {
   'export.md.duplicatesTitle': '# TabEcho — Duplicates ({groups}, {tabs})',
   'export.md.selectedTitle': '# TabEcho — Selected tabs ({count})',
   'export.md.openTitle': '# TabEcho — Open tabs ({count})',
+  'export.sessionsError.empty': 'Import file is empty',
+  'export.sessionsError.invalidFormat': 'Invalid saved sessions file format',
+  'export.sessionsError.wrongSchema':
+    'Unsupported JSON format — expected TabEcho sessions or tabs export',
+  'export.sessionsError.noValidUrls': 'No valid savable URLs found in the file',
 
   // Background: context menus & badge
   'menu.openSidePanel': 'Open in Side Panel',
@@ -442,6 +447,16 @@ export const EN_MESSAGES = {
   'cmd.exportDupJson.label': 'Export duplicates as JSON (.json)',
   'cmd.exportDupJson.desc': 'Download {count} as a .json file',
   'cmd.exportDup.empty': 'No duplicate groups to export',
+  'cmd.exportSessionsJson.label': 'Export saved sessions as JSON (.json)',
+  'cmd.exportSessionsJson.desc': 'Download {count} as a full backup file',
+  'cmd.exportSessionsOneTab.label': 'Export saved sessions for OneTab (.txt)',
+  'cmd.exportSessionsOneTab.desc': 'Download {count} in URL | Title format',
+  'cmd.exportSessionsUrls.label': 'Export saved sessions as URL list (.txt)',
+  'cmd.exportSessionsUrls.desc': 'Download URLs from {count}',
+  'cmd.exportSessions.empty': 'No saved sessions to export',
+  'cmd.importSessions.label': 'Import saved sessions (.json / .txt / .md)',
+  'cmd.importSessions.sidePanelDesc': 'Import from TabEcho JSON, OneTab, URL list, or Markdown',
+  'cmd.importSessions.popupDesc': 'Open Settings to import JSON, OneTab, URLs, or Markdown',
   'cmd.openOptions.label': 'Open settings',
   'cmd.openOptions.desc': 'Configure matching rules, protection, and whitelist',
 
@@ -462,6 +477,9 @@ export const EN_MESSAGES = {
   'saved.emptySearchTitle': 'No matching saved sessions',
   'saved.emptySearchDesc': 'No saved session or tab matches “{query}”.',
   'saved.summary': '{sessions} · {tabs}',
+  'saved.skipOpenLabel': 'Skip open',
+  'saved.skipOpenTitle':
+    'Skip URLs already open (uses your URL comparison mode) and switch to existing tab when opening a single tab',
   'saved.saveWindowBtn': 'Save window',
   'saved.open': 'Open',
   'saved.openAll': 'Open all',
@@ -478,6 +496,11 @@ export const EN_MESSAGES = {
   'saved.renameInputAria': 'Session title',
   'saved.deleteTitle': 'Delete saved session',
   'saved.deleteAria': 'Delete saved session {title}',
+  'saved.exportBtnTitle': 'Export saved sessions (.json)',
+  'saved.exportBtnAria': 'Export saved sessions as JSON',
+  'saved.importBtnTitle': 'Import saved sessions (.json / .txt / .md)',
+  'saved.importBtnAria': 'Import saved sessions from file',
+  'saved.importBtnLabel': 'Import',
   'saved.openTabTitle': 'Open tab: {title}\n{url}',
   'saved.openTabSr': 'Open tab: ',
   'toast.savedAndClosed': 'Saved and closed {count}',
@@ -486,8 +509,22 @@ export const EN_MESSAGES = {
   'toast.savedTruncatedSuffix': '{base} (limit {max} tabs)',
   'toast.incognitoCannotSave': 'Incognito tabs cannot be saved to disk',
   'toast.noTabsToSave': 'No tabs to save',
+  'toast.noSessionsToExport': 'No saved sessions to export',
+  'toast.exportedSessions': 'Exported {sessions} ({filename})',
+  'toast.copiedSessions': 'Copied {sessions} ({tabs})',
+  'toast.importedSessions': 'Imported {sessions} ({tabs})',
+  'toast.importSkippedSuffix': '{base} (skipped {count})',
+  'toast.importTruncatedSuffix': '{base} (limit {max} sessions)',
+  'toast.importAllDuplicates': 'All sessions in this file are already saved',
+  'toast.importLimitReached': 'Saved sessions limit reached (max. {max})',
+  'toast.undoneImport': 'Undid import of {count}',
   'toast.viewSaved': 'View',
   'toast.openedSavedTabs': 'Opened {count}',
+  'toast.openedSavedTabsSkipped': 'Opened {count} (skipped {skipped})',
+  'toast.allSavedTabsAlreadyOpen': 'All tabs are already open ({count} skipped)',
+  'toast.switchedToOpenTab': 'Switched to already open tab',
+  'toast.skipOpenEnabled': 'Skip already open tabs enabled',
+  'toast.skipOpenDisabled': 'Skip already open tabs disabled',
   'toast.renamedSession': 'Renamed session',
   'toast.deletedSession': 'Deleted saved session',
   'toast.restoredDeletedSession': 'Restored saved session',
@@ -495,6 +532,8 @@ export const EN_MESSAGES = {
   'error.openSession': 'Could not open saved session.',
   'error.renameSession': 'Could not rename session.',
   'error.deleteSession': 'Could not delete session.',
+  'error.importSessions': 'Could not import saved sessions.',
+  'error.exportSessions': 'Could not export saved sessions.',
   'cmd.viewSaved.label': 'View: Saved sessions',
   'cmd.viewSaved.desc': 'Browse and reopen {count}',
   'cmd.viewSaved.empty': 'No saved sessions yet',
@@ -503,6 +542,10 @@ export const EN_MESSAGES = {
   'cmd.saveWindowSession.label': 'Save current window as session',
   'cmd.saveWindowSession.desc': 'Save {count} locally without closing',
   'cmd.saveWindowSession.empty': 'No non-incognito tabs in this window to save',
+  'cmd.toggleSkipOpen.enable': 'Enable skipping already open tabs on restore',
+  'cmd.toggleSkipOpen.disable': 'Disable skipping already open tabs on restore',
+  'cmd.toggleSkipOpen.enableDesc': 'Skip URLs already open when restoring saved sessions',
+  'cmd.toggleSkipOpen.disableDesc': 'Open every tab even if its URL is already open',
 
   // Options page
   'options.pageTitle': 'TabEcho — Settings',
@@ -575,6 +618,9 @@ export const EN_MESSAGES = {
   'options.automation.focusLabel': 'Switch to existing tab',
   'options.automation.focusDesc':
     'After closing a new duplicate, automatically focus the already-open tab.',
+  'options.automation.skipOpenLabel': 'Skip already open tabs when restoring sessions',
+  'options.automation.skipOpenDesc':
+    'Uses your URL comparison mode and switches to the existing tab when opening a single saved tab.',
 
   // Options: Grouping card
   'options.grouping.title': 'Domain grouping',
@@ -610,6 +656,14 @@ export const EN_MESSAGES = {
   'options.backup.copyBtn': 'Copy',
   'options.backup.noDuplicates': 'No duplicates to export',
   'options.backup.noTabs': 'No open tabs to export',
+  'options.backup.sessionsLabel': 'Saved sessions',
+  'options.backup.sessionsHint':
+    'Export sessions as JSON, OneTab text, or URL list, or import from JSON, OneTab, URLs, or Markdown (max. 1 MB).',
+  'options.backup.sessionsFormatAria': 'Saved sessions export format',
+  'options.backup.sessionsFormatJson': 'JSON (.json)',
+  'options.backup.sessionsFormatOneTab': 'OneTab (.txt)',
+  'options.backup.sessionsFormatUrls': 'URL list (.txt)',
+  'options.backup.importSessionsBtn': 'Import (.json / .txt / .md)',
 
   // Options: Shortcuts card
   'options.shortcuts.title': 'Keyboard shortcuts',
@@ -644,5 +698,9 @@ export const EN_PLURALS = {
   markdownLink: ['Markdown link', 'Markdown links'],
   selectedFem: ['selected', 'selected'],
   session: ['session', 'sessions'],
+  sessionAcc: ['session', 'sessions'],
   savedSession: ['saved session', 'saved sessions'],
+  savedSessionGen: ['saved session', 'saved sessions'],
+  alreadyOpen: ['already open', 'already open'],
+  line: ['line', 'lines'],
 } as const satisfies Record<string, PluralFormsEn>;

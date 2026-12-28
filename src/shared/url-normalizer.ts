@@ -123,7 +123,14 @@ export function isGroupableHttpUrl(rawUrl: string): boolean {
   }
 }
 
-const UNSAFE_PROTOCOLS = new Set<string>(['javascript:', 'data:', 'vbscript:', 'blob:']);
+const SAVABLE_PROTOCOLS = new Set<string>([
+  'http:',
+  'https:',
+  'file:',
+  'chrome:',
+  'edge:',
+  'chrome-extension:',
+]);
 const DESTRUCTIVE_INTERNAL_HOSTS = new Set<string>([
   'quit',
   'restart',
@@ -136,6 +143,8 @@ const DESTRUCTIVE_INTERNAL_HOSTS = new Set<string>([
 export function isSavableTabUrl(rawUrl: string): boolean {
   const trimmed = rawUrl.trim();
   if (!trimmed) return false;
+  if (/\s/.test(trimmed)) return false;
+  if (!trimmed.includes('://')) return false;
   if (IGNORED_URLS.has(trimmed.toLowerCase())) return false;
 
   let parsed: URL;
@@ -146,11 +155,15 @@ export function isSavableTabUrl(rawUrl: string): boolean {
   }
 
   const protocol = parsed.protocol.toLowerCase();
-  if (UNSAFE_PROTOCOLS.has(protocol)) return false;
+  if (!SAVABLE_PROTOCOLS.has(protocol)) return false;
 
-  if (protocol === 'chrome:' || protocol === 'edge:') {
-    const host = parsed.hostname.toLowerCase();
-    if (DESTRUCTIVE_INTERNAL_HOSTS.has(host)) return false;
+  const host = parsed.hostname.toLowerCase();
+  if (protocol !== 'file:') {
+    if (!host || /^[a-z][a-z0-9+.-]*:\/\/\//i.test(trimmed)) return false;
+  }
+
+  if ((protocol === 'chrome:' || protocol === 'edge:') && DESTRUCTIVE_INTERNAL_HOSTS.has(host)) {
+    return false;
   }
 
   return true;

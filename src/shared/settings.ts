@@ -23,6 +23,7 @@ export const DEFAULT_SETTINGS: TabEchoSettings = {
   protectPinned: true,
   protectAudible: true,
   protectSplitView: true,
+  skipAlreadyOpenOnRestore: true,
   whitelistDomains: [],
   autoDedup: {
     enabled: false,
@@ -191,6 +192,10 @@ export function mergeSettings(
       typeof record.protectSplitView === 'boolean'
         ? record.protectSplitView
         : base.protectSplitView,
+    skipAlreadyOpenOnRestore:
+      typeof record.skipAlreadyOpenOnRestore === 'boolean'
+        ? record.skipAlreadyOpenOnRestore
+        : base.skipAlreadyOpenOnRestore,
     whitelistDomains: whitelist,
     autoDedup: {
       enabled: typeof rawAuto.enabled === 'boolean' ? rawAuto.enabled : base.autoDedup.enabled,
