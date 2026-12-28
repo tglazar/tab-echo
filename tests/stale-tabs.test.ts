@@ -1,0 +1,252 @@
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
+import {
+  createInitialUiState,
+  getFilteredStaleTabResults,
+  getVisibleTabIds,
+} from '../src/popup/state';
+import { DEFAULT_SETTINGS } from '../src/shared/settings';
+import {
+  DAY_MS,
+  DEFAULT_STALE_THRESHOLD_DAYS,
+  STALE_THRESHOLD_DAYS,
+  getStaleActionSummary,
+  getStaleAgeDays,
+  getStaleCountsByThreshold,
+  getStaleTabs,
+  isTabStale,
+} from '../src/shared/stale-tabs';
+import type { TabSnapshot } from '../src/shared/types';
+
+const NOW = 1_750_000_000_000;
+
+function makeTab(overrides: Partial<TabSnapshot> & { id: number; url: string }): TabSnapshot {
+  return {
+    windowId: 1,
+    index: overrides.id,
+    title: `Tab ${overrides.id}`,
+    active: false,
+    pinned: false,
+    audible: false,
+    groupId: -1,
+    ...overrides,
+  };
+}
+
+describe('stale-tabs pure logic', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('exposes canonical thresholds and default', () => {
+    expect(STALE_THRESHOLD_DAYS).toEqual([3, 7, 30]);
+    expect(DEFAULT_STALE_THRESHOLD_DAYS).toBe(7);
+  });
+
+  it('excludes active tabs and invalid lastAccessed values', () => {
+    const oldTs = NOW - 40 * DAY_MS;
+
+    expect(isTabStale({ active: true, lastAccessed: oldTs }, 3, NOW)).toBe(false);
+    expect(isTabStale({ active: false, lastAccessed: undefined }, 3, NOW)).toBe(false);
+    expect(isTabStale({ active: false, lastAccessed: 0 }, 3, NOW)).toBe(false);
+    expect(isTabStale({ active: false, lastAccessed: -1000 }, 3, NOW)).toBe(false);
+    expect(isTabStale({ active: false, lastAccessed: Number.NaN }, 3, NOW)).toBe(false);
+    expect(isTabStale({ active: false, lastAccessed: Number.POSITIVE_INFINITY }, 3, NOW)).toBe(
+      false
+    );
+
+    expect(isTabStale({ active: false, lastAccessed: NOW - 3 * DAY_MS + 1 }, 3, NOW)).toBe(false);
+    expect(isTabStale({ active: false, lastAccessed: NOW - 3 * DAY_MS }, 3, NOW)).toBe(true);
+    expect(isTabStale({ active: false, lastAccessed: NOW - 7 * DAY_MS }, 7, NOW)).toBe(true);
+    expect(isTabStale({ active: false, lastAccessed: NOW - 30 * DAY_MS }, 30, NOW)).toBe(true);
+  });
+
+  it('computes floored non-negative age in days', () => {
+    expect(getStaleAgeDays(NOW + 5000, NOW)).toBe(0);
+    expect(getStaleAgeDays(NOW - 3 * DAY_MS, NOW)).toBe(3);
+    expect(getStaleAgeDays(NOW - 7.9 * DAY_MS, NOW)).toBe(7);
+  });
+
+  it('sorts stale tabs oldest first with deterministic tie-breakers', () => {
+    const tabs = [
+      makeTab({ id: 1, windowId: 1, index: 0, url: 'https://new.example/', lastAccessed: NOW }),
+      makeTab({
+        id: 2,
+        windowId: 1,
+        index: 1,
+        url: 'https://active.example/',
+        active: true,
+        lastAccessed: NOW - 50 * DAY_MS,
+      }),
+      makeTab({
+        id: 3,
+        windowId: 1,
+        index: 2,
+        url: 'https://mid.example/',
+        lastAccessed: NOW - 10 * DAY_MS,
+      }),
+      makeTab({
+        id: 4,
+        windowId: 2,
+        index: 0,
+        url: 'https://oldest-win2.example/',
+        lastAccessed: NOW - 35 * DAY_MS,
+      }),
+      makeTab({
+        id: 5,
+        windowId: 1,
+        index: 4,
+        url: 'https://oldest-win1-b.example/',
+        lastAccessed: NOW - 35 * DAY_MS,
+      }),
+      makeTab({
+        id: 6,
+        windowId: 1,
+        index: 3,
+        url: 'https://oldest-win1-a.example/',
+        lastAccessed: NOW - 35 * DAY_MS,
+      }),
+    ];
+
+    expect(getStaleTabs(tabs, 3, NOW).map((t) => t.id)).toEqual([6, 5, 4, 3]);
+    expect(getStaleTabs(tabs, 7, NOW).map((t) => t.id)).toEqual([6, 5, 4, 3]);
+    expect(getStaleTabs(tabs, 30, NOW).map((t) => t.id)).toEqual([6, 5, 4]);
+    expect(getStaleCountsByThreshold(tabs, NOW)).toEqual({ 3: 4, 7: 4, 30: 3 });
+  });
+
+  it('computes action summary enforcing protection, discardability, and Incognito isolation', () => {
+    vi.stubGlobal('chrome', {
+      runtime: { getURL: (path: string) => `chrome-extension://abc/${path}` },
+    });
+
+    const staleTabs = [
+      makeTab({ id: 1, url: 'https://normal.example/', lastAccessed: NOW - 10 * DAY_MS }),
+      makeTab({
+        id: 2,
+        url: 'https://sleeping.example/',
+        discarded: true,
+        lastAccessed: NOW - 12 * DAY_MS,
+      }),
+      makeTab({
+        id: 3,
+        url: 'https://pinned.example/',
+        pinned: true,
+        lastAccessed: NOW - 15 * DAY_MS,
+      }),
+      makeTab({
+        id: 4,
+        url: 'https://audible.example/',
+        audible: true,
+        lastAccessed: NOW - 15 * DAY_MS,
+      }),
+      makeTab({
+        id: 5,
+        url: 'https://split.example/',
+        splitViewId: 2,
+        lastAccessed: NOW - 15 * DAY_MS,
+      }),
+      makeTab({
+        id: 6,
+        url: 'https://secret.example/',
+        incognito: true,
+        lastAccessed: NOW - 14 * DAY_MS,
+      }),
+      makeTab({
+        id: 7,
+        url: 'chrome://newtab/',
+        lastAccessed: NOW - 14 * DAY_MS,
+      }),
+      makeTab({
+        id: 8,
+        url: 'chrome-extension://abc/options.html',
+        lastAccessed: NOW - 14 * DAY_MS,
+      }),
+      makeTab({
+        id: 9,
+        url: 'chrome://settings',
+        lastAccessed: NOW - 14 * DAY_MS,
+      }),
+    ];
+
+    const summary = getStaleActionSummary(staleTabs, structuredClone(DEFAULT_SETTINGS));
+    expect(summary.sleepableIds).toEqual([1, 6, 7, 8, 9]);
+    expect(summary.saveableIds).toEqual([1, 2, 9]);
+    expect(summary.closableIds).toEqual([1, 2, 6, 7, 8, 9]);
+    expect(summary.protectedCount).toBe(3);
+    expect(summary.alreadyDiscardedCount).toBe(1);
+    expect(summary.incognitoCount).toBe(1);
+
+    // Turning off protection unlocks pinned/audible/split tabs
+    const unprotectedSettings = {
+      ...structuredClone(DEFAULT_SETTINGS),
+      protectPinned: false,
+      protectAudible: false,
+      protectSplitView: false,
+    };
+    const unprotectedSummary = getStaleActionSummary(staleTabs, unprotectedSettings);
+    expect(unprotectedSummary.protectedCount).toBe(0);
+    expect(unprotectedSummary.closableIds).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(unprotectedSummary.saveableIds).toEqual([1, 2, 3, 4, 5, 9]);
+    expect(unprotectedSummary.sleepableIds).toEqual([1, 3, 4, 5, 6, 7, 8, 9]);
+  });
+});
+
+describe('stale view filtering in popup state', () => {
+  it('filters stale tabs with text and filter tokens and exposes visible IDs', () => {
+    const tabs = [
+      makeTab({
+        id: 1,
+        url: 'https://github.com/old',
+        title: 'Old Repo',
+        lastAccessed: NOW - 20 * DAY_MS,
+      }),
+      makeTab({
+        id: 2,
+        url: 'https://docs.example.com/guide',
+        title: 'API Guide',
+        discarded: true,
+        lastAccessed: NOW - 10 * DAY_MS,
+      }),
+      makeTab({
+        id: 3,
+        url: 'https://fresh.example.com/',
+        title: 'Fresh Page',
+        lastAccessed: NOW - 1 * DAY_MS,
+      }),
+      makeTab({
+        id: 4,
+        url: 'https://github.com/active',
+        title: 'Active Repo',
+        active: true,
+        lastAccessed: NOW - 50 * DAY_MS,
+      }),
+    ];
+
+    const ui = createInitialUiState();
+    ui.view = 'stale';
+    ui.staleThresholdDays = 7;
+    ui.data = {
+      settings: structuredClone(DEFAULT_SETTINGS),
+      currentWindowId: 1,
+      activeTabId: 4,
+      groups: [],
+      totalDuplicateCount: 0,
+      allWindowsDuplicateCount: 0,
+      allTabs: tabs,
+    };
+
+    expect(getVisibleTabIds(ui, [], NOW)).toEqual([1, 2]);
+
+    ui.query = 'is:discarded';
+    expect(getFilteredStaleTabResults(ui, NOW).map((m) => m.tab.id)).toEqual([2]);
+
+    ui.query = 'site:github.com';
+    expect(getVisibleTabIds(ui, [], NOW)).toEqual([1]);
+
+    ui.query = 'guide';
+    expect(getFilteredStaleTabResults(ui, NOW).map((m) => m.tab.id)).toEqual([2]);
+
+    ui.query = '';
+    ui.staleThresholdDays = 30;
+    expect(getVisibleTabIds(ui, [], NOW)).toEqual([]);
+  });
+});

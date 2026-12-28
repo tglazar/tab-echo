@@ -152,6 +152,7 @@ export function renderCommandPalette(params: RenderCommandPaletteParams): void {
     visibleTabIds: getVisibleTabIds(ui, effectiveGroups),
     isSidePanel,
     view: ui.view,
+    staleThresholdDays: ui.staleThresholdDays,
     busy: ui.busy,
     ...actions,
   });

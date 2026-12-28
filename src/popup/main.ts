@@ -23,6 +23,7 @@ import {
   type SearchFilterToken,
 } from '../shared/search-query';
 import { getOrderedSelectedTabs, pruneSelection } from '../shared/selection';
+import type { StaleThresholdDays } from '../shared/stale-tabs';
 import {
   DEFAULT_LAZY_RESTORE_THRESHOLD,
   LOCAL_SAVED_SESSIONS_KEY,
@@ -31,6 +32,7 @@ import {
   WINDOW_ID_NONE,
   type CloseDuplicatesResult,
   type CloseTabResult,
+  type CloseTabsResult,
   type DedupScope,
   type DeleteSavedSessionResult,
   type DensityMode,
@@ -225,6 +227,11 @@ const callbacks: PopupRenderCallbacks = {
   onGroupByDomain: (windowId) => void handleGroupByDomain(windowId),
   onUngroupAll: (windowId) => void handleUngroupAll(windowId),
   onDiscardInactiveTabs: (windowId) => void handleDiscardInactiveTabs(windowId),
+  onSleepStaleTabs: (tabIds) => void handleSleepStaleTabs(tabIds),
+  onSaveAndCloseStaleTabs: (tabIds, thresholdDays) =>
+    void handleSaveAndCloseStaleTabs(tabIds, thresholdDays),
+  onCloseStaleTabs: (tabIds) => void handleCloseStaleTabs(tabIds),
+  onSetStaleThreshold: (days) => handleSetStaleThreshold(days),
   onHighlightGroup: (group, currentWindowId) => void handleHighlightGroup(group, currentWindowId),
   onCloseGroup: (group) => void handleCloseGroup(group),
   onSwitchTab: (tab) => void handleSwitchTab(tab),
@@ -932,6 +939,118 @@ async function handleDiscardInactiveTabs(windowId?: number): Promise<void> {
   );
 }
 
+function handleSetStaleThreshold(days: StaleThresholdDays): void {
+  if (ui.staleThresholdDays === days) return;
+  ui.staleThresholdDays = days;
+  ui.focusedRowIndex = -1;
+  render();
+  shell.contentPanel
+    .querySelector<HTMLElement>(`[data-stale-threshold="${days}"]`)
+    ?.focus({ preventScroll: true });
+}
+
+async function handleSleepStaleTabs(tabIds: number[]): Promise<void> {
+  if (tabIds.length === 0) return;
+  await runAction(
+    () => sendExtensionMessage<DiscardTabsResult>({ type: 'DISCARD_TABS', tabIds }),
+    (res) => {
+      if (res.discardedCount > 0) {
+        if (res.failedCount === 0) {
+          for (const id of tabIds) ui.selectedTabIds.delete(id);
+        }
+        const base = t('toast.discardedTabs', { count: tCount(res.discardedCount, 'tab') });
+        const message =
+          res.skippedActiveCount > 0
+            ? t('toast.skippedActiveSuffix', {
+                base,
+                count: tCount(res.skippedActiveCount, 'activeSkipped'),
+              })
+            : base;
+        toast.show(message, 'success');
+      } else if (res.skippedAlreadyDiscardedCount > 0 && res.failedCount === 0) {
+        toast.show(t('toast.alreadyDiscarded'), 'info');
+      } else {
+        toast.show(t('toast.couldNotDiscardTabs'), 'info');
+      }
+    }
+  );
+}
+
+async function handleSaveAndCloseStaleTabs(
+  tabIds: number[],
+  thresholdDays: StaleThresholdDays
+): Promise<void> {
+  if (tabIds.length === 0) return;
+  const title = t('stale.sessionTitle', { days: thresholdDays });
+  await runAction(
+    () =>
+      sendExtensionMessage<SaveSessionResult>({
+        type: 'SAVE_AND_CLOSE_TABS',
+        tabIds,
+        title,
+        closeTabs: true,
+      }),
+    (res) => {
+      if (res.session) {
+        for (const id of tabIds) ui.selectedTabIds.delete(id);
+        let message =
+          res.closedCount > 0
+            ? t('toast.savedAndClosed', { count: tCount(res.closedCount, 'tab') })
+            : t('toast.savedSession', { count: tCount(res.session.tabs.length, 'tabNom') });
+        if (res.skippedIncognitoCount > 0) {
+          message = t('toast.savedSkippedIncognito', {
+            base: message,
+            count: tCount(res.skippedIncognitoCount, 'tab'),
+          });
+        }
+        if (res.truncatedTabCount && res.truncatedTabCount > 0) {
+          message = t('toast.savedTruncatedSuffix', {
+            base: message,
+            max: MAX_TABS_PER_SESSION,
+          });
+        }
+        toast.show(message, 'success', {
+          durationMs: 5000,
+          action: {
+            label: t('toast.viewSaved'),
+            icon: 'bookmark',
+            restoreFocus: false,
+            onClick: () => switchView('saved', true),
+          },
+        });
+      } else if (res.skippedIncognitoCount > 0) {
+        toast.show(t('toast.incognitoCannotSave'), 'info', 2800);
+      } else {
+        toast.show(t('toast.noTabsToSave'), 'info', 2200);
+      }
+    },
+    t('error.saveSession')
+  );
+}
+
+async function handleCloseStaleTabs(tabIds: number[]): Promise<void> {
+  if (tabIds.length === 0) return;
+  await runAction(
+    () => sendExtensionMessage<CloseTabsResult>({ type: 'CLOSE_TABS', tabIds }),
+    (res) => {
+      for (const id of tabIds) ui.selectedTabIds.delete(id);
+      if (res.closedCount > 0) {
+        toast.show(t('stale.closedToast', { count: tCount(res.closedCount, 'tab') }), 'success', {
+          durationMs: 6000,
+          action: res.undoBatchId
+            ? {
+                label: t('common.undo'),
+                onClick: () => handleRestoreBatch(res.undoBatchId!),
+              }
+            : undefined,
+        });
+      } else {
+        toast.show(t('toast.noSelectedToClose'), 'info');
+      }
+    }
+  );
+}
+
 async function handleToggleAutoDedup(enabled: boolean): Promise<void> {
   shell.autoDedupToggle.setChecked(enabled);
   try {
@@ -1333,9 +1452,11 @@ function switchView(next: ActiveView, focusTabButton = false): void {
       ? shell.dupTabBtn
       : next === 'all'
         ? shell.allTabBtn
-        : next === 'saved'
-          ? shell.savedTabBtn
-          : shell.historyTabBtn;
+        : next === 'stale'
+          ? shell.staleTabBtn
+          : next === 'saved'
+            ? shell.savedTabBtn
+            : shell.historyTabBtn;
   if (ui.view === next) {
     if (focusTabButton) {
       focusTarget.focus();
@@ -1357,6 +1478,7 @@ function switchView(next: ActiveView, focusTabButton = false): void {
 
 shell.dupTabBtn.addEventListener('click', () => switchView('duplicates'));
 shell.allTabBtn.addEventListener('click', () => switchView('all'));
+shell.staleTabBtn.addEventListener('click', () => switchView('stale'));
 shell.savedTabBtn.addEventListener('click', () => switchView('saved'));
 shell.historyTabBtn.addEventListener('click', () => switchView('history'));
 shell.scopeSelect.addEventListener('change', () => {

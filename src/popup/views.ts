@@ -7,6 +7,7 @@ import {
   type SearchFilterToken,
 } from '../shared/search-query';
 import { getSelectionSummary } from '../shared/selection';
+import { getStaleTabs, type StaleThresholdDays } from '../shared/stale-tabs';
 import {
   WINDOW_ID_NONE,
   type DedupScope,
@@ -30,6 +31,7 @@ import { isCommandQuery, type CommandActions, type CommandItem } from './command
 import { buildFilterMenuModel, renderFilterPopover, type FilterMenuCallbacks } from './filter-menu';
 import { renderHistoryView } from './history-view';
 import { renderSavedView } from './saved-view';
+import { renderStaleView } from './stale-view';
 import {
   buildDuplicateCountByTabId,
   getEffectiveGroups,
@@ -63,17 +65,21 @@ export interface PopupShell {
   tabsBar: HTMLElement;
   dupTabBtn: HTMLButtonElement;
   allTabBtn: HTMLButtonElement;
+  staleTabBtn: HTMLButtonElement;
   savedTabBtn: HTMLButtonElement;
   historyTabBtn: HTMLButtonElement;
   dupTabLabel: HTMLElement;
   allTabLabelText: Text;
   allTabSr: HTMLElement;
+  staleTabLabelText: Text;
+  staleTabSr: HTMLElement;
   savedTabLabelText: Text;
   savedTabSr: HTMLElement;
   historyTabLabelText: Text;
   historyTabSr: HTMLElement;
   dupTabCount: HTMLElement;
   allTabCount: HTMLElement;
+  staleTabCount: HTMLElement;
   savedTabCount: HTMLElement;
   historyTabCount: HTMLElement;
   contentPanel: HTMLElement;
@@ -107,6 +113,7 @@ export interface PopupRenderCallbacks extends CommandActions {
   onDeleteSavedSession: (sessionId: string) => void;
   onToggleSkipAlreadyOpen: (enabled: boolean) => void;
   onToggleLazyRestore: (enabled: boolean) => void;
+  onSetStaleThreshold: (days: StaleThresholdDays) => void;
 }
 
 export function createPopupShell(
@@ -198,6 +205,7 @@ export function createPopupShell(
 
   const dupTabCount = el('span', { className: 'view-tab__count', text: '0' });
   const allTabCount = el('span', { className: 'view-tab__count', text: '0' });
+  const staleTabCount = el('span', { className: 'view-tab__count', text: '0' });
   const savedTabCount = el('span', { className: 'view-tab__count', text: '0' });
   const historyTabCount = el('span', { className: 'view-tab__count', text: '0' });
 
@@ -207,6 +215,8 @@ export function createPopupShell(
   });
   const allTabLabelText = document.createTextNode(t('popup.tabAll'));
   const allTabSr = el('span', { className: 'visually-hidden', text: t('popup.tabAllSr') });
+  const staleTabLabelText = document.createTextNode(t('popup.tabStale'));
+  const staleTabSr = el('span', { className: 'visually-hidden', text: t('popup.tabStaleSr') });
   const savedTabLabelText = document.createTextNode(t('popup.tabSaved'));
   const savedTabSr = el('span', { className: 'visually-hidden', text: t('popup.tabSavedSr') });
   const historyTabLabelText = document.createTextNode(t('popup.tabHistory'));
@@ -246,6 +256,23 @@ export function createPopupShell(
       },
     },
     [el('span', { className: 'view-tab__label' }, [allTabLabelText, allTabSr]), allTabCount]
+  );
+
+  const staleTabBtn = el(
+    'button',
+    {
+      id: 'tab-btn-stale',
+      className: 'segmented-control__item view-tab',
+      title: t('popup.staleTabTitleEmpty', { days: 7 }),
+      attrs: {
+        type: 'button',
+        role: 'tab',
+        'aria-selected': 'false',
+        'aria-controls': 'popup-panel',
+        tabindex: '-1',
+      },
+    },
+    [el('span', { className: 'view-tab__label' }, [staleTabLabelText, staleTabSr]), staleTabCount]
   );
 
   const savedTabBtn = el(
@@ -359,7 +386,7 @@ export function createPopupShell(
       className: 'segmented-control view-tabs',
       attrs: { role: 'tablist', 'aria-label': t('popup.tabListAria') },
     },
-    [dupTabBtn, allTabBtn, savedTabBtn, historyTabBtn]
+    [dupTabBtn, allTabBtn, staleTabBtn, savedTabBtn, historyTabBtn]
   );
 
   const controlsStrip = el('div', { className: 'popup-controls' }, [
@@ -420,17 +447,21 @@ export function createPopupShell(
     tabsBar,
     dupTabBtn,
     allTabBtn,
+    staleTabBtn,
     savedTabBtn,
     historyTabBtn,
     dupTabLabel,
     allTabLabelText,
     allTabSr,
+    staleTabLabelText,
+    staleTabSr,
     savedTabLabelText,
     savedTabSr,
     historyTabLabelText,
     historyTabSr,
     dupTabCount,
     allTabCount,
+    staleTabCount,
     savedTabCount,
     historyTabCount,
     contentPanel,
@@ -463,6 +494,8 @@ export function syncPopupShellLocale(shell: PopupShell): void {
   shell.allTabBtn.title = t('popup.tabAllTitle');
   shell.allTabLabelText.nodeValue = t('popup.tabAll');
   shell.allTabSr.textContent = t('popup.tabAllSr');
+  shell.staleTabLabelText.nodeValue = t('popup.tabStale');
+  shell.staleTabSr.textContent = t('popup.tabStaleSr');
   shell.savedTabBtn.title = t('popup.tabSavedTitle');
   shell.savedTabLabelText.nodeValue = t('popup.tabSaved');
   shell.savedTabSr.textContent = t('popup.tabSavedSr');
@@ -778,6 +811,8 @@ interface SavedRowFocus {
   recordId?: string;
   historyAction?: string;
   savedAction?: string;
+  staleAction?: string;
+  staleThreshold?: string;
   selector: string;
 }
 
@@ -785,6 +820,17 @@ function captureRowFocus(contentPanel: HTMLElement): SavedRowFocus | null {
   const active = document.activeElement;
   if (!(active instanceof HTMLElement) || !contentPanel.contains(active)) {
     return null;
+  }
+  const staleThreshold = active.dataset.staleThreshold;
+  if (staleThreshold) {
+    return {
+      staleThreshold,
+      selector: `[data-stale-threshold="${CSS.escape(staleThreshold)}"]`,
+    };
+  }
+  const staleAction = active.dataset.staleAction;
+  if (staleAction) {
+    return { staleAction, selector: `[data-stale-action="${CSS.escape(staleAction)}"]` };
   }
   const historyAction = active.dataset.historyAction;
   if (historyAction) {
@@ -857,9 +903,9 @@ function captureRowFocus(contentPanel: HTMLElement): SavedRowFocus | null {
 
 function restoreRowFocus(contentPanel: HTMLElement, saved: SavedRowFocus | null): boolean {
   if (!saved) return false;
-  if (saved.historyAction || saved.savedAction) {
+  if (saved.staleThreshold || saved.staleAction || saved.historyAction || saved.savedAction) {
     const actionBtn = contentPanel.querySelector<HTMLElement>(saved.selector);
-    if (!actionBtn) return false;
+    if (!actionBtn || actionBtn.hasAttribute('disabled')) return false;
     actionBtn.focus({ preventScroll: true });
     return true;
   }
@@ -1052,6 +1098,31 @@ export function renderContent(
       buildFilterMenuModel(data, effectiveGroups, parsed, now),
       shell.filterMenuCallbacks
     );
+  }
+
+  if (ui.view === 'stale') {
+    const staleResult = renderStaleView({
+      ui,
+      allTabs: data.allTabs,
+      settings: data.settings,
+      hasQuery,
+      parsed,
+      now,
+      dupCountMap,
+      showWindowBadge,
+      windowLabels,
+      onSetThreshold: callbacks.onSetStaleThreshold,
+      onSleepStaleTabs: callbacks.onSleepStaleTabs,
+      onSaveAndCloseStaleTabs: callbacks.onSaveAndCloseStaleTabs,
+      onCloseStaleTabs: callbacks.onCloseStaleTabs,
+      onSwitchTab: callbacks.onSwitchTab,
+      onCloseTab: callbacks.onCloseTab,
+      onToggleSelect: callbacks.onToggleSelect,
+      renderEmptyState,
+    });
+    replaceContentNodes(shell, ui, staleResult.nodes);
+    renderBulkBar(shell, ui, data, effectiveGroups, staleResult.visibleIds);
+    return;
   }
 
   if (ui.view === 'saved') {
@@ -1364,6 +1435,16 @@ export function renderPopup(shell: PopupShell, ui: UiState, callbacks: PopupRend
       : t('popup.dupTabTitleEmpty');
   shell.allTabCount.textContent = String(data.allTabs.length);
   shell.allTabCount.dataset.zero = String(data.allTabs.length === 0);
+  const staleCount = getStaleTabs(data.allTabs, ui.staleThresholdDays).length;
+  shell.staleTabCount.textContent = String(staleCount);
+  shell.staleTabCount.dataset.zero = String(staleCount === 0);
+  shell.staleTabBtn.title =
+    staleCount > 0
+      ? t('popup.staleTabTitle', {
+          days: ui.staleThresholdDays,
+          count: tCount(staleCount, 'tabNom'),
+        })
+      : t('popup.staleTabTitleEmpty', { days: ui.staleThresholdDays });
   const savedSessions = data.savedSessions ?? [];
   const savedTabTotal = savedSessions.reduce((sum, session) => sum + session.tabs.length, 0);
   shell.savedTabCount.textContent = String(savedSessions.length);
@@ -1383,12 +1464,15 @@ export function renderPopup(shell: PopupShell, ui: UiState, callbacks: PopupRend
 
   const isDupView = ui.view === 'duplicates';
   const isAllView = ui.view === 'all';
+  const isStaleView = ui.view === 'stale';
   const isSavedView = ui.view === 'saved';
   const isHistoryView = ui.view === 'history';
   shell.dupTabBtn.setAttribute('aria-selected', String(isDupView));
   shell.dupTabBtn.setAttribute('tabindex', isDupView ? '0' : '-1');
   shell.allTabBtn.setAttribute('aria-selected', String(isAllView));
   shell.allTabBtn.setAttribute('tabindex', isAllView ? '0' : '-1');
+  shell.staleTabBtn.setAttribute('aria-selected', String(isStaleView));
+  shell.staleTabBtn.setAttribute('tabindex', isStaleView ? '0' : '-1');
   shell.savedTabBtn.setAttribute('aria-selected', String(isSavedView));
   shell.savedTabBtn.setAttribute('tabindex', isSavedView ? '0' : '-1');
   shell.historyTabBtn.setAttribute('aria-selected', String(isHistoryView));
@@ -1399,9 +1483,11 @@ export function renderPopup(shell: PopupShell, ui: UiState, callbacks: PopupRend
       ? 'tab-btn-duplicates'
       : isAllView
         ? 'tab-btn-all'
-        : isSavedView
-          ? 'tab-btn-saved'
-          : 'tab-btn-history'
+        : isStaleView
+          ? 'tab-btn-stale'
+          : isSavedView
+            ? 'tab-btn-saved'
+            : 'tab-btn-history'
   );
 
   shell.scopeSelect.value = data.settings.scope;

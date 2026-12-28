@@ -481,12 +481,13 @@ html.is-sidepanel body,
   opacity: 0.56;
 }
 
-/* View tabs (4 tabs fit cleanly at 460px popup and stack count-above-label on narrow sidebars) */
+/* View tabs (5 tabs fit cleanly at 460px popup and stack count-above-label on narrow sidebars) */
 .view-tabs .segmented-control__item {
-  flex: 1 0 auto;
-  padding: 0 7px;
-  gap: 4px;
-  font-size: 12px;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0 5px;
+  gap: 3px;
+  font-size: 11.5px;
 }
 
 .view-tab__label {
@@ -1268,15 +1269,92 @@ html.density-compact .saved-card__groups {
   }
 }
 
-/* Narrow Side Panel: stack count above full label so all 4 tabs stay 100% readable */
-@media (max-width: 410px) {
+/* Stale tabs view */
+.stale-thresholds {
+  margin-bottom: 10px;
+}
+
+.stale-threshold__btn {
+  min-block-size: 28px;
+  padding: 0 8px;
+  gap: 5px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.stale-threshold__btn[aria-checked='true'] .stale-threshold__count {
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+}
+
+.stale-summary {
+  margin-top: 0;
+  margin-bottom: 8px;
+}
+
+.stale-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.stale-actions__btn {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  min-block-size: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.stale-note {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: -2px 0 8px;
+  padding: 0 6px;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--text-subtle);
+}
+
+.pill--age {
+  background: var(--surface-alt);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (forced-colors: active) {
+  .stale-threshold__btn[aria-checked='true'] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
+  .stale-actions__btn {
+    border-color: ButtonText;
+  }
+
+  .stale-actions__btn:disabled {
+    border-color: GrayText;
+    color: GrayText;
+    opacity: 1;
+  }
+
+  .pill--age {
+    border-color: CanvasText;
+  }
+}
+
+/* Narrow Side Panel: stack count above full label so all 5 tabs stay readable without overflow */
+@media (max-width: 440px) {
   .view-tabs .segmented-control__item {
     flex: 1 1 0;
     flex-direction: column-reverse;
     justify-content: center;
     gap: 1px;
     min-block-size: 40px;
-    padding: 4px 2px;
+    padding: 4px 1px;
   }
 
   .view-tabs .segmented-control__item + .segmented-control__item::before {
@@ -1284,10 +1362,15 @@ html.density-compact .saved-card__groups {
   }
 
   .view-tab__label {
-    font-size: 10.5px;
+    font-size: 10px;
     font-weight: 500;
     line-height: 1.2;
     max-inline-size: 100%;
+  }
+
+  .stale-actions__btn {
+    font-size: 11.5px;
+    padding: 0 7px;
   }
 
   .view-tab__count,
