@@ -1,4 +1,4 @@
-import { countTotalClosable, isProtectedTab } from '../shared/dedup';
+import { countTotalClosable, getDomainCloseSummary, isProtectedTab } from '../shared/dedup';
 import { planDomainGroups } from '../shared/domain-grouping';
 import type { SessionExportFormat, TabExportFormat, TabExportScope } from '../shared/export-import';
 import { fuzzyMatchFields, prepareFuzzyQuery } from '../shared/fuzzy';
@@ -28,7 +28,12 @@ import {
   type PopupStatePayload,
   type ThemeMode,
 } from '../shared/types';
-import { isOptionsPageUrl, isSavableTabUrl } from '../shared/url-normalizer';
+import {
+  extractHostname,
+  isGroupableHttpUrl,
+  isOptionsPageUrl,
+  isSavableTabUrl,
+} from '../shared/url-normalizer';
 import { hasValidLastAccessed } from '../shared/utils';
 import type { IconName } from '../ui/components/dom';
 import type { ActiveView } from './state';
@@ -58,6 +63,8 @@ export interface FilteredCommandItem {
 export interface CommandActions {
   onCloseAll: () => void;
   onHighlightActiveDuplicates: () => void;
+  onRestoreIgnoredGroups: () => void;
+  onCloseDomain: (domain: string) => void;
   onRestoreUndo: (batchId: string, recordIds?: string[]) => void;
   onGroupByDomain: (windowId?: number) => void;
   onUngroupAll: (windowId?: number) => void;
@@ -141,6 +148,23 @@ export function buildCommands(ctx: CommandContext): CommandItem[] {
   const historyTabCount = data.undoBatches
     ? data.undoBatches.reduce((sum, batch) => sum + batch.tabs.length, 0)
     : 0;
+  const ignoredGroupCount = data.ignoredGroups?.length ?? 0;
+  const activeTab =
+    data.activeTabId !== null ? data.allTabs.find((tab) => tab.id === data.activeTabId) : undefined;
+  const activeDomain =
+    activeTab && isGroupableHttpUrl(activeTab.url) ? extractHostname(activeTab.url) : '';
+  const isIncognitoWindow = windowTabs.some((tab) => tab.incognito === true);
+  const activeDomainSummary = activeDomain
+    ? getDomainCloseSummary(
+        data.allTabs,
+        activeDomain,
+        data.settings,
+        targetWindowId,
+        isIncognitoWindow
+      )
+    : null;
+  const activeDomainClosable = activeDomainSummary?.closableIds.length ?? 0;
+  const activeDomainProtected = activeDomainSummary?.protectedIds.length ?? 0;
   const savedSessionCount = data.savedSessions?.length ?? 0;
   const saveableWindowTabCount = windowTabs.filter(
     (tab) => tab.incognito !== true && !isOptionsPageUrl(tab.url) && isSavableTabUrl(tab.url)
@@ -234,6 +258,84 @@ export function buildCommands(ctx: CommandContext): CommandItem[] {
       disabled: !activeGroup,
       disabledReason: t('toast.activeNoDuplicates'),
       run: () => ctx.onHighlightActiveDuplicates(),
+    },
+    {
+      id: 'restore-ignored-groups',
+      label: t('cmd.restoreIgnored.label'),
+      description:
+        ignoredGroupCount > 0
+          ? t('cmd.restoreIgnored.desc', { count: tCount(ignoredGroupCount, 'ignoredGroup') })
+          : t('cmd.restoreIgnored.empty'),
+      keywords: [
+        'restore',
+        'unignore',
+        'ignored',
+        'hidden',
+        'duplicate',
+        'group',
+        'session',
+        'przywroc',
+        'odkryj',
+        'ignorowane',
+        'ukryte',
+        'duplikaty',
+        'grupy',
+      ],
+      icon: 'undo',
+      badge: ignoredGroupCount > 0 ? String(ignoredGroupCount) : undefined,
+      disabled: ignoredGroupCount === 0 || busy,
+      disabledReason: busy ? busyReason : t('cmd.restoreIgnored.empty'),
+      run: () => ctx.onRestoreIgnoredGroups(),
+    },
+    {
+      id: 'close-active-domain',
+      label: activeDomain
+        ? t('cmd.closeActiveDomain.labelWithDomain', { domain: activeDomain })
+        : t('cmd.closeActiveDomain.label'),
+      description: !activeDomain
+        ? t('cmd.closeActiveDomain.empty')
+        : activeDomainClosable === 0
+          ? t('cmd.closeActiveDomain.allProtected', {
+              domain: activeDomain,
+              protected: activeDomainProtected,
+            })
+          : activeDomainProtected > 0
+            ? t('cmd.closeActiveDomain.descProtected', {
+                count: tCount(activeDomainClosable, 'tab'),
+                protected: activeDomainProtected,
+              })
+            : t('cmd.closeActiveDomain.desc', {
+                count: tCount(activeDomainClosable, 'tab'),
+              }),
+      keywords: [
+        'close',
+        'domain',
+        'site',
+        'host',
+        'all',
+        'tabs',
+        'zamknij',
+        'domena',
+        'strona',
+        'wszystkie',
+        'karty',
+      ],
+      icon: 'globe-x',
+      badge: activeDomainClosable > 0 ? String(activeDomainClosable) : undefined,
+      badgeTone: activeDomainClosable > 0 ? 'danger' : undefined,
+      tone: 'danger',
+      disabled: !activeDomain || activeDomainClosable === 0 || busy,
+      disabledReason: busy
+        ? busyReason
+        : !activeDomain
+          ? t('cmd.closeActiveDomain.empty')
+          : t('cmd.closeActiveDomain.allProtected', {
+              domain: activeDomain,
+              protected: activeDomainProtected,
+            }),
+      run: () => {
+        if (activeDomain) ctx.onCloseDomain(activeDomain);
+      },
     },
     {
       id: 'undo-last-close',

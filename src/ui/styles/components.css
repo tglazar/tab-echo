@@ -732,6 +732,50 @@
   flex-shrink: 0;
 }
 
+.dup-card__quick-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 5px 10px 5px 12px;
+  background: var(--surface-alt);
+  border-bottom: 1px solid var(--border);
+}
+
+html.density-compact .dup-card__quick-bar {
+  padding: 3px 10px 3px 12px;
+}
+
+.dup-card__quick-btn {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  padding: 0 7px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.dup-card__quick-btn:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.dup-card__quick-btn--domain {
+  overflow: hidden;
+}
+
+.dup-card__quick-btn--domain > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dup-card__quick-btn--danger:hover:not(:disabled) {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
 .dup-card__list {
   display: flex;
   flex-direction: column;
@@ -1124,6 +1168,21 @@
   .tab-row--kbd-focused {
     outline: 2px solid Highlight;
     outline-offset: -2px;
+  }
+
+  .dup-card__quick-bar {
+    border-bottom-color: CanvasText;
+  }
+
+  .dup-card__quick-btn {
+    border-color: ButtonText;
+    color: ButtonText;
+  }
+
+  .dup-card__quick-btn:disabled {
+    border-color: GrayText;
+    color: GrayText;
+    opacity: 1;
   }
 
   .checkbox-input {

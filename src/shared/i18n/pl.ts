@@ -802,6 +802,38 @@ export const PL_MESSAGES: Record<keyof typeof EN_MESSAGES, string> = {
   'cmd.staleClose.label': 'Zamknij stare karty (> {days}d)',
   'cmd.staleClose.desc': 'Zamknij {count} (nieużywane > {days}d, możesz cofnąć)',
   'cmd.staleClose.empty': 'Brak starych kart do zamknięcia (> {days}d)',
+
+  // Quick dedup actions
+  'card.ignoreGroupLabel': 'Ignoruj',
+  'card.ignoreGroupTitle':
+    'Tymczasowo ukryj tę grupę duplikatów w tej sesji przeglądarki bez dodawania domeny do białej listy',
+  'card.ignoreGroupAria': 'Tymczasowo ignoruj grupę duplikatów dla {title}',
+  'card.closeDomainLabel': 'Zamknij {domain} ({count})',
+  'card.closeDomainTitle': 'Zamknij {count} z domeny {domain} w bieżącym zakresie',
+  'card.closeDomainTitleProtected': 'Zamknij {count} z domeny {domain} (chronione: {protected})',
+  'card.closeDomainAria': 'Zamknij {count} z domeny {domain}',
+  'card.closeDomainDisabledTitle': 'Wszystkie karty z domeny {domain} są chronione ({protected})',
+  'card.closeDomainDisabledAria': 'Wszystkie karty z domeny {domain} są chronione',
+  'popup.ignoredGroupsBanner': '{count} w tej sesji',
+  'popup.ignoredGroupsRestore': 'Przywróć',
+  'popup.ignoredGroupsRestoreAria': 'Przywróć wszystkie tymczasowo ignorowane grupy duplikatów',
+  'toast.ignoredGroup': 'Grupa duplikatów ignorowana w tej sesji',
+  'toast.ignoredGroupsRestored': 'Przywrócono {count}',
+  'toast.ignoredGroupRestoreFailed': 'Nie udało się przywrócić ignorowanej grupy',
+  'toast.closedDomain': 'Zamknięto {count} z domeny {domain}',
+  'toast.closedDomainProtected': 'Zamknięto {count} z domeny {domain} (chronione: {protected})',
+  'toast.closedDomainNoneProtected': 'Wszystkie karty z domeny {domain} są chronione ({protected})',
+  'toast.closedDomainNone': 'Brak kart do zamknięcia dla domeny {domain}',
+  'cmd.restoreIgnored.label': 'Przywróć ignorowane grupy duplikatów',
+  'cmd.restoreIgnored.desc': 'Pokaż ponownie {count} z tej sesji',
+  'cmd.restoreIgnored.empty': 'Żadne grupy duplikatów nie są ignorowane w tej sesji',
+  'cmd.closeActiveDomain.label': 'Zamknij wszystkie karty z aktywnej domeny',
+  'cmd.closeActiveDomain.labelWithDomain': 'Zamknij wszystkie karty z {domain}',
+  'cmd.closeActiveDomain.desc': 'Zamknij {count} w bieżącym zakresie (można cofnąć)',
+  'cmd.closeActiveDomain.descProtected': 'Zamknij {count} (chronione: {protected})',
+  'cmd.closeActiveDomain.empty': 'Brak aktywnej domeny do zamknięcia',
+  'cmd.closeActiveDomain.allProtected':
+    'Wszystkie karty z domeny {domain} są chronione ({protected})',
 };
 
 export const PL_PLURALS: Record<keyof typeof EN_PLURALS, PluralForms> = {
@@ -839,4 +871,10 @@ export const PL_PLURALS: Record<keyof typeof EN_PLURALS, PluralForms> = {
   line: ['linię', 'linie', 'linii'],
   sleeping: ['uśpiona', 'uśpione', 'uśpionych'],
   day: ['dzień', 'dni', 'dni'],
+  ignoredGroup: ['ignorowaną grupę', 'ignorowane grupy', 'ignorowanych grup'],
+  ignoredGroupBanner: [
+    'grupa duplikatów ignorowana',
+    'grupy duplikatów ignorowane',
+    'grup duplikatów ignorowanych',
+  ],
 };

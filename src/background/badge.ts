@@ -1,6 +1,7 @@
 import { countTotalExtras, findDuplicateGroups } from '../shared/dedup';
 import { resolveLocale, t, tCount } from '../shared/i18n';
 import { loadSettings } from '../shared/settings';
+import { getIgnoredGroupKeys } from './ignored-groups';
 import { getFocusedWindowId, queryTabSnapshots } from './snapshots';
 
 export const SESSION_FLASH_KEY = 'tabecho_badge_flash';
@@ -34,7 +35,26 @@ async function runBadgeRefresh(force: boolean): Promise<void> {
     const locale = resolveLocale(settings.language);
     const currentWindowId = await getFocusedWindowId();
     const allTabs = await queryTabSnapshots({});
-    const groups = findDuplicateGroups(allTabs, settings, currentWindowId);
+    const currentWindowTabs =
+      currentWindowId !== undefined
+        ? allTabs.filter((tab) => tab.windowId === currentWindowId)
+        : [];
+    let isIncognitoWindow = currentWindowTabs.some((tab) => tab.incognito === true);
+    if (
+      currentWindowTabs.length === 0 &&
+      currentWindowId !== undefined &&
+      currentWindowId !== chrome.windows.WINDOW_ID_NONE
+    ) {
+      try {
+        const windows = await chrome.windows.getAll({ populate: false });
+        const win = windows.find((item) => item.id === currentWindowId);
+        isIncognitoWindow = win?.incognito === true;
+      } catch {
+        isIncognitoWindow = false;
+      }
+    }
+    const ignoredGroupKeys = await getIgnoredGroupKeys(isIncognitoWindow);
+    const groups = findDuplicateGroups(allTabs, settings, currentWindowId, ignoredGroupKeys);
     const extraCount = countTotalExtras(groups);
 
     if (extraCount === 0) {

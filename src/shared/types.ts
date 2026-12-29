@@ -1,6 +1,8 @@
 export const WINDOW_ID_NONE = -1;
 export const SPLIT_VIEW_ID_NONE = -1;
 export const SESSION_UNDO_KEY = 'tabecho_undo_batches';
+export const SESSION_IGNORED_GROUPS_KEY = 'tabecho_ignored_groups_v1';
+export const MAX_IGNORED_GROUPS = 100;
 export const LOCAL_SAVED_SESSIONS_KEY = 'tabecho_saved_sessions_v1';
 export const MAX_SESSION_TITLE_LEN = 80;
 export const MAX_GROUP_TITLE_LEN = 64;
@@ -185,6 +187,21 @@ export interface ImportSavedSessionsResult {
   truncatedSessionCount: number;
 }
 
+export interface IgnoredDuplicateGroupRecord {
+  key: string;
+  displayUrl: string;
+  hostname: string;
+  createdAt: number;
+  incognito?: boolean;
+}
+
+export interface CloseDomainTabsResult {
+  domain: string;
+  closedCount: number;
+  protectedCount: number;
+  undoBatchId?: string;
+}
+
 export interface PopupStatePayload {
   settings: TabEchoSettings;
   currentWindowId: number;
@@ -195,6 +212,7 @@ export interface PopupStatePayload {
   allTabs: TabSnapshot[];
   undoBatches?: UndoBatch[];
   savedSessions?: SavedSession[];
+  ignoredGroups?: IgnoredDuplicateGroupRecord[];
 }
 
 export interface ClosedTabRecord {
@@ -281,6 +299,16 @@ export type ExtensionMessage =
     }
   | { type: 'CLOSE_TAB'; tabId: number }
   | { type: 'CLOSE_TABS'; tabIds: number[] }
+  | { type: 'CLOSE_DOMAIN_TABS'; domain: string; windowId?: number }
+  | {
+      type: 'IGNORE_DUPLICATE_GROUP';
+      groupKey: string;
+      displayUrl: string;
+      hostname: string;
+      windowId?: number;
+    }
+  | { type: 'UNIGNORE_DUPLICATE_GROUP'; groupKey: string; windowId?: number }
+  | { type: 'CLEAR_IGNORED_GROUPS'; windowId?: number }
   | { type: 'GROUP_TABS'; tabIds: number[]; title?: string }
   | { type: 'SET_TABS_PINNED'; tabIds: number[]; pinned: boolean }
   | { type: 'DISCARD_TABS'; tabIds: number[] }

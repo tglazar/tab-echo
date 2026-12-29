@@ -10,12 +10,14 @@ import {
   Download,
   ExternalLink,
   Eye,
+  EyeOff,
   FileJson,
   FileText,
   Filter,
   Folder,
   FolderOpen,
   Globe,
+  GlobeX,
   History,
   Layers,
   Link,
@@ -97,6 +99,7 @@ export type IconName =
   | 'check'
   | 'shield'
   | 'highlight'
+  | 'eye-off'
   | 'undo'
   | 'keep'
   | 'monitor'
@@ -110,6 +113,7 @@ export type IconName =
   | 'list'
   | 'layers'
   | 'globe'
+  | 'globe-x'
   | 'pin'
   | 'pin-off'
   | 'link'
@@ -143,6 +147,7 @@ const ICONS: Record<IconName, IconNode> = {
   check: Check,
   shield: Shield,
   highlight: Eye,
+  'eye-off': EyeOff,
   undo: RotateCcw,
   keep: ShieldCheck,
   monitor: Monitor,
@@ -156,6 +161,7 @@ const ICONS: Record<IconName, IconNode> = {
   list: List,
   layers: Layers,
   globe: Globe,
+  'globe-x': GlobeX,
   pin: Pin,
   'pin-off': PinOff,
   link: Link,
