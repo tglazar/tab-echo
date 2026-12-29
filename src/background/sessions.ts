@@ -25,6 +25,7 @@ import {
 } from '../shared/types';
 import { isSavableTabUrl, normalizeTabUrl } from '../shared/url-normalizer';
 import { refreshBadge } from './badge';
+import { invalidatePopupCache } from './cache';
 import { getFocusedWindowId, queryTabSnapshots } from './snapshots';
 import { markRestoredTab, withRestoringGuard } from './undo';
 
@@ -550,6 +551,9 @@ export async function restoreSavedSession(
     }
   });
 
+  if (restoredCount > 0) {
+    await invalidatePopupCache();
+  }
   await refreshBadge(true);
   const lazyRestored = shouldLazyRestore && discardedCount > 0;
   return {
