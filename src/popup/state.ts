@@ -26,10 +26,15 @@ import type {
   TabSnapshot,
   UndoBatch,
 } from '../shared/types';
+import {
+  DEFAULT_STALE_THRESHOLD_DAYS,
+  getStaleTabs,
+  type StaleThresholdDays,
+} from '../shared/stale-tabs';
 import { formatDisplayUrl } from '../shared/url-normalizer';
 import { isCommandQuery, type CommandItem } from './commands';
 
-export type ActiveView = 'duplicates' | 'all' | 'saved' | 'history';
+export type ActiveView = 'duplicates' | 'all' | 'stale' | 'saved' | 'history';
 
 export interface SavedSessionTabMatch {
   tab: SavedSessionTab;
@@ -73,6 +78,7 @@ export interface UiState {
   confirmClearHistory: boolean;
   editingSessionId: string | null;
   editingSessionDraft: string;
+  staleThresholdDays: StaleThresholdDays;
 }
 
 export function createInitialUiState(): UiState {
@@ -90,6 +96,7 @@ export function createInitialUiState(): UiState {
     confirmClearHistory: false,
     editingSessionId: null,
     editingSessionDraft: '',
+    staleThresholdDays: DEFAULT_STALE_THRESHOLD_DAYS,
   };
 }
 
@@ -188,6 +195,73 @@ export function getFilteredTabResults(
     results.sort((a, b) => {
       if (b.score !== a.score) return b.score - a.score;
       if (a.tab.active !== b.tab.active) return a.tab.active ? -1 : 1;
+      if (a.tab.windowId !== b.tab.windowId) return a.tab.windowId - b.tab.windowId;
+      return a.tab.index - b.tab.index;
+    });
+  }
+
+  return results;
+}
+
+export function getFilteredStaleTabResults(
+  ui: UiState,
+  now = Date.now(),
+  precomputedParsed?: ParsedSearchQuery
+): TabFuzzyMatch[] {
+  const data = ui.data;
+  if (!data) return [];
+  const staleTabs = getStaleTabs(data.allTabs, ui.staleThresholdDays, now);
+  const parsed = precomputedParsed ?? parseSearchQuery(getTabSearchQuery(ui.query));
+  const hasFilters = parsed.filters.length > 0;
+  const hasText = parsed.textQuery.tokens.length > 0;
+
+  if (!hasFilters && !hasText) {
+    return staleTabs.map((tab) => ({
+      tab,
+      score: 0,
+      titleIndices: [],
+      urlIndices: [],
+    }));
+  }
+
+  const duplicateTabIds =
+    hasFilters && requiresDuplicateLookup(parsed.filters)
+      ? new Set(data.groups.flatMap((group) => group.tabs.map((tab) => tab.id)))
+      : null;
+
+  const results: TabFuzzyMatch[] = [];
+  for (const tab of staleTabs) {
+    if (
+      hasFilters &&
+      !matchesSearchFilters(
+        parsed.filters,
+        { ...tab, isDuplicate: duplicateTabIds?.has(tab.id) ?? false },
+        now
+      )
+    ) {
+      continue;
+    }
+
+    if (!hasText) {
+      results.push({
+        tab,
+        score: 0,
+        titleIndices: [],
+        urlIndices: [],
+      });
+      continue;
+    }
+
+    const match = fuzzyMatchTab(parsed.textQuery, tab, formatDisplayUrl(tab.url, 60));
+    if (match) results.push(match);
+  }
+
+  if (hasText) {
+    results.sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      const aTs = a.tab.lastAccessed ?? Number.POSITIVE_INFINITY;
+      const bTs = b.tab.lastAccessed ?? Number.POSITIVE_INFINITY;
+      if (aTs !== bTs) return aTs - bTs;
       if (a.tab.windowId !== b.tab.windowId) return a.tab.windowId - b.tab.windowId;
       return a.tab.index - b.tab.index;
     });
@@ -524,6 +598,10 @@ export function getVisibleTabIds(
       }
     }
     return ids;
+  }
+
+  if (ui.view === 'stale') {
+    return getFilteredStaleTabResults(ui, now, parsed).map((match) => match.tab.id);
   }
 
   const matches = getFilteredTabResults(ui, now, parsed);

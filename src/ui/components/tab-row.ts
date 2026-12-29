@@ -13,6 +13,7 @@ export interface TabRowOptions {
   isProtected?: boolean;
   duplicateCount?: number;
   windowLabel?: string;
+  agePill?: { label: string; title: string };
   hideUrl?: boolean;
   hideFavicon?: boolean;
   selected?: boolean;
@@ -120,6 +121,14 @@ export function createTabRow(options: TabRowOptions): HTMLElement {
         text: `×${options.duplicateCount}`,
         title: t('tab.dupCountTitle', { count: options.duplicateCount }),
       })
+    );
+  }
+  if (options.agePill) {
+    pills.push(
+      el('span', { className: 'pill pill--age', title: options.agePill.title }, [
+        createIcon('clock', 10),
+        el('span', { text: options.agePill.label }),
+      ])
     );
   }
   if (options.windowLabel) {

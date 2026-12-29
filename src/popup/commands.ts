@@ -13,6 +13,12 @@ import {
 import { STALE_TAB_THRESHOLD_MS } from '../shared/search-query';
 import { getSelectionSummary, isTabDiscardable } from '../shared/selection';
 import {
+  DEFAULT_STALE_THRESHOLD_DAYS,
+  getStaleActionSummary,
+  getStaleTabs,
+  type StaleThresholdDays,
+} from '../shared/stale-tabs';
+import {
   DEFAULT_LAZY_RESTORE_THRESHOLD,
   WINDOW_ID_NONE,
   type DedupScope,
@@ -73,6 +79,9 @@ export interface CommandActions {
   onSaveWindowSession: (windowId?: number) => void;
   onDiscardSelected: () => void;
   onDiscardInactiveTabs: (windowId?: number) => void;
+  onSleepStaleTabs: (tabIds: number[]) => void;
+  onSaveAndCloseStaleTabs: (tabIds: number[], thresholdDays: StaleThresholdDays) => void;
+  onCloseStaleTabs: (tabIds: number[]) => void;
   onGroupSelected: () => void;
   onTogglePinSelected: () => void;
   onCopySelectedUrls: () => void;
@@ -90,6 +99,7 @@ export interface CommandContext extends CommandActions {
   visibleTabIds: readonly number[];
   isSidePanel: boolean;
   view: ActiveView;
+  staleThresholdDays?: StaleThresholdDays;
   busy: boolean;
 }
 
@@ -136,6 +146,9 @@ export function buildCommands(ctx: CommandContext): CommandItem[] {
     (tab) => tab.incognito !== true && !isOptionsPageUrl(tab.url) && isSavableTabUrl(tab.url)
   ).length;
   const now = Date.now();
+  const staleThresholdDays = ctx.staleThresholdDays ?? DEFAULT_STALE_THRESHOLD_DAYS;
+  const staleTabsForThreshold = getStaleTabs(data.allTabs, staleThresholdDays, now);
+  const staleSummary = getStaleActionSummary(staleTabsForThreshold, data.settings);
   let pinnedCount = 0;
   let audibleCount = 0;
   let discardedCount = 0;
@@ -405,6 +418,117 @@ export function buildCommands(ctx: CommandContext): CommandItem[] {
       badge: view === 'all' ? activeBadge : undefined,
       badgeTone: view === 'all' ? 'brand' : undefined,
       run: () => ctx.onSwitchView('all'),
+    },
+    {
+      id: 'view-stale',
+      label: t('cmd.viewStale.label'),
+      description:
+        staleTabsForThreshold.length > 0
+          ? t('cmd.viewStale.desc', {
+              days: staleThresholdDays,
+              count: tCount(staleTabsForThreshold.length, 'tabNom'),
+            })
+          : t('cmd.viewStale.empty', { days: staleThresholdDays }),
+      keywords: [
+        'stale',
+        'old',
+        'inactive',
+        'unused',
+        'view',
+        'stare',
+        'nieaktywne',
+        'nieuzywane',
+        'widok',
+      ],
+      icon: 'clock',
+      badge:
+        view === 'stale'
+          ? activeBadge
+          : staleTabsForThreshold.length > 0
+            ? String(staleTabsForThreshold.length)
+            : undefined,
+      badgeTone: view === 'stale' ? 'brand' : undefined,
+      run: () => ctx.onSwitchView('stale'),
+    },
+    {
+      id: 'stale-sleep',
+      label: t('cmd.staleSleep.label', { days: staleThresholdDays }),
+      description:
+        staleSummary.sleepableIds.length > 0
+          ? t('cmd.staleSleep.desc', {
+              days: staleThresholdDays,
+              count: tCount(staleSummary.sleepableIds.length, 'tab'),
+            })
+          : t('cmd.staleSleep.empty', { days: staleThresholdDays }),
+      keywords: [
+        'stale',
+        'sleep',
+        'discard',
+        'suspend',
+        'old',
+        'stare',
+        'uspij',
+        'nieaktywne',
+        'pamiec',
+      ],
+      icon: 'moon',
+      badge:
+        staleSummary.sleepableIds.length > 0 ? String(staleSummary.sleepableIds.length) : undefined,
+      disabled: staleSummary.sleepableIds.length === 0 || busy,
+      disabledReason: busy ? busyReason : t('cmd.staleSleep.empty', { days: staleThresholdDays }),
+      run: () => ctx.onSleepStaleTabs(staleSummary.sleepableIds),
+    },
+    {
+      id: 'stale-save-close',
+      label: t('cmd.staleSaveClose.label', { days: staleThresholdDays }),
+      description:
+        staleSummary.saveableIds.length > 0
+          ? t('cmd.staleSaveClose.desc', {
+              count: tCount(staleSummary.saveableIds.length, 'tab'),
+            })
+          : t('cmd.staleSaveClose.empty', { days: staleThresholdDays }),
+      keywords: ['stale', 'save', 'session', 'close', 'old', 'stare', 'zapisz', 'zamknij', 'sesja'],
+      icon: 'bookmark-plus',
+      badge:
+        staleSummary.saveableIds.length > 0 ? String(staleSummary.saveableIds.length) : undefined,
+      disabled: staleSummary.saveableIds.length === 0 || busy,
+      disabledReason: busy
+        ? busyReason
+        : staleSummary.incognitoCount === staleTabsForThreshold.length &&
+            staleTabsForThreshold.length > 0
+          ? t('stale.saveCloseDisabledIncognito')
+          : t('cmd.staleSaveClose.empty', { days: staleThresholdDays }),
+      run: () => ctx.onSaveAndCloseStaleTabs(staleSummary.saveableIds, staleThresholdDays),
+    },
+    {
+      id: 'stale-close',
+      label: t('cmd.staleClose.label', { days: staleThresholdDays }),
+      description:
+        staleSummary.closableIds.length > 0
+          ? t('cmd.staleClose.desc', {
+              days: staleThresholdDays,
+              count: tCount(staleSummary.closableIds.length, 'tab'),
+            })
+          : t('cmd.staleClose.empty', { days: staleThresholdDays }),
+      keywords: [
+        'stale',
+        'close',
+        'remove',
+        'cleanup',
+        'old',
+        'stare',
+        'zamknij',
+        'usun',
+        'nieaktywne',
+      ],
+      icon: 'trash',
+      tone: 'danger',
+      badge:
+        staleSummary.closableIds.length > 0 ? String(staleSummary.closableIds.length) : undefined,
+      badgeTone: staleSummary.closableIds.length > 0 ? 'danger' : undefined,
+      disabled: staleSummary.closableIds.length === 0 || busy,
+      disabledReason: busy ? busyReason : t('cmd.staleClose.empty', { days: staleThresholdDays }),
+      run: () => ctx.onCloseStaleTabs(staleSummary.closableIds),
     },
     {
       id: 'view-saved',

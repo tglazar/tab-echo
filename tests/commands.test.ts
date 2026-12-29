@@ -115,6 +115,9 @@ function makeContext(overrides?: Partial<CommandContext>): CommandContext {
     onSaveWindowSession: vi.fn(),
     onDiscardSelected: vi.fn(),
     onDiscardInactiveTabs: vi.fn(),
+    onSleepStaleTabs: vi.fn(),
+    onSaveAndCloseStaleTabs: vi.fn(),
+    onCloseStaleTabs: vi.fn(),
     onGroupSelected: vi.fn(),
     onTogglePinSelected: vi.fn(),
     onCopySelectedUrls: vi.fn(),
@@ -853,5 +856,77 @@ describe('command palette selection integration & keyboard guards', () => {
     expect(plTwoById.get('export-sessions-urls')?.description).toBe(
       'Pobierz adresy URL z 2 zapisanych sesji'
     );
+  });
+
+  it('wires view-stale, stale-sleep, stale-save-close, and stale-close commands with Incognito and protection guards', () => {
+    const onSwitchView = vi.fn();
+    const onSleepStaleTabs = vi.fn();
+    const onSaveAndCloseStaleTabs = vi.fn();
+    const onCloseStaleTabs = vi.fn();
+    const now = Date.now();
+    const oldTs = now - 10 * 86_400_000;
+    const veryOldTs = now - 40 * 86_400_000;
+
+    const ctx = makeContext({
+      staleThresholdDays: 7,
+      onSwitchView,
+      onSleepStaleTabs,
+      onSaveAndCloseStaleTabs,
+      onCloseStaleTabs,
+    });
+    ctx.data.allTabs = [
+      makeTab({ id: 1, url: 'https://active.example/', active: true, lastAccessed: veryOldTs }),
+      makeTab({ id: 2, url: 'https://old.example/', lastAccessed: oldTs }),
+      makeTab({ id: 3, url: 'https://sleeping.example/', discarded: true, lastAccessed: oldTs }),
+      makeTab({ id: 4, url: 'https://pinned.example/', pinned: true, lastAccessed: oldTs }),
+      makeTab({ id: 5, url: 'https://secret.example/', incognito: true, lastAccessed: oldTs }),
+    ];
+
+    setLocale('en');
+    const byId = new Map(buildCommands(ctx).map((c) => [c.id, c]));
+    expect(byId.get('view-stale')?.badge).toBe('4');
+    expect(byId.get('stale-sleep')?.badge).toBe('2');
+    expect(byId.get('stale-save-close')?.badge).toBe('2');
+    expect(byId.get('stale-close')?.badge).toBe('3');
+
+    byId.get('view-stale')?.run();
+    byId.get('stale-sleep')?.run();
+    byId.get('stale-save-close')?.run();
+    byId.get('stale-close')?.run();
+
+    expect(onSwitchView).toHaveBeenCalledWith('stale');
+    expect(onSleepStaleTabs).toHaveBeenCalledWith([2, 5]);
+    expect(onSaveAndCloseStaleTabs).toHaveBeenCalledWith([2, 3], 7);
+    expect(onCloseStaleTabs).toHaveBeenCalledWith([2, 3, 5]);
+
+    // Incognito-only stale tab disables stale-save-close with specific reason
+    const incCtx = makeContext({ staleThresholdDays: 7 });
+    incCtx.data.allTabs = [
+      makeTab({ id: 9, url: 'https://secret.example/', incognito: true, lastAccessed: oldTs }),
+    ];
+    const incById = new Map(buildCommands(incCtx).map((c) => [c.id, c]));
+    expect(incById.get('stale-save-close')?.disabled).toBe(true);
+    expect(incById.get('stale-save-close')?.disabledReason).toBe(
+      'Incognito tabs are never saved to sessions'
+    );
+
+    // Threshold 30d yields 0 stale tabs (active tab is excluded)
+    const ctx30 = makeContext({ staleThresholdDays: 30 });
+    ctx30.data.allTabs = ctx.data.allTabs;
+    const byId30 = new Map(buildCommands(ctx30).map((c) => [c.id, c]));
+    expect(byId30.get('stale-sleep')?.disabled).toBe(true);
+    expect(byId30.get('stale-save-close')?.disabled).toBe(true);
+    expect(byId30.get('stale-close')?.disabled).toBe(true);
+
+    // Polish fuzzy search and grammar
+    setLocale('pl');
+    const plMatches = filterCommands(buildCommands(ctx), '>stare').map((r) => r.command.id);
+    expect(plMatches).toContain('view-stale');
+    expect(plMatches).toContain('stale-sleep');
+    expect(plMatches).toContain('stale-save-close');
+    expect(plMatches).toContain('stale-close');
+    const plById = new Map(buildCommands(ctx).map((c) => [c.id, c]));
+    expect(plById.get('view-stale')?.description).toBe('Nieaktywne > 7d: 4 karty');
+    expect(plById.get('stale-sleep')?.description).toBe('Uśpij 2 karty (nieużywane > 7d)');
   });
 });
