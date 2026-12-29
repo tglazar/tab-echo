@@ -408,7 +408,14 @@
   gap: 10px;
   padding: 0 12px 0 14px;
   border-radius: 0;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 56px;
   transition: background-color 100ms ease;
+}
+
+.tab-row--compact,
+html.density-compact .tab-row {
+  contain-intrinsic-size: auto 40px;
 }
 
 .tab-row--compact {
@@ -425,8 +432,13 @@
 
 .tab-row--kbd-focused,
 .tab-row:has(.tab-row__main:focus-visible) {
+  content-visibility: visible;
   background: var(--brand-soft);
   box-shadow: inset 3px 0 0 var(--brand);
+}
+
+.tab-row:focus-within {
+  content-visibility: visible;
 }
 
 .tab-row--selected {
@@ -671,6 +683,12 @@
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-card);
   overflow: hidden;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 160px;
+}
+
+.dup-card:focus-within {
+  content-visibility: visible;
 }
 
 .dup-card__header {

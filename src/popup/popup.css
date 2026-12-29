@@ -25,6 +25,10 @@ html.is-sidepanel body,
   max-height: none;
 }
 
+.popup--sidepanel {
+  container: popup-shell / inline-size;
+}
+
 /* Header */
 .popup-header {
   flex-shrink: 0;
@@ -564,9 +568,60 @@ html.is-sidepanel body,
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  scrollbar-gutter: stable;
   scroll-padding-bottom: 60px;
   display: block;
   padding: 10px 16px 16px;
+}
+
+@supports (animation-timeline: scroll()) and (timeline-scope: --popup-scroll) {
+  @media (prefers-reduced-motion: no-preference) {
+    .popup {
+      timeline-scope: --popup-scroll;
+    }
+
+    .popup-content {
+      scroll-timeline: --popup-scroll block;
+    }
+
+    .popup-controls {
+      position: relative;
+      z-index: 2;
+      border-bottom: 1px solid transparent;
+      animation: popup-header-scroll-shadow linear both;
+      animation-timeline: --popup-scroll;
+      animation-range: 0 28px;
+    }
+
+    @keyframes popup-header-scroll-shadow {
+      from {
+        border-bottom-color: transparent;
+        box-shadow: none;
+      }
+
+      to {
+        border-bottom-color: var(--border);
+        box-shadow: var(--shadow-sm);
+      }
+    }
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .popup-content {
+    view-transition-name: popup-content;
+  }
+
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation: none;
+  }
+
+  ::view-transition-old(popup-content),
+  ::view-transition-new(popup-content) {
+    animation-duration: 120ms;
+    animation-timing-function: ease-out;
+  }
 }
 
 .popup-content--empty {
@@ -1250,7 +1305,7 @@ html.density-compact .saved-card__groups {
 }
 
 /* Narrow Side Panel responsiveness (Chrome side panels default to ~360px and resize down to ~300px) */
-@media (max-width: 400px) {
+@container popup-shell (max-width: 400px) {
   .popup-header {
     padding: 10px 12px;
     gap: 6px;
@@ -1353,7 +1408,13 @@ html.density-compact .saved-card__groups {
   }
 }
 
-@media (max-width: 390px) {
+@container popup-shell (max-width: 520px) {
+  .bulk-bar__btn-label--collapsible {
+    display: none;
+  }
+}
+
+@container popup-shell (max-width: 390px) {
   .bulk-bar__btn-label--collapsible-sm,
   .bulk-bar__sep {
     display: none;
@@ -1364,7 +1425,7 @@ html.density-compact .saved-card__groups {
   }
 }
 
-@media (max-width: 330px) {
+@container popup-shell (max-width: 330px) {
   .bulk-bar__btn-label--collapsible-xs {
     display: none;
   }
@@ -1504,7 +1565,7 @@ html.density-compact .saved-card__groups {
 }
 
 /* Narrow Side Panel (300px–435px): stack pill badge above label */
-@media (max-width: 435px) {
+@container popup-shell (max-width: 435px) {
   .view-tabs .segmented-control__item {
     flex: 1 1 0;
     flex-direction: column-reverse;
@@ -1531,7 +1592,7 @@ html.density-compact .saved-card__groups {
   }
 }
 
-@media (max-width: 350px) {
+@container popup-shell (max-width: 350px) {
   .view-tab__label,
   .view-tabs .segmented-control__item[aria-selected='true'] .view-tab__label {
     font-size: 10px;
