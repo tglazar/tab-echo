@@ -16,7 +16,12 @@ import {
 } from '../src/background/sessions';
 import { isRecentlyRestoredTab } from '../src/background/undo';
 import { DEFAULT_SETTINGS, STORAGE_KEY } from '../src/shared/settings';
-import type { SavedSession, TabEchoSettings, TabSnapshot } from '../src/shared/types';
+import {
+  DEFAULT_LAZY_RESTORE_THRESHOLD,
+  type SavedSession,
+  type TabEchoSettings,
+  type TabSnapshot,
+} from '../src/shared/types';
 import { isSavableTabUrl } from '../src/shared/url-normalizer';
 
 function makeTab(overrides: Partial<TabSnapshot> & { id: number; url: string }): TabSnapshot {
@@ -879,5 +884,359 @@ describe('saved sessions persistence & restore', () => {
       truncatedSessionCount: 1,
     });
     expect(await getSavedSessions()).toHaveLength(MAX_SAVED_SESSIONS);
+  });
+
+  it('normalizes group metadata, strips pinned/dangling groupKeys, and prunes unused groups after MAX_TABS_PER_SESSION truncation', () => {
+    const oversizedTabs = Array.from({ length: MAX_TABS_PER_SESSION + 2 }, (_, i) => ({
+      id: `t-${i}`,
+      url: `https://example-${i}.com/`,
+      pinned: i === 0,
+      groupKey: i === 0 ? 'g-work' : i < MAX_TABS_PER_SESSION ? 'g-work' : 'g-truncated',
+    }));
+
+    const [normalized] = normalizeSavedSessions([
+      {
+        id: 'grp-norm',
+        title: 'Grouped',
+        createdAt: 1000,
+        groups: [
+          { id: 'g-work', title: '  Work\n\tSpace  ', color: 'cyan', collapsed: true },
+          { id: 'g-truncated', title: 'Dropped', color: 'red', collapsed: false },
+          { id: 'g-unused', title: 'Unused', color: 'neon', collapsed: false },
+          { id: 'g-work', title: 'Duplicate id', color: 'pink', collapsed: false },
+        ],
+        tabs: [
+          ...oversizedTabs.slice(0, MAX_TABS_PER_SESSION - 1),
+          { id: 't-dangling', url: 'https://dangling.com/', pinned: false, groupKey: 'nope' },
+          oversizedTabs[MAX_TABS_PER_SESSION]!,
+        ],
+      },
+    ]);
+
+    expect(normalized?.groups).toEqual([
+      { id: 'g-work', title: 'Work Space', color: 'cyan', collapsed: true },
+    ]);
+    expect(normalized?.tabs[0]?.groupKey).toBeUndefined();
+    expect(normalized?.tabs[1]?.groupKey).toBe('g-work');
+    expect(normalized?.tabs[MAX_TABS_PER_SESSION - 1]?.groupKey).toBeUndefined();
+  });
+
+  it('saves tab group metadata for unpinned non-incognito tabs, skips pinned/truncated/incognito groups, and tolerates query failures', async () => {
+    const queriedGroups: chrome.tabGroups.TabGroup[] = [
+      {
+        id: 10,
+        windowId: 1,
+        title: '  Research\nNotes ',
+        color: 'blue',
+        collapsed: true,
+        shared: false,
+      },
+      {
+        id: 20,
+        windowId: 1,
+        title: 'Incognito Group',
+        color: 'red',
+        collapsed: false,
+        shared: false,
+      },
+      {
+        id: 30,
+        windowId: 1,
+        title: 'Pinned Group',
+        color: 'green',
+        collapsed: false,
+        shared: false,
+      },
+      {
+        id: 40,
+        windowId: 1,
+        title: 'Empty Color Group',
+        color: 'orange',
+        collapsed: false,
+        shared: false,
+      },
+    ];
+    const tabGroupsQueryMock = vi.fn(async () => queriedGroups);
+    Object.assign(chrome, {
+      tabGroups: {
+        TAB_GROUP_ID_NONE: -1,
+        query: tabGroupsQueryMock,
+        update: vi.fn(async () => ({})),
+      },
+    });
+
+    const saved = await saveTabsAsSession(
+      [
+        makeTab({ id: 1, windowId: 1, index: 0, url: 'https://a.com/', pinned: true, groupId: 30 }),
+        makeTab({ id: 2, windowId: 1, index: 1, url: 'https://b.com/', groupId: 10 }),
+        makeTab({ id: 3, windowId: 1, index: 2, url: 'https://c.com/', groupId: 10 }),
+        makeTab({
+          id: 4,
+          windowId: 2,
+          index: 0,
+          url: 'https://secret.com/',
+          incognito: true,
+          groupId: 20,
+        }),
+        makeTab({ id: 5, windowId: 1, index: 3, url: 'javascript:alert(1)', groupId: 40 }),
+        makeTab({ id: 6, windowId: 1, index: 4, url: 'https://d.com/', groupId: -1 }),
+      ],
+      { closeTabs: false, fallbackTitle: 'Fallback' }
+    );
+
+    expect(tabGroupsQueryMock).toHaveBeenCalledWith({});
+    expect(saved.skippedIncognitoCount).toBe(1);
+    expect(saved.session?.groups).toEqual([
+      {
+        id: `${saved.session!.id}:g0`,
+        title: 'Research Notes',
+        color: 'blue',
+        collapsed: true,
+      },
+    ]);
+    expect(saved.session?.tabs.map((t) => t.groupKey)).toEqual([
+      undefined,
+      `${saved.session!.id}:g0`,
+      `${saved.session!.id}:g0`,
+      undefined,
+    ]);
+
+    // If tabGroups.query throws, save still succeeds cleanly without dangling groupKeys
+    tabGroupsQueryMock.mockRejectedValueOnce(new Error('tabGroups unavailable'));
+    const fallbackSave = await saveTabsAsSession(
+      [makeTab({ id: 10, windowId: 1, index: 0, url: 'https://e.com/', groupId: 10 })],
+      { closeTabs: false, fallbackTitle: 'Fallback' }
+    );
+    expect(fallbackSave.session?.groups).toBeUndefined();
+    expect(fallbackSave.session?.tabs[0]?.groupKey).toBeUndefined();
+  });
+
+  it('recreates tab groups for firstTab in new window and partial restores after skipAlreadyOpen', async () => {
+    const groupCalls: Array<{ tabIds: number[]; windowId?: number }> = [];
+    const groupUpdateCalls: Array<{ groupId: number; props: chrome.tabGroups.UpdateProperties }> =
+      [];
+    let nextGroupId = 700;
+
+    Object.assign(chrome, {
+      tabGroups: {
+        TAB_GROUP_ID_NONE: -1,
+        query: vi.fn(async () => []),
+        update: vi.fn(async (groupId: number, props: chrome.tabGroups.UpdateProperties) => {
+          groupUpdateCalls.push({ groupId, props });
+          return { id: groupId };
+        }),
+      },
+    });
+    Object.assign(chrome.tabs, {
+      group: vi.fn(async (opts: chrome.tabs.GroupOptions) => {
+        const gid = nextGroupId++;
+        const tabIds = Array.isArray(opts.tabIds)
+          ? opts.tabIds
+          : opts.tabIds !== undefined
+            ? [opts.tabIds]
+            : [];
+        groupCalls.push({ tabIds, windowId: opts.createProperties?.windowId });
+        return gid;
+      }),
+    });
+
+    const session: SavedSession = {
+      id: 's-grouped-restore',
+      title: 'Grouped',
+      createdAt: 1000,
+      updatedAt: 1000,
+      groups: [
+        { id: 'g1', title: 'Alpha', color: 'purple', collapsed: true },
+        { id: 'g2', color: 'green', collapsed: false },
+      ],
+      tabs: [
+        { id: 't1', url: 'https://alpha-1.com/', pinned: false, groupKey: 'g1' },
+        { id: 't2', url: 'https://alpha-2.com/', pinned: false, groupKey: 'g1' },
+        { id: 't3', url: 'https://beta-1.com/', pinned: false, groupKey: 'g2' },
+        { id: 't4', url: 'https://pin.com/', pinned: true },
+      ],
+    };
+    localStore[LOCAL_SAVED_SESSIONS_KEY] = [session];
+
+    // New window: firstTab (id 500) is active and MUST be grouped with t2 (id 501),
+    // and collapsed MUST be false because the group contains the active tab.
+    const newWinRes = await restoreSavedSession(session.id, { openInNewWindow: true });
+    expect(newWinRes.restoredCount).toBe(4);
+    expect(groupCalls).toEqual([
+      { tabIds: [500, 501], windowId: 99 },
+      { tabIds: [502], windowId: 99 },
+    ]);
+    expect(groupUpdateCalls).toEqual([
+      { groupId: 700, props: { color: 'purple', collapsed: false, title: 'Alpha' } },
+      { groupId: 701, props: { color: 'green', collapsed: false } },
+    ]);
+
+    // Partial restore with skipAlreadyOpen: alpha-1 already open -> group only newly created alpha-2
+    // Neither restored tab is active, so collapsed: true is preserved for Alpha.
+    groupCalls.length = 0;
+    groupUpdateCalls.length = 0;
+    openTabs = [makeTab({ id: 1, windowId: 1, url: 'https://alpha-1.com/' })];
+    const partialRes = await restoreSavedSession(session.id, {
+      windowId: 1,
+      skipAlreadyOpen: true,
+    });
+    expect(partialRes).toEqual({ restoredCount: 3, skippedOpenCount: 1 });
+    expect(groupCalls).toEqual([
+      { tabIds: [504], windowId: 1 },
+      { tabIds: [505], windowId: 1 },
+    ]);
+    expect(groupUpdateCalls).toEqual([
+      { groupId: 702, props: { color: 'purple', collapsed: true, title: 'Alpha' } },
+      { groupId: 703, props: { color: 'green', collapsed: false } },
+    ]);
+
+    // Single active tab restore from a collapsed group keeps it expanded.
+    groupCalls.length = 0;
+    groupUpdateCalls.length = 0;
+    openTabs = [];
+    const singleRes = await restoreSavedSession(session.id, { windowId: 1, tabIds: ['t1'] });
+    expect(singleRes).toEqual({ restoredCount: 1 });
+    expect(groupUpdateCalls).toEqual([
+      { groupId: 704, props: { color: 'purple', collapsed: false, title: 'Alpha' } },
+    ]);
+  });
+
+  it('lazy-restores 40+ tab sessions in strict MV3 order (create -> group -> discard) and guards replacement ids', async () => {
+    const events: string[] = [];
+    const discardedIds: number[] = [];
+
+    Object.assign(chrome, {
+      tabGroups: {
+        TAB_GROUP_ID_NONE: -1,
+        query: vi.fn(async () => []),
+        update: vi.fn(async (groupId: number, props: chrome.tabGroups.UpdateProperties) => {
+          events.push(`groupUpdate:${groupId}:${props.title ?? ''}`);
+          return { id: groupId };
+        }),
+      },
+    });
+    Object.assign(chrome.tabs, {
+      group: vi.fn(async (opts: chrome.tabs.GroupOptions) => {
+        const ids = Array.isArray(opts.tabIds) ? opts.tabIds : [opts.tabIds];
+        events.push(`group:${ids.length}`);
+        return 800;
+      }),
+      discard: vi.fn(async (tabId: number) => {
+        events.push(`discard:${tabId}`);
+        discardedIds.push(tabId);
+        // Simulate undiscardable tab for the last tab
+        if (tabId === 539) {
+          throw new Error('Cannot discard tab');
+        }
+        // Simulate Chrome returning a new tab id on discard for tab 501
+        if (tabId === 501) {
+          return { id: 9501, discarded: true };
+        }
+        return { id: tabId, discarded: true };
+      }),
+    });
+
+    const tabs40 = Array.from({ length: DEFAULT_LAZY_RESTORE_THRESHOLD }, (_, i) => ({
+      id: `l-${i}`,
+      url: `https://lazy-${i}.example/`,
+      pinned: false,
+      ...(i < 3 ? { groupKey: 'g1' } : {}),
+    }));
+    const session40: SavedSession = {
+      id: 's-40',
+      title: 'Large Session',
+      createdAt: 2000,
+      updatedAt: 2000,
+      groups: [{ id: 'g1', title: 'Batch', color: 'cyan', collapsed: true }],
+      tabs: tabs40,
+    };
+    const session39: SavedSession = {
+      ...session40,
+      id: 's-39',
+      tabs: tabs40.slice(0, DEFAULT_LAZY_RESTORE_THRESHOLD - 1),
+    };
+    localStore[LOCAL_SAVED_SESSIONS_KEY] = [session40, session39];
+
+    // 39 tabs -> does NOT lazy restore automatically
+    const res39 = await restoreSavedSession('s-39', { windowId: 1 });
+    expect(res39.restoredCount).toBe(39);
+    expect(res39.lazyRestored).toBeUndefined();
+    expect(res39.discardedCount).toBeUndefined();
+    expect(discardedIds).toHaveLength(0);
+
+    // 40 tabs in new window -> tab #0 is active (skipped), tab 539 fails, 38 discarded
+    // Wait: reset nextTabId by checking exact events
+    events.length = 0;
+    discardedIds.length = 0;
+    nextTabId = 500;
+    const res40NewWin = await restoreSavedSession('s-40', { openInNewWindow: true });
+    expect(res40NewWin).toEqual({
+      restoredCount: 40,
+      lazyRestored: true,
+      discardedCount: 38,
+    });
+    // Tab 500 is active in the new window so it must NOT be discarded
+    expect(discardedIds).not.toContain(500);
+    // group & groupUpdate MUST happen before any discard
+    const groupIdx = events.indexOf('group:3');
+    const groupUpdateIdx = events.indexOf('groupUpdate:800:Batch');
+    const firstDiscardIdx = events.findIndex((e) => e.startsWith('discard:'));
+    expect(groupIdx).toBeGreaterThanOrEqual(0);
+    expect(groupUpdateIdx).toBeGreaterThan(groupIdx);
+    expect(firstDiscardIdx).toBeGreaterThan(groupUpdateIdx);
+    // Replacement id returned by discard(501) must be marked as recently restored
+    expect(isRecentlyRestoredTab(9501, 'https://lazy-1.example/', 'exact')).toBe(true);
+
+    // Setting disabled -> skips lazy discard even for 40 tabs
+    events.length = 0;
+    discardedIds.length = 0;
+    setSettings({ lazyRestoreOnLargeSessions: false });
+    const resDisabled = await restoreSavedSession('s-40', { windowId: 1 });
+    expect(resDisabled.restoredCount).toBe(40);
+    expect(resDisabled.lazyRestored).toBeUndefined();
+    expect(discardedIds).toHaveLength(0);
+
+    // Explicit lazyRestore: true overrides disabled setting
+    const resForced = await restoreSavedSession('s-40', { windowId: 1, lazyRestore: true });
+    expect(resForced.restoredCount).toBe(40);
+    expect(resForced.lazyRestored).toBe(true);
+    expect(resForced.discardedCount).toBe(40);
+
+    // chrome.tabs.discard resolving to undefined means the tab could NOT be discarded
+    vi.mocked(chrome.tabs.discard).mockResolvedValue(undefined as never);
+    const resUndefinedDiscard = await restoreSavedSession('s-40', {
+      windowId: 1,
+      lazyRestore: true,
+    });
+    expect(resUndefinedDiscard.restoredCount).toBe(40);
+    expect(resUndefinedDiscard.lazyRestored).toBeUndefined();
+    expect(resUndefinedDiscard.discardedCount).toBeUndefined();
+  });
+
+  it('remaps tab groups cleanly when importing with preserveIds: false', async () => {
+    const incoming: SavedSession = {
+      id: 'orig-id',
+      title: 'Grouped Import',
+      createdAt: 3000,
+      updatedAt: 3000,
+      groups: [
+        { id: 'orig-g1', title: 'Docs', color: 'yellow', collapsed: true },
+        { id: 'orig-unused', title: 'Unused', color: 'red', collapsed: false },
+      ],
+      tabs: [
+        { id: 't0', url: 'https://docs-1.example/', pinned: false, groupKey: 'orig-g1' },
+        { id: 't1', url: 'https://docs-2.example/', pinned: true, groupKey: 'orig-g1' },
+      ],
+    };
+
+    const result = await importSavedSessions([incoming], { preserveIds: false });
+    expect(result.importedCount).toBe(1);
+    const [imported] = await getSavedSessions();
+    expect(imported?.id).not.toBe('orig-id');
+    expect(imported?.groups).toEqual([
+      { id: `${imported!.id}:g0`, title: 'Docs', color: 'yellow', collapsed: true },
+    ]);
+    expect(imported?.tabs[0]?.groupKey).toBe(`${imported!.id}:g0`);
+    expect(imported?.tabs[1]?.groupKey).toBeUndefined();
   });
 });

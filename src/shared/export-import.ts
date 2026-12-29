@@ -1,7 +1,12 @@
 import { getTabDisplayTitle } from './fuzzy';
 import { t, tCount, type ResolvedLocale } from './i18n';
 import { formatTabMarkdownLine } from './selection';
-import { normalizeSessionTitle, suggestSessionTitle } from './sessions';
+import {
+  normalizeSavedSessionGroups,
+  normalizeSessionTitle,
+  pruneUnusedSessionGroups,
+  suggestSessionTitle,
+} from './sessions';
 import {
   DEFAULT_SETTINGS,
   VALID_DENSITIES,
@@ -187,6 +192,12 @@ function hasValidRawSettingsFields(candidate: Record<string, unknown>): boolean 
   if (
     'skipAlreadyOpenOnRestore' in candidate &&
     typeof candidate.skipAlreadyOpenOnRestore !== 'boolean'
+  ) {
+    return false;
+  }
+  if (
+    'lazyRestoreOnLargeSessions' in candidate &&
+    typeof candidate.lazyRestoreOnLargeSessions !== 'boolean'
   ) {
     return false;
   }
@@ -493,30 +504,41 @@ export function formatSavedSessionsExport(
   const cleanSessions: SavedSession[] = [];
 
   for (const session of options.sessions) {
+    const cleanGroups = normalizeSavedSessionGroups(session.groups);
+    const validGroupIds = new Set(cleanGroups.map((group) => group.id));
     const tabs = session.tabs
       .map((tab) => {
         const url = tab.url.trim();
         if (!url) return null;
+        const pinned = Boolean(tab.pinned);
         const clean: SavedSessionTab = {
           id: tab.id,
           url,
-          pinned: Boolean(tab.pinned),
+          pinned,
         };
         if (typeof tab.title === 'string') {
           const singleLine = sanitizeSingleLineTitle(tab.title);
           if (singleLine) clean.title = singleLine;
+        }
+        if (!pinned && typeof tab.groupKey === 'string') {
+          const groupKey = tab.groupKey.trim();
+          if (groupKey && validGroupIds.has(groupKey)) {
+            clean.groupKey = groupKey;
+          }
         }
         return clean;
       })
       .filter((tab): tab is SavedSessionTab => tab !== null);
 
     if (tabs.length === 0) continue;
+    const prunedGroups = pruneUnusedSessionGroups(tabs, cleanGroups);
     cleanSessions.push({
       id: session.id,
       title: session.title,
       createdAt: session.createdAt,
       updatedAt: session.updatedAt,
       tabs,
+      ...(prunedGroups ? { groups: prunedGroups } : {}),
     });
   }
 
@@ -598,6 +620,8 @@ function normalizeImportedSessionRecord(
 
   const sessionId =
     typeof item.id === 'string' && item.id.trim().length > 0 ? item.id.trim() : fallbackId;
+  const rawGroups = normalizeSavedSessionGroups(item.groups);
+  const validGroupIds = new Set(rawGroups.map((group) => group.id));
   const tabs: SavedSessionTab[] = [];
   const seenTabIds = new Set<string>();
   let skippedLines = 0;
@@ -628,14 +652,21 @@ function normalizeImportedSessionRecord(
     }
     seenTabIds.add(id);
 
+    const pinned = Boolean(rec.pinned);
     const savedTab: SavedSessionTab = {
       id,
       url,
-      pinned: Boolean(rec.pinned),
+      pinned,
     };
     if (typeof rec.title === 'string') {
       const cleanTitle = sanitizeSingleLineTitle(rec.title);
       if (cleanTitle) savedTab.title = cleanTitle;
+    }
+    if (!pinned && typeof rec.groupKey === 'string') {
+      const groupKey = rec.groupKey.trim();
+      if (groupKey && validGroupIds.has(groupKey)) {
+        savedTab.groupKey = groupKey;
+      }
     }
     tabs.push(savedTab);
   }
@@ -644,6 +675,7 @@ function normalizeImportedSessionRecord(
     return { session: null, skippedLines };
   }
 
+  const prunedGroups = pruneUnusedSessionGroups(tabs, rawGroups);
   const rawTitle = typeof item.title === 'string' ? normalizeSessionTitle(item.title) : '';
   const title = rawTitle || suggestSessionTitle(tabs, fallbackTitle);
   const createdAt =
@@ -654,7 +686,14 @@ function normalizeImportedSessionRecord(
       : createdAt;
 
   return {
-    session: { id: sessionId, title, createdAt, updatedAt, tabs },
+    session: {
+      id: sessionId,
+      title,
+      createdAt,
+      updatedAt,
+      tabs,
+      ...(prunedGroups ? { groups: prunedGroups } : {}),
+    },
     skippedLines,
   };
 }

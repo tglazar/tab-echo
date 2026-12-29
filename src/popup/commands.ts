@@ -13,6 +13,7 @@ import {
 import { STALE_TAB_THRESHOLD_MS } from '../shared/search-query';
 import { getSelectionSummary, isTabDiscardable } from '../shared/selection';
 import {
+  DEFAULT_LAZY_RESTORE_THRESHOLD,
   WINDOW_ID_NONE,
   type DedupScope,
   type DensityMode,
@@ -56,6 +57,7 @@ export interface CommandActions {
   onUngroupAll: (windowId?: number) => void;
   onToggleAutoDedup: (enabled: boolean) => void;
   onToggleSkipAlreadyOpen: (enabled: boolean) => void;
+  onToggleLazyRestore: (enabled: boolean) => void;
   onSetScope: (scope: DedupScope) => void;
   onSwitchView: (view: ActiveView) => void;
   onApplySearchFilter: (filterQuery: string) => void;
@@ -155,6 +157,7 @@ export function buildCommands(ctx: CommandContext): CommandItem[] {
   }
   const autoEnabled = data.settings.autoDedup.enabled;
   const skipOpenEnabled = data.settings.skipAlreadyOpenOnRestore;
+  const lazyRestoreEnabled = data.settings.lazyRestoreOnLargeSessions;
   const isPinnedSidePanel = isSidePanel && data.settings.openSurface === 'sidepanel';
   const selection = getSelectionSummary(ctx.selectedTabIds, ctx.visibleTabIds, data.allTabs);
   const uniqueVisibleCount = new Set(ctx.visibleTabIds).size;
@@ -342,6 +345,34 @@ export function buildCommands(ctx: CommandContext): CommandItem[] {
       badge: skipOpenEnabled ? t('common.on') : t('common.off'),
       badgeTone: skipOpenEnabled ? 'brand' : 'neutral',
       run: () => ctx.onToggleSkipAlreadyOpen(!skipOpenEnabled),
+    },
+    {
+      id: 'toggle-lazy-restore',
+      label: lazyRestoreEnabled
+        ? t('cmd.toggleLazyRestore.disable', { threshold: DEFAULT_LAZY_RESTORE_THRESHOLD })
+        : t('cmd.toggleLazyRestore.enable', { threshold: DEFAULT_LAZY_RESTORE_THRESHOLD }),
+      description: lazyRestoreEnabled
+        ? t('cmd.toggleLazyRestore.disableDesc')
+        : t('cmd.toggleLazyRestore.enableDesc', { threshold: DEFAULT_LAZY_RESTORE_THRESHOLD }),
+      keywords: [
+        'lazy',
+        'sleep',
+        'discard',
+        'restore',
+        'large',
+        'session',
+        'saved',
+        'memory',
+        'ram',
+        'leniwe',
+        'uspione',
+        'sesja',
+        'toggle',
+      ],
+      icon: 'moon',
+      badge: lazyRestoreEnabled ? t('common.on') : t('common.off'),
+      badgeTone: lazyRestoreEnabled ? 'brand' : 'neutral',
+      run: () => ctx.onToggleLazyRestore(!lazyRestoreEnabled),
     },
     {
       id: 'side-panel-action',

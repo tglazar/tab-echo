@@ -106,6 +106,7 @@ export interface PopupRenderCallbacks extends CommandActions {
   onCancelRenameSession: () => void;
   onDeleteSavedSession: (sessionId: string) => void;
   onToggleSkipAlreadyOpen: (enabled: boolean) => void;
+  onToggleLazyRestore: (enabled: boolean) => void;
 }
 
 export function createPopupShell(
@@ -1070,6 +1071,8 @@ export function renderContent(
       isIncognitoWindow,
       skipAlreadyOpenOnRestore: data.settings.skipAlreadyOpenOnRestore,
       onToggleSkipAlreadyOpen: callbacks.onToggleSkipAlreadyOpen,
+      lazyRestoreOnLargeSessions: data.settings.lazyRestoreOnLargeSessions,
+      onToggleLazyRestore: callbacks.onToggleLazyRestore,
       onSaveCurrentWindow: () => callbacks.onSaveWindowSession(data.currentWindowId),
       onExportSessions: () => callbacks.onExportSessions('json'),
       onImportSessions: callbacks.onImportSessions,

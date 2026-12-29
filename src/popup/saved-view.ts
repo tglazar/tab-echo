@@ -1,10 +1,63 @@
 import { t, tCount } from '../shared/i18n';
-import { MAX_SESSION_TITLE_LEN, type SavedSession } from '../shared/types';
+import {
+  DEFAULT_LAZY_RESTORE_THRESHOLD,
+  MAX_SESSION_TITLE_LEN,
+  type SavedSession,
+  type SavedSessionGroup,
+} from '../shared/types';
 import { createButton } from '../ui/components/button';
 import { createHighlightedText, createIcon, el } from '../ui/components/dom';
 import { createToggleRow } from '../ui/components/toggle-switch';
 import { formatExactDateTime, formatRelativeTime } from '../ui/time';
 import { getFilteredSavedSessions, type UiState } from './state';
+
+function createGroupChip(group: SavedSessionGroup, tabCount: number, compact = false): HTMLElement {
+  const name = group.title || t('saved.group.unnamed');
+  const colorLabel = t(`saved.group.color.${group.color}`);
+  const tabsLabel = tCount(tabCount, 'tabNom');
+  const titleText = group.collapsed
+    ? t('saved.group.chipTitleCollapsed', { name, color: colorLabel, tabs: tabsLabel })
+    : t('saved.group.chipTitle', { name, color: colorLabel, tabs: tabsLabel });
+
+  return el(
+    'span',
+    {
+      className: compact
+        ? `saved-group-chip saved-group-chip--row saved-group-chip--${group.color}`
+        : `saved-group-chip saved-group-chip--${group.color}`,
+      title: titleText,
+      attrs: {
+        'data-group-color': group.color,
+        'data-collapsed': group.collapsed ? 'true' : undefined,
+      },
+    },
+    [
+      el('span', { className: 'saved-group-chip__dot', attrs: { 'aria-hidden': 'true' } }),
+      el('span', {
+        className: 'saved-group-chip__label',
+        text: compact ? name : `${name} (${tabCount})`,
+      }),
+      !compact || !group.title
+        ? el('span', {
+            className: 'visually-hidden',
+            text: `, ${colorLabel}`,
+          })
+        : null,
+      !compact && group.collapsed
+        ? el('span', {
+            className: 'saved-group-chip__meta',
+            text: `· ${t('saved.group.collapsed')}`,
+          })
+        : null,
+      compact && group.collapsed
+        ? el('span', {
+            className: 'visually-hidden',
+            text: `, ${t('saved.group.collapsed')}`,
+          })
+        : null,
+    ]
+  );
+}
 
 export interface RenderSavedViewParams {
   ui: UiState;
@@ -14,6 +67,8 @@ export interface RenderSavedViewParams {
   isIncognitoWindow: boolean;
   skipAlreadyOpenOnRestore: boolean;
   onToggleSkipAlreadyOpen: (enabled: boolean) => void;
+  lazyRestoreOnLargeSessions: boolean;
+  onToggleLazyRestore: (enabled: boolean) => void;
   onSaveCurrentWindow: () => void;
   onExportSessions: () => void;
   onImportSessions: () => void;
@@ -42,6 +97,8 @@ export function renderSavedView(params: RenderSavedViewParams): Node[] {
     isIncognitoWindow,
     skipAlreadyOpenOnRestore,
     onToggleSkipAlreadyOpen,
+    lazyRestoreOnLargeSessions,
+    onToggleLazyRestore,
     onSaveCurrentWindow,
     onExportSessions,
     onImportSessions,
@@ -167,7 +224,27 @@ export function renderSavedView(params: RenderSavedViewParams): Node[] {
   skipOpenToggle.element.title = t('saved.skipOpenTitle');
   skipOpenToggle.input.title = t('saved.skipOpenTitle');
   skipOpenToggle.input.dataset.savedAction = 'toggle-skip-open';
-  nodes.push(el('div', { className: 'saved-options-strip' }, [skipOpenToggle.element]));
+
+  const lazyLabel = t('saved.lazy.label', { threshold: DEFAULT_LAZY_RESTORE_THRESHOLD });
+  const lazyTitle = t('saved.lazy.title', { threshold: DEFAULT_LAZY_RESTORE_THRESHOLD });
+  const lazyRestoreToggle = createToggleRow({
+    id: 'saved-lazy-restore-toggle',
+    label: lazyLabel,
+    checked: lazyRestoreOnLargeSessions,
+    compact: true,
+    disabled: ui.busy,
+    onChange: onToggleLazyRestore,
+  });
+  lazyRestoreToggle.element.title = lazyTitle;
+  lazyRestoreToggle.input.title = lazyTitle;
+  lazyRestoreToggle.input.dataset.savedAction = 'toggle-lazy-restore';
+
+  nodes.push(
+    el('div', { className: 'saved-options-strip' }, [
+      skipOpenToggle.element,
+      lazyRestoreToggle.element,
+    ])
+  );
 
   for (const match of filtered) {
     const { session, titleIndices, tabs, partialTabMatch } = match;
@@ -355,6 +432,35 @@ export function renderSavedView(params: RenderSavedViewParams): Node[] {
           ]),
     ]);
 
+    const groupByKey = new Map<string, SavedSessionGroup>();
+    const groupTabCounts = new Map<string, number>();
+    for (const group of session.groups ?? []) {
+      groupByKey.set(group.id, group);
+      groupTabCounts.set(group.id, 0);
+    }
+    for (const savedTab of session.tabs) {
+      if (!savedTab.pinned && savedTab.groupKey && groupTabCounts.has(savedTab.groupKey)) {
+        groupTabCounts.set(savedTab.groupKey, (groupTabCounts.get(savedTab.groupKey) ?? 0) + 1);
+      }
+    }
+
+    const visibleGroups = (session.groups ?? []).filter((group) =>
+      tabs.some((entry) => !entry.tab.pinned && entry.tab.groupKey === group.id)
+    );
+    const groupsRow =
+      visibleGroups.length > 0
+        ? el(
+            'div',
+            {
+              className: 'saved-card__groups',
+              attrs: { role: 'group', 'aria-label': t('saved.group.listAria') },
+            },
+            visibleGroups.map((group) =>
+              createGroupChip(group, groupTabCounts.get(group.id) ?? 0, false)
+            )
+          )
+        : null;
+
     const list = el(
       'ul',
       { className: 'dup-card__list', attrs: { role: 'list' } },
@@ -411,10 +517,16 @@ export function renderSavedView(params: RenderSavedViewParams): Node[] {
           [mainBtn]
         );
 
-        if (tab.pinned) {
+        const rowGroup = !tab.pinned && tab.groupKey ? groupByKey.get(tab.groupKey) : undefined;
+        if (tab.pinned || rowGroup) {
           row.append(
             el('div', { className: 'tab-row__pills' }, [
-              el('span', { className: 'pill pill--warning', text: t('tab.pinned') }),
+              tab.pinned
+                ? el('span', { className: 'pill pill--warning', text: t('tab.pinned') })
+                : null,
+              rowGroup
+                ? createGroupChip(rowGroup, groupTabCounts.get(rowGroup.id) ?? 1, true)
+                : null,
             ])
           );
         }
@@ -427,7 +539,7 @@ export function renderSavedView(params: RenderSavedViewParams): Node[] {
       el(
         'article',
         { className: 'dup-card saved-card', attrs: { 'data-saved-session-id': session.id } },
-        [header, list]
+        [header, groupsRow, list]
       )
     );
   }

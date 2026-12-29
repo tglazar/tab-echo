@@ -1,10 +1,15 @@
 import { loadSettings } from '../shared/settings';
 import {
+  normalizeGroupTitle,
+  normalizeSavedSessionGroups,
   normalizeSavedSessions,
   normalizeSessionTitle,
+  normalizeTabGroupColor,
+  pruneUnusedSessionGroups,
   suggestSessionTitle,
 } from '../shared/sessions';
 import {
+  DEFAULT_LAZY_RESTORE_THRESHOLD,
   LOCAL_SAVED_SESSIONS_KEY,
   MAX_SAVED_SESSIONS,
   MAX_SESSION_TITLE_LEN,
@@ -14,6 +19,7 @@ import {
   type RestoreSavedSessionResult,
   type SaveSessionResult,
   type SavedSession,
+  type SavedSessionGroup,
   type SavedSessionTab,
   type TabSnapshot,
 } from '../shared/types';
@@ -105,25 +111,81 @@ export async function saveTabsAsSession(
   const normalizedCustomTitle = options.title ? normalizeSessionTitle(options.title) : '';
   const title = normalizedCustomTitle || suggestSessionTitle(ordered, options.fallbackTitle);
 
+  const noneGroupId = chrome.tabGroups?.TAB_GROUP_ID_NONE ?? -1;
+  const usedGroupIds = new Set<number>();
+  const groupWindowById = new Map<number, number>();
+  for (const tab of ordered) {
+    if (!tab.pinned && tab.groupId > noneGroupId) {
+      usedGroupIds.add(tab.groupId);
+      if (!groupWindowById.has(tab.groupId)) {
+        groupWindowById.set(tab.groupId, tab.windowId);
+      }
+    }
+  }
+
+  const savedGroups: SavedSessionGroup[] = [];
+  const groupKeyByChromeId = new Map<number, string>();
+  if (usedGroupIds.size > 0 && chrome.tabGroups?.query) {
+    try {
+      const queriedGroups = await chrome.tabGroups.query({});
+      let groupIndex = 0;
+      for (const group of queriedGroups) {
+        if (!usedGroupIds.has(group.id) || groupKeyByChromeId.has(group.id)) continue;
+        const expectedWindowId = groupWindowById.get(group.id);
+        if (
+          expectedWindowId !== undefined &&
+          group.windowId !== undefined &&
+          group.windowId !== expectedWindowId
+        ) {
+          continue;
+        }
+        const savedGroupId = `${sessionId}:g${groupIndex}`;
+        groupIndex += 1;
+        const savedGroup: SavedSessionGroup = {
+          id: savedGroupId,
+          color: normalizeTabGroupColor(group.color),
+          collapsed: Boolean(group.collapsed),
+        };
+        const groupTitle = normalizeGroupTitle(group.title);
+        if (groupTitle) {
+          savedGroup.title = groupTitle;
+        }
+        savedGroups.push(savedGroup);
+        groupKeyByChromeId.set(group.id, savedGroupId);
+      }
+    } catch {
+      // Proceed without group metadata if chrome.tabGroups.query fails
+    }
+  }
+
   const savedTabs: SavedSessionTab[] = ordered.map((tab, index) => {
+    const pinned = Boolean(tab.pinned);
     const entry: SavedSessionTab = {
       id: `${sessionId}:${index}`,
       url: tab.url.trim(),
-      pinned: Boolean(tab.pinned),
+      pinned,
     };
     const trimmedTitle = tab.title?.trim();
     if (trimmedTitle) {
       entry.title = trimmedTitle;
     }
+    if (!pinned && tab.groupId > noneGroupId) {
+      const groupKey = groupKeyByChromeId.get(tab.groupId);
+      if (groupKey) {
+        entry.groupKey = groupKey;
+      }
+    }
     return entry;
   });
 
+  const groups = pruneUnusedSessionGroups(savedTabs, savedGroups);
   const session: SavedSession = {
     id: sessionId,
     title,
     createdAt: now,
     updatedAt: now,
     tabs: savedTabs,
+    ...(groups ? { groups } : {}),
   };
 
   // Persist durably FIRST; if storage write throws, no tabs are closed.
@@ -168,6 +230,7 @@ export async function restoreSavedSession(
     openInNewWindow?: boolean;
     windowId?: number;
     skipAlreadyOpen?: boolean;
+    lazyRestore?: boolean;
   }
 ): Promise<RestoreSavedSessionResult> {
   const sessions = await getSavedSessions();
@@ -277,9 +340,49 @@ export async function restoreSavedSession(
   }
 
   let restoredCount = 0;
+  let discardedCount = 0;
   const activateSingle = filteredTabs.length === 1;
+  const shouldLazyRestore =
+    options?.lazyRestore ??
+    (settings.lazyRestoreOnLargeSessions && filteredTabs.length >= DEFAULT_LAZY_RESTORE_THRESHOLD);
+
+  const groupMetaByKey = new Map<string, SavedSessionGroup>();
+  for (const group of session.groups ?? []) {
+    groupMetaByKey.set(group.id, group);
+  }
+
+  interface CreatedTabEntry {
+    tabId: number;
+    url: string;
+    pinned: boolean;
+    active: boolean;
+    groupKey?: string;
+  }
 
   await withRestoringGuard(async () => {
+    const createdByWindow = new Map<number, CreatedTabEntry[]>();
+    const recordCreated = (
+      windowId: number,
+      tabId: number,
+      url: string,
+      pinned: boolean,
+      active: boolean,
+      groupKey?: string
+    ) => {
+      let list = createdByWindow.get(windowId);
+      if (!list) {
+        list = [];
+        createdByWindow.set(windowId, list);
+      }
+      list.push({
+        tabId,
+        url,
+        pinned,
+        active,
+        ...(pinned || !groupKey ? {} : { groupKey }),
+      });
+    };
+
     const createInWindow = async (
       windowId: number,
       items: readonly SavedSessionTab[],
@@ -287,15 +390,24 @@ export async function restoreSavedSession(
     ) => {
       for (let i = 0; i < items.length; i += 1) {
         const item = items[i]!;
+        const requestedActive = activateFirst && i === 0;
         try {
           const created = await chrome.tabs.create({
             url: item.url,
             windowId,
             pinned: item.pinned,
-            active: activateFirst && i === 0,
+            active: requestedActive,
           });
           if (created?.id !== undefined) {
             markRestoredTab(created.id, item.url);
+            recordCreated(
+              windowId,
+              created.id,
+              item.url,
+              item.pinned,
+              Boolean(created.active ?? requestedActive),
+              item.groupKey
+            );
           }
           restoredCount += 1;
         } catch (err) {
@@ -321,6 +433,16 @@ export async function restoreSavedSession(
               // Ignore pinning errors on special URLs
             }
           }
+          if (createdWin?.id !== undefined) {
+            recordCreated(
+              createdWin.id,
+              firstTab.id,
+              first.url,
+              first.pinned,
+              true,
+              first.groupKey
+            );
+          }
         }
         restoredCount += 1;
         if (createdWin?.id !== undefined && items.length > 1) {
@@ -343,34 +465,97 @@ export async function restoreSavedSession(
       }
     };
 
-    if (options?.openInNewWindow) {
+    if (options?.openInNewWindow || targetWindowId === undefined) {
       await openNewNormalWindow(filteredTabs);
-      return;
+    } else {
+      await createInWindow(targetWindowId, filteredTabs, activateSingle);
+      if (
+        restoredCount > 0 &&
+        options?.windowId !== undefined &&
+        targetWindowId !== options.windowId
+      ) {
+        try {
+          await chrome.windows.update?.(targetWindowId, { focused: true });
+        } catch {
+          // Ignore window focus errors
+        }
+      }
     }
 
-    if (targetWindowId === undefined) {
-      await openNewNormalWindow(filteredTabs);
-      return;
+    // Critical MV3 order: recreate Chrome tab groups BEFORE discarding tabs,
+    // because chrome.tabs.discard(id) can return a Tab with a new id.
+    if (groupMetaByKey.size > 0 && chrome.tabs?.group) {
+      for (const [winId, entries] of createdByWindow.entries()) {
+        const tabIdsByGroupKey = new Map<string, { tabIds: number[]; hasActive: boolean }>();
+        for (const entry of entries) {
+          if (entry.pinned || !entry.groupKey || !groupMetaByKey.has(entry.groupKey)) continue;
+          let groupBucket = tabIdsByGroupKey.get(entry.groupKey);
+          if (!groupBucket) {
+            groupBucket = { tabIds: [], hasActive: false };
+            tabIdsByGroupKey.set(entry.groupKey, groupBucket);
+          }
+          groupBucket.tabIds.push(entry.tabId);
+          if (entry.active) {
+            groupBucket.hasActive = true;
+          }
+        }
+
+        for (const [groupKey, { tabIds, hasActive }] of tabIdsByGroupKey.entries()) {
+          if (tabIds.length === 0) continue;
+          const meta = groupMetaByKey.get(groupKey)!;
+          try {
+            const groupId = await chrome.tabs.group({
+              tabIds: tabIds as [number, ...number[]],
+              createProperties: { windowId: winId },
+            });
+            if (chrome.tabGroups?.update && groupId !== undefined) {
+              try {
+                const updateProps: chrome.tabGroups.UpdateProperties = {
+                  color: meta.color,
+                  // Never collapse a tab group over an active restored tab.
+                  collapsed: meta.collapsed && !hasActive,
+                };
+                if (meta.title) {
+                  updateProps.title = meta.title;
+                }
+                await chrome.tabGroups.update(groupId, updateProps);
+              } catch (err) {
+                console.warn('[TabEcho] restoreSavedSession tabGroups.update error:', err);
+              }
+            }
+          } catch (err) {
+            console.warn('[TabEcho] restoreSavedSession group error:', err);
+          }
+        }
+      }
     }
 
-    await createInWindow(targetWindowId, filteredTabs, activateSingle);
-    if (
-      restoredCount > 0 &&
-      options?.windowId !== undefined &&
-      targetWindowId !== options.windowId
-    ) {
-      try {
-        await chrome.windows.update?.(targetWindowId, { focused: true });
-      } catch {
-        // Ignore window focus errors
+    if (shouldLazyRestore && chrome.tabs?.discard) {
+      for (const entries of createdByWindow.values()) {
+        for (const entry of entries) {
+          if (entry.active) continue;
+          try {
+            const discarded = await chrome.tabs.discard(entry.tabId);
+            if (discarded?.id !== undefined) {
+              markRestoredTab(discarded.id, entry.url);
+            }
+            if (discarded && discarded.discarded !== false) {
+              discardedCount += 1;
+            }
+          } catch {
+            // Skip active or undiscardable tabs (e.g., special/audible URLs) cleanly
+          }
+        }
       }
     }
   });
 
   await refreshBadge(true);
+  const lazyRestored = shouldLazyRestore && discardedCount > 0;
   return {
     restoredCount,
     ...(skippedOpenCount > 0 ? { skippedOpenCount } : {}),
+    ...(lazyRestored ? { lazyRestored: true, discardedCount } : {}),
   };
 }
 
@@ -480,23 +665,44 @@ export async function importSavedSessions(
         freshId = `s-${now}-${i}-${Math.random().toString(36).slice(2, 8)}`;
       }
 
+      const rawGroups = normalizeSavedSessionGroups(raw.groups);
+      const remappedGroups: SavedSessionGroup[] = [];
+      const groupIdMap = new Map<string, string>();
+      for (let g = 0; g < rawGroups.length; g += 1) {
+        const group = rawGroups[g]!;
+        const freshGroupId = `${freshId}:g${g}`;
+        groupIdMap.set(group.id, freshGroupId);
+        remappedGroups.push({
+          ...group,
+          id: freshGroupId,
+        });
+      }
+
       for (let j = 0; j < raw.tabs.length && validTabs.length < MAX_TABS_PER_SESSION; j += 1) {
         const tab = raw.tabs[j];
         if (!tab || typeof tab.url !== 'string') continue;
         const url = tab.url.trim();
         if (!isSavableTabUrl(url)) continue;
+        const pinned = Boolean(tab.pinned);
         const entry: SavedSessionTab = {
           id: `${freshId}:${validTabs.length}`,
           url,
-          pinned: Boolean(tab.pinned),
+          pinned,
         };
         if (typeof tab.title === 'string' && tab.title.trim()) {
           entry.title = tab.title.trim();
+        }
+        if (!pinned && typeof tab.groupKey === 'string') {
+          const remappedKey = groupIdMap.get(tab.groupKey.trim());
+          if (remappedKey) {
+            entry.groupKey = remappedKey;
+          }
         }
         validTabs.push(entry);
       }
 
       if (validTabs.length === 0) continue;
+      const groups = pruneUnusedSessionGroups(validTabs, remappedGroups);
       const rawTitle = typeof raw.title === 'string' ? normalizeSessionTitle(raw.title) : '';
       const title = rawTitle || suggestSessionTitle(validTabs, 'Saved session');
       const createdAt =
@@ -515,6 +721,7 @@ export async function importSavedSessions(
         createdAt,
         updatedAt,
         tabs: validTabs,
+        ...(groups ? { groups } : {}),
       });
     }
 

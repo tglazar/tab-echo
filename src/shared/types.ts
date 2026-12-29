@@ -3,8 +3,10 @@ export const SPLIT_VIEW_ID_NONE = -1;
 export const SESSION_UNDO_KEY = 'tabecho_undo_batches';
 export const LOCAL_SAVED_SESSIONS_KEY = 'tabecho_saved_sessions_v1';
 export const MAX_SESSION_TITLE_LEN = 80;
+export const MAX_GROUP_TITLE_LEN = 64;
 export const MAX_TABS_PER_SESSION = 200;
 export const MAX_SAVED_SESSIONS = 200;
+export const DEFAULT_LAZY_RESTORE_THRESHOLD = 40;
 export const POPUP_CACHE_KEY = 'tabecho_popup_cache_v1';
 export const MAX_DOMAIN_QUERY_RULES = 50;
 export const MAX_KEEP_PARAMS_PER_RULE = 20;
@@ -20,6 +22,17 @@ export interface DomainQueryRule {
 export interface NormalizeUrlOptions {
   domainQueryRules?: readonly DomainQueryRule[];
 }
+
+export type TabGroupColor =
+  | 'grey'
+  | 'blue'
+  | 'red'
+  | 'yellow'
+  | 'green'
+  | 'pink'
+  | 'purple'
+  | 'cyan'
+  | 'orange';
 
 export type UrlMatchMode = 'exact' | 'ignore-hash' | 'strip-tracking' | 'ignore-query';
 
@@ -63,6 +76,7 @@ export interface TabEchoSettings {
   protectAudible: boolean;
   protectSplitView: boolean;
   skipAlreadyOpenOnRestore: boolean;
+  lazyRestoreOnLargeSessions: boolean;
   whitelistDomains: string[];
   domainQueryRules: DomainQueryRule[];
   autoDedup: AutoDedupSettings;
@@ -81,6 +95,7 @@ export interface TabEchoSettingsPatch {
   protectAudible?: boolean;
   protectSplitView?: boolean;
   skipAlreadyOpenOnRestore?: boolean;
+  lazyRestoreOnLargeSessions?: boolean;
   whitelistDomains?: string[];
   domainQueryRules?: DomainQueryRule[];
   autoDedup?: Partial<AutoDedupSettings>;
@@ -118,11 +133,19 @@ export interface DuplicateGroup {
 
 export type UndoBatchSource = 'duplicates' | 'bulk' | 'single';
 
+export interface SavedSessionGroup {
+  id: string;
+  title?: string;
+  color: TabGroupColor;
+  collapsed: boolean;
+}
+
 export interface SavedSessionTab {
   id: string;
   url: string;
   title?: string;
   pinned: boolean;
+  groupKey?: string;
 }
 
 export interface SavedSession {
@@ -131,6 +154,7 @@ export interface SavedSession {
   createdAt: number;
   updatedAt: number;
   tabs: SavedSessionTab[];
+  groups?: SavedSessionGroup[];
 }
 
 export interface SaveSessionResult {
@@ -145,6 +169,8 @@ export interface RestoreSavedSessionResult {
   skippedOpenCount?: number;
   focusedExisting?: boolean;
   allAlreadyOpen?: boolean;
+  discardedCount?: number;
+  lazyRestored?: boolean;
 }
 
 export interface DeleteSavedSessionResult {
@@ -271,6 +297,7 @@ export type ExtensionMessage =
       openInNewWindow?: boolean;
       windowId?: number;
       skipAlreadyOpen?: boolean;
+      lazyRestore?: boolean;
     }
   | { type: 'RENAME_SAVED_SESSION'; sessionId: string; title: string }
   | { type: 'DELETE_SAVED_SESSION'; sessionId: string }

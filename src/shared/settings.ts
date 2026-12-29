@@ -29,6 +29,7 @@ export const DEFAULT_SETTINGS: TabEchoSettings = {
   protectAudible: true,
   protectSplitView: true,
   skipAlreadyOpenOnRestore: true,
+  lazyRestoreOnLargeSessions: true,
   whitelistDomains: [],
   domainQueryRules: getDefaultDomainQueryRules(),
   autoDedup: {
@@ -209,6 +210,10 @@ export function mergeSettings(
       typeof record.skipAlreadyOpenOnRestore === 'boolean'
         ? record.skipAlreadyOpenOnRestore
         : base.skipAlreadyOpenOnRestore,
+    lazyRestoreOnLargeSessions:
+      typeof record.lazyRestoreOnLargeSessions === 'boolean'
+        ? record.lazyRestoreOnLargeSessions
+        : base.lazyRestoreOnLargeSessions,
     whitelistDomains: whitelist,
     domainQueryRules,
     autoDedup: {

@@ -708,6 +708,37 @@ export const EN_MESSAGES = {
   'options.domainRules.errorSyncQuota': 'Rules exceed Chrome sync storage limit (max. 8 KB).',
   'options.domainRules.toastSaved': 'Domain query rule saved',
   'options.domainRules.toastRemoved': 'Removed rule for {domain}',
+
+  // Saved Sessions: Tab Groups & Lazy Restore
+  'saved.group.unnamed': 'Group',
+  'saved.group.listAria': 'Tab groups',
+  'saved.group.collapsed': 'collapsed',
+  'saved.group.chipTitle': '{name} ({color}, {tabs})',
+  'saved.group.chipTitleCollapsed': '{name} ({color}, {tabs}, collapsed)',
+  'saved.group.color.grey': 'grey',
+  'saved.group.color.blue': 'blue',
+  'saved.group.color.red': 'red',
+  'saved.group.color.yellow': 'yellow',
+  'saved.group.color.green': 'green',
+  'saved.group.color.pink': 'pink',
+  'saved.group.color.purple': 'purple',
+  'saved.group.color.cyan': 'cyan',
+  'saved.group.color.orange': 'orange',
+  'saved.lazy.label': 'Lazy restore ({threshold}+)',
+  'saved.lazy.title':
+    'Restore sessions with {threshold}+ tabs as sleeping tabs to save RAM (tab groups are recreated first)',
+  'saved.lazy.enabled': 'Lazy restore enabled ({threshold}+ tabs)',
+  'saved.lazy.disabled': 'Lazy restore disabled',
+  'options.automation.lazyRestoreLabel': 'Lazy restore large sessions ({threshold}+ tabs)',
+  'options.automation.lazyRestoreDesc':
+    'Opens non-active tabs as sleeping tabs to save memory; saved tab groups are recreated before sleeping.',
+  'cmd.toggleLazyRestore.enable': 'Enable lazy restore for large sessions ({threshold}+)',
+  'cmd.toggleLazyRestore.disable': 'Disable lazy restore for large sessions ({threshold}+)',
+  'cmd.toggleLazyRestore.enableDesc':
+    'Open non-active tabs as sleeping when restoring {threshold}+ tabs',
+  'cmd.toggleLazyRestore.disableDesc': 'Load every restored tab immediately',
+  'toast.openedSavedTabsLazy': 'Opened {count} ({sleeping})',
+  'toast.openedSavedTabsLazySkipped': 'Opened {count} ({sleeping}, skipped {skipped})',
 } as const;
 
 export const EN_PLURALS = {
@@ -739,4 +770,5 @@ export const EN_PLURALS = {
   savedSessionGen: ['saved session', 'saved sessions'],
   alreadyOpen: ['already open', 'already open'],
   line: ['line', 'lines'],
+  sleeping: ['sleeping', 'sleeping'],
 } as const satisfies Record<string, PluralFormsEn>;

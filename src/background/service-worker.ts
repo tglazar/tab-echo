@@ -219,6 +219,7 @@ async function handleMessage(message: ExtensionMessage): Promise<ExtensionRespon
         openInNewWindow: message.openInNewWindow,
         windowId: message.windowId,
         skipAlreadyOpen: message.skipAlreadyOpen,
+        lazyRestore: message.lazyRestore,
       });
       return { ok: true, data };
     }

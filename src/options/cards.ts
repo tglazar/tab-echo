@@ -29,6 +29,7 @@ import {
 } from '../shared/i18n';
 import { clampMinTabs, parseWhitelistInput } from '../shared/settings';
 import {
+  DEFAULT_LAZY_RESTORE_THRESHOLD,
   MAX_DOMAIN_QUERY_RULES,
   type DedupScope,
   type DensityMode,
@@ -1216,6 +1217,21 @@ export function buildAutomationCard(ctx: CardContext): HTMLElement {
     },
   });
 
+  const lazyRestoreToggle = createToggleRow({
+    id: 'lazy-restore-large-sessions',
+    label: t('options.automation.lazyRestoreLabel', {
+      threshold: DEFAULT_LAZY_RESTORE_THRESHOLD,
+    }),
+    description: t('options.automation.lazyRestoreDesc'),
+    checked: ctx.settings.lazyRestoreOnLargeSessions,
+    onChange: (checked) => {
+      void ctx.persistPatch({ lazyRestoreOnLargeSessions: checked }).catch((err) => {
+        lazyRestoreToggle.setChecked(!checked);
+        ctx.toast.show(err instanceof Error ? err.message : t('error.saveSettings'), 'error');
+      });
+    },
+  });
+
   return el('section', { className: 'options-card' }, [
     el('div', { className: 'options-card__header' }, [
       el('h2', { className: 'options-card__title', text: t('options.automation.title') }),
@@ -1228,6 +1244,7 @@ export function buildAutomationCard(ctx: CardContext): HTMLElement {
     focusExistingToggle.element,
     el('hr', { className: 'divider' }),
     skipAlreadyOpenToggle.element,
+    lazyRestoreToggle.element,
   ]);
 }
 
