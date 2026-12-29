@@ -27,6 +27,8 @@ export interface DuplicateCardOptions {
   onCloseDomain?: (domain: string) => void;
   onSwitchTab: (tab: TabSnapshot) => void;
   onCloseTab: (tab: TabSnapshot) => void;
+  onDiscardTab?: (tab: TabSnapshot) => void;
+  onCopyTabUrl?: (tab: TabSnapshot) => void;
   onMakeKeeper: (group: DuplicateGroup, tab: TabSnapshot) => void;
   onToggleSelect?: (tab: TabSnapshot, rangeSelect: boolean) => void;
 }
@@ -202,6 +204,8 @@ export function createDuplicateCard(options: DuplicateCardOptions): HTMLElement 
         urlMatchIndices: !allSameUrl ? tabMatch?.urlIndices : undefined,
         onSwitch: options.onSwitchTab,
         onClose: options.onCloseTab,
+        onDiscard: options.onDiscardTab,
+        onCopyUrl: options.onCopyTabUrl,
         onMakeKeeper: !isKeeper ? (target) => options.onMakeKeeper(group, target) : undefined,
         onToggleSelect: options.onToggleSelect,
       });

@@ -1,6 +1,7 @@
 import { isInSplitView } from '../../shared/dedup';
 import { getTabDisplayTitle } from '../../shared/fuzzy';
 import { t } from '../../shared/i18n';
+import { isTabDiscardable } from '../../shared/selection';
 import type { TabSnapshot } from '../../shared/types';
 import { extractHostname, formatDisplayUrl } from '../../shared/url-normalizer';
 import { createButton } from './button';
@@ -21,6 +22,8 @@ export interface TabRowOptions {
   urlMatchIndices?: number[];
   onSwitch: (tab: TabSnapshot) => void;
   onClose: (tab: TabSnapshot) => void;
+  onDiscard?: (tab: TabSnapshot) => void;
+  onCopyUrl?: (tab: TabSnapshot) => void;
   onMakeKeeper?: (tab: TabSnapshot) => void;
   onToggleSelect?: (tab: TabSnapshot, rangeSelect: boolean) => void;
 }
@@ -29,8 +32,34 @@ export function createFavicon(tab: TabSnapshot): HTMLElement {
   const wrap = el('span', { className: 'tab-row__favicon-wrap' });
   const host = extractHostname(tab.url);
   const letter = (host || tab.title || '?').charAt(0).toUpperCase();
+  const statusBadge = tab.discarded
+    ? el(
+        'span',
+        {
+          className: 'tab-row__status-badge tab-row__status-badge--sleeping',
+          title: t('tab.discardedTitle'),
+          attrs: { 'aria-hidden': 'true' },
+        },
+        [createIcon('moon', 9)]
+      )
+    : tab.frozen
+      ? el(
+          'span',
+          {
+            className: 'tab-row__status-badge tab-row__status-badge--frozen',
+            title: t('tab.frozenTitle'),
+            attrs: { 'aria-hidden': 'true' },
+          },
+          [createIcon('snowflake', 9)]
+        )
+      : null;
+
   const fallback = () => {
-    wrap.replaceChildren(el('span', { className: 'tab-row__favicon-fallback', text: letter }));
+    const children: HTMLElement[] = [
+      el('span', { className: 'tab-row__favicon-fallback', text: letter }),
+    ];
+    if (statusBadge) children.push(statusBadge);
+    wrap.replaceChildren(...children);
   };
 
   if (
@@ -45,6 +74,7 @@ export function createFavicon(tab: TabSnapshot): HTMLElement {
     });
     img.addEventListener('error', fallback, { once: true });
     wrap.append(img);
+    if (statusBadge) wrap.append(statusBadge);
   } else {
     fallback();
   }
@@ -72,14 +102,19 @@ export function createTabRow(options: TabRowOptions): HTMLElement {
   const titleText = getTabDisplayTitle(tab);
   const displayUrl = formatDisplayUrl(tab.url, 60);
 
-  const pills: HTMLElement[] = [];
+  const metaItems: HTMLElement[] = [];
   if (tab.active) {
-    pills.push(el('span', { className: 'pill pill--brand', text: t('tab.active') }));
+    metaItems.push(
+      el('span', {
+        className: 'tab-row__meta-item tab-row__meta-item--brand',
+        text: t('tab.active'),
+      })
+    );
   }
   if (options.isKeeper) {
-    pills.push(
+    metaItems.push(
       el('span', {
-        className: 'pill pill--success',
+        className: 'tab-row__meta-item tab-row__meta-item--success',
         text: t('tab.keep'),
         title: options.keeperReason
           ? t('tab.keepTitleWithReason', { reason: options.keeperReason })
@@ -88,53 +123,85 @@ export function createTabRow(options: TabRowOptions): HTMLElement {
     );
   }
   if (tab.pinned) {
-    pills.push(el('span', { className: 'pill pill--warning', text: t('tab.pinned') }));
+    metaItems.push(
+      el('span', {
+        className: 'tab-row__meta-item tab-row__meta-item--warning',
+        text: t('tab.pinned'),
+      })
+    );
   }
   if (tab.audible) {
-    pills.push(el('span', { className: 'pill pill--warning', text: t('tab.audible') }));
+    metaItems.push(
+      el('span', {
+        className: 'tab-row__meta-item tab-row__meta-item--warning',
+        text: t('tab.audible'),
+      })
+    );
   }
   if (isInSplitView(tab)) {
-    pills.push(el('span', { className: 'pill pill--warning', text: t('tab.splitView') }));
+    metaItems.push(
+      el('span', {
+        className: 'tab-row__meta-item tab-row__meta-item--warning',
+        text: t('tab.splitView'),
+      })
+    );
   }
   if (options.isProtected && !tab.pinned && !tab.audible && !isInSplitView(tab)) {
-    pills.push(el('span', { className: 'pill pill--neutral', text: t('tab.protected') }));
+    metaItems.push(
+      el('span', {
+        className: 'tab-row__meta-item',
+        text: t('tab.protected'),
+      })
+    );
   }
   if (tab.discarded) {
-    pills.push(
-      el('span', { className: 'pill pill--sleeping', title: t('tab.discardedTitle') }, [
-        createIcon('moon', 10),
-        el('span', { className: 'pill__label', text: t('tab.discarded') }),
-      ])
+    metaItems.push(
+      el(
+        'span',
+        {
+          className: 'tab-row__meta-item tab-row__meta-item--sleeping',
+          title: t('tab.discardedTitle'),
+        },
+        [createIcon('moon', 10), el('span', { text: t('tab.discarded') })]
+      )
     );
   } else if (tab.frozen) {
-    pills.push(
-      el('span', { className: 'pill pill--frozen', title: t('tab.frozenTitle') }, [
-        createIcon('snowflake', 10),
-        el('span', { className: 'pill__label', text: t('tab.frozen') }),
-      ])
+    metaItems.push(
+      el(
+        'span',
+        {
+          className: 'tab-row__meta-item tab-row__meta-item--frozen',
+          title: t('tab.frozenTitle'),
+        },
+        [createIcon('snowflake', 10), el('span', { text: t('tab.frozen') })]
+      )
     );
   }
   if (options.duplicateCount && options.duplicateCount > 1) {
-    pills.push(
+    metaItems.push(
       el('span', {
-        className: 'pill pill--danger',
+        className: 'tab-row__meta-item tab-row__meta-item--danger',
         text: `×${options.duplicateCount}`,
         title: t('tab.dupCountTitle', { count: options.duplicateCount }),
       })
     );
   }
   if (options.agePill) {
-    pills.push(
-      el('span', { className: 'pill pill--age', title: options.agePill.title }, [
-        createIcon('clock', 10),
-        el('span', { text: options.agePill.label }),
-      ])
+    metaItems.push(
+      el(
+        'span',
+        {
+          className: 'tab-row__meta-item tab-row__meta-item--age',
+          title: options.agePill.title,
+        },
+        [createIcon('clock', 10), el('span', { text: options.agePill.label })]
+      )
     );
   }
   if (options.windowLabel) {
-    pills.push(
+    metaItems.push(
       el('span', {
-        className: 'pill pill--neutral',
+        className: 'tab-row__meta-item',
         text: options.windowLabel,
       })
     );
@@ -147,9 +214,8 @@ export function createTabRow(options: TabRowOptions): HTMLElement {
     titleEl.textContent = titleText;
   }
 
-  const contentChildren: HTMLElement[] = [
-    el('span', { className: 'tab-row__title-line' }, [titleEl]),
-  ];
+  const metaId = metaItems.length > 0 ? `tab-row-meta-${tab.id}` : undefined;
+  const sublineChildren: HTMLElement[] = [];
   if (!options.hideUrl) {
     const urlEl = el('span', { className: 'tab-row__url' });
     if (options.urlMatchIndices && options.urlMatchIndices.length > 0) {
@@ -157,7 +223,17 @@ export function createTabRow(options: TabRowOptions): HTMLElement {
     } else {
       urlEl.textContent = displayUrl;
     }
-    contentChildren.push(urlEl);
+    sublineChildren.push(urlEl);
+  }
+  if (metaItems.length > 0) {
+    sublineChildren.push(el('span', { id: metaId, className: 'tab-row__meta' }, metaItems));
+  }
+
+  const contentChildren: HTMLElement[] = [
+    el('span', { className: 'tab-row__title-line' }, [titleEl]),
+  ];
+  if (sublineChildren.length > 0) {
+    contentChildren.push(el('span', { className: 'tab-row__subline' }, sublineChildren));
   }
 
   const selectedSr = options.onToggleSelect
@@ -167,8 +243,6 @@ export function createTabRow(options: TabRowOptions): HTMLElement {
       })
     : null;
 
-  const pillsId = pills.length > 0 ? `tab-row-pills-${tab.id}` : undefined;
-
   const mainBtn = el(
     'button',
     {
@@ -176,7 +250,7 @@ export function createTabRow(options: TabRowOptions): HTMLElement {
       title: t('tab.switchTitle', { title: titleText, url: tab.url }),
       attrs: {
         type: 'button',
-        'aria-describedby': pillsId,
+        'aria-describedby': metaId,
       },
     },
     [
@@ -196,6 +270,40 @@ export function createTabRow(options: TabRowOptions): HTMLElement {
   });
 
   const actionButtons: HTMLButtonElement[] = [];
+  if (options.onDiscard && isTabDiscardable(tab)) {
+    actionButtons.push(
+      createButton({
+        icon: 'moon',
+        iconSize: 13,
+        variant: 'icon',
+        size: 'xs',
+        className: 'tab-row__action-subtle tab-row__action-sleep',
+        title: t('tab.sleepTitle'),
+        ariaLabel: t('tab.sleepAria', { title: titleText }),
+        onClick: (event) => {
+          event.stopPropagation();
+          options.onDiscard?.(tab);
+        },
+      })
+    );
+  }
+  if (options.onCopyUrl) {
+    actionButtons.push(
+      createButton({
+        icon: 'copy',
+        iconSize: 13,
+        variant: 'icon',
+        size: 'xs',
+        className: 'tab-row__action-subtle tab-row__action-copy',
+        title: t('tab.copyUrlTitle'),
+        ariaLabel: t('tab.copyUrlAria', { title: titleText }),
+        onClick: (event) => {
+          event.stopPropagation();
+          options.onCopyUrl?.(tab);
+        },
+      })
+    );
+  }
   if (options.onMakeKeeper && !options.isKeeper) {
     actionButtons.push(
       createButton({
@@ -232,7 +340,7 @@ export function createTabRow(options: TabRowOptions): HTMLElement {
 
   const actions = el('div', { className: 'tab-row__actions' }, actionButtons);
   const rowClasses = ['tab-row'];
-  if (options.hideUrl) rowClasses.push('tab-row--compact');
+  if (options.hideUrl && metaItems.length === 0) rowClasses.push('tab-row--compact');
   if (options.selected) rowClasses.push('tab-row--selected');
   if (tab.discarded) rowClasses.push('tab-row--discarded');
   else if (tab.frozen) rowClasses.push('tab-row--frozen');
@@ -263,9 +371,9 @@ export function createTabRow(options: TabRowOptions): HTMLElement {
     );
     rowChildren.push(selectWrap);
   }
-  rowChildren.push(mainBtn);
+  rowChildren.push(mainBtn, actions);
 
-  const row = el(
+  return el(
     'li',
     {
       id: `tab-row-${tab.id}`,
@@ -274,9 +382,4 @@ export function createTabRow(options: TabRowOptions): HTMLElement {
     },
     rowChildren
   );
-  if (pills.length > 0) {
-    row.append(el('div', { id: pillsId, className: 'tab-row__pills' }, pills));
-  }
-  row.append(actions);
-  return row;
 }

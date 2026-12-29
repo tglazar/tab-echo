@@ -878,6 +878,14 @@ export const PL_MESSAGES: Record<keyof typeof EN_MESSAGES, string> = {
   'options.tester.statusIgnored': 'Ignorowany (nieporównywany)',
   'options.tester.statusInvalid': 'Nieprawidłowa składnia URL',
   'options.tester.emptyHint': 'Wpisz adres URL powyżej, aby zobaczyć podgląd normalizacji.',
+
+  // Tab row redesign: hover quick actions
+  'tab.sleepTitle': 'Uśpij kartę, aby zwolnić pamięć',
+  'tab.sleepAria': 'Uśpij kartę {title}',
+  'tab.copyUrlTitle': 'Kopiuj adres URL',
+  'tab.copyUrlAria': 'Kopiuj adres URL karty {title}',
+  'toast.copiedUrl': 'Skopiowano adres URL do schowka',
+  'toast.sleptTab': 'Karta została uśpiona',
 };
 
 export const PL_PLURALS: Record<keyof typeof EN_PLURALS, PluralForms> = {

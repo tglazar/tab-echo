@@ -861,6 +861,14 @@ export const EN_MESSAGES = {
   'options.tester.statusIgnored': 'Ignored (not compared)',
   'options.tester.statusInvalid': 'Invalid URL syntax',
   'options.tester.emptyHint': 'Enter a URL above to preview normalization.',
+
+  // Tab row redesign: hover quick actions
+  'tab.sleepTitle': 'Put tab to sleep to free memory',
+  'tab.sleepAria': 'Put {title} to sleep',
+  'tab.copyUrlTitle': 'Copy URL',
+  'tab.copyUrlAria': 'Copy URL of {title}',
+  'toast.copiedUrl': 'Copied URL to clipboard',
+  'toast.sleptTab': 'Tab put to sleep',
 } as const;
 
 export const EN_PLURALS = {
