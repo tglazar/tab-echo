@@ -929,8 +929,8 @@ describe('command palette selection integration & keyboard guards', () => {
     expect(plMatches).toContain('stale-save-close');
     expect(plMatches).toContain('stale-close');
     const plById = new Map(buildCommands(ctx).map((c) => [c.id, c]));
-    expect(plById.get('view-stale')?.description).toBe('Nieaktywne > 7d: 4 karty');
-    expect(plById.get('stale-sleep')?.description).toBe('Uśpij 2 karty (nieużywane > 7d)');
+    expect(plById.get('view-stale')?.description).toBe('Nieaktywne 7+ dni: 4 karty');
+    expect(plById.get('stale-sleep')?.description).toBe('Uśpij 2 karty (nieużywane 7+ dni)');
   });
 
   it('exposes restore-ignored-groups and close-active-domain commands with EN/PL labels', () => {
