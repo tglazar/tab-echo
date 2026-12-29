@@ -1,4 +1,9 @@
 import { t } from '../shared/i18n';
+import {
+  getActivePositiveOlderFilter,
+  getMatchedStaleThresholdDays,
+  parseSearchQuery,
+} from '../shared/search-query';
 import type { DuplicateGroup, PopupStatePayload } from '../shared/types';
 import { createHighlightedText, createIcon, el } from '../ui/components/dom';
 import {
@@ -6,6 +11,7 @@ import {
   extractCommandQuery,
   filterCommands,
   getDefaultCommandIndex,
+  isCommandQuery,
   type CommandActions,
   type CommandItem,
 } from './commands';
@@ -145,6 +151,9 @@ export function renderCommandPalette(params: RenderCommandPaletteParams): void {
     syncActiveVisual,
   } = params;
 
+  const baseSearchQuery = ui.prePaletteQuery ?? (isCommandQuery(ui.query) ? '' : ui.query);
+  const activeOlder = getActivePositiveOlderFilter(parseSearchQuery(baseSearchQuery).filters);
+  const matchedDays = activeOlder ? getMatchedStaleThresholdDays(activeOlder) : null;
   const commands = buildCommands({
     data,
     effectiveGroups,
@@ -152,7 +161,8 @@ export function renderCommandPalette(params: RenderCommandPaletteParams): void {
     visibleTabIds: getVisibleTabIds(ui, effectiveGroups),
     isSidePanel,
     view: ui.view,
-    staleThresholdDays: ui.staleThresholdDays,
+    staleThresholdDays: matchedDays ?? undefined,
+    hasActiveStalePreset: ui.view === 'all' && Boolean(activeOlder),
     busy: ui.busy,
     ...actions,
   });

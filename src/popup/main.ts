@@ -19,11 +19,12 @@ import {
   parseSearchQuery,
   removeAllFilterTokens,
   removeFilterToken,
+  replacePositiveOlderFilter,
   toggleFilterToken,
   type SearchFilterToken,
 } from '../shared/search-query';
 import { getOrderedSelectedTabs, pruneSelection } from '../shared/selection';
-import type { StaleThresholdDays } from '../shared/stale-tabs';
+import { DEFAULT_STALE_THRESHOLD_DAYS, type StaleThresholdDays } from '../shared/stale-tabs';
 import {
   DEFAULT_LAZY_RESTORE_THRESHOLD,
   LOCAL_SAVED_SESSIONS_KEY,
@@ -232,9 +233,10 @@ const callbacks: PopupRenderCallbacks = {
   onGroupByDomain: (windowId) => void handleGroupByDomain(windowId),
   onUngroupAll: (windowId) => void handleUngroupAll(windowId),
   onDiscardInactiveTabs: (windowId) => void handleDiscardInactiveTabs(windowId),
+  onOpenStalePreset: (days) => handleOpenStalePreset(days),
   onSleepStaleTabs: (tabIds) => void handleSleepStaleTabs(tabIds),
-  onSaveAndCloseStaleTabs: (tabIds, thresholdDays) =>
-    void handleSaveAndCloseStaleTabs(tabIds, thresholdDays),
+  onSaveAndCloseStaleTabs: (tabIds, thresholdDays, customTitle) =>
+    void handleSaveAndCloseStaleTabs(tabIds, thresholdDays, customTitle),
   onCloseStaleTabs: (tabIds) => void handleCloseStaleTabs(tabIds),
   onSetStaleThreshold: (days) => handleSetStaleThreshold(days),
   onHighlightGroup: (group, currentWindowId) => void handleHighlightGroup(group, currentWindowId),
@@ -1063,9 +1065,31 @@ async function handleDiscardInactiveTabs(windowId?: number): Promise<void> {
   );
 }
 
+function handleOpenStalePreset(days: StaleThresholdDays = DEFAULT_STALE_THRESHOLD_DAYS): void {
+  const baseQuery = ui.prePaletteQuery ?? (isCommandQuery(ui.query) ? '' : ui.query);
+  const nextQuery = replacePositiveOlderFilter(baseQuery, `older:${days}d`);
+  ui.prePaletteQuery = null;
+  ui.view = 'all';
+  ui.query = nextQuery;
+  shell.searchInput.value = nextQuery;
+  ui.focusedRowIndex = -1;
+  ui.editingSessionId = null;
+  ui.editingSessionDraft = '';
+  resetClearHistoryConfirmTimer();
+  ui.confirmClearHistory = false;
+  render();
+  shell.contentPanel
+    .querySelector<HTMLElement>(`[data-stale-threshold="${days}"]`)
+    ?.focus({ preventScroll: true });
+  flushPendingLiveRefresh();
+}
+
 function handleSetStaleThreshold(days: StaleThresholdDays): void {
-  if (ui.staleThresholdDays === days) return;
-  ui.staleThresholdDays = days;
+  const nextQuery = replacePositiveOlderFilter(ui.query, `older:${days}d`);
+  if (nextQuery === ui.query) return;
+  ui.prePaletteQuery = null;
+  ui.query = nextQuery;
+  shell.searchInput.value = nextQuery;
   ui.focusedRowIndex = -1;
   render();
   shell.contentPanel
@@ -1102,10 +1126,11 @@ async function handleSleepStaleTabs(tabIds: number[]): Promise<void> {
 
 async function handleSaveAndCloseStaleTabs(
   tabIds: number[],
-  thresholdDays: StaleThresholdDays
+  thresholdDays: StaleThresholdDays,
+  customTitle?: string
 ): Promise<void> {
   if (tabIds.length === 0) return;
-  const title = t('stale.sessionTitle', { days: thresholdDays });
+  const title = customTitle ?? t('stale.sessionTitle', { days: thresholdDays });
   await runAction(
     () =>
       sendExtensionMessage<SaveSessionResult>({
@@ -1576,11 +1601,9 @@ function switchView(next: ActiveView, focusTabButton = false): void {
       ? shell.dupTabBtn
       : next === 'all'
         ? shell.allTabBtn
-        : next === 'stale'
-          ? shell.staleTabBtn
-          : next === 'saved'
-            ? shell.savedTabBtn
-            : shell.historyTabBtn;
+        : next === 'saved'
+          ? shell.savedTabBtn
+          : shell.historyTabBtn;
   if (ui.view === next) {
     if (focusTabButton) {
       focusTarget.focus();
@@ -1602,7 +1625,6 @@ function switchView(next: ActiveView, focusTabButton = false): void {
 
 shell.dupTabBtn.addEventListener('click', () => switchView('duplicates'));
 shell.allTabBtn.addEventListener('click', () => switchView('all'));
-shell.staleTabBtn.addEventListener('click', () => switchView('stale'));
 shell.savedTabBtn.addEventListener('click', () => switchView('saved'));
 shell.historyTabBtn.addEventListener('click', () => switchView('history'));
 shell.scopeSelect.addEventListener('change', () => {

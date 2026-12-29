@@ -1,59 +1,65 @@
-import { isProtectedTab } from '../shared/dedup';
 import { t, tCount } from '../shared/i18n';
+import type { SearchFilterToken } from '../shared/search-query';
 import {
+  DEFAULT_STALE_THRESHOLD_DAYS,
   STALE_THRESHOLD_DAYS,
   getStaleActionSummary,
   getStaleAgeDays,
-  getStaleCountsByThreshold,
   type StaleThresholdDays,
 } from '../shared/stale-tabs';
-import type { ParsedSearchQuery } from '../shared/search-query';
 import type { TabEchoSettings, TabSnapshot } from '../shared/types';
 import { hasValidLastAccessed } from '../shared/utils';
 import { createButton } from '../ui/components/button';
 import { createIcon, el } from '../ui/components/dom';
-import { createTabRow } from '../ui/components/tab-row';
 import { formatExactDateTime } from '../ui/time';
-import { getFilteredStaleTabResults, type UiState } from './state';
 
-export interface RenderStaleViewParams {
-  ui: UiState;
-  allTabs: readonly TabSnapshot[];
+export interface BuildStalePresetControlsParams {
+  busy: boolean;
+  activeDays: StaleThresholdDays | null;
+  olderFilter: Extract<SearchFilterToken, { kind: 'older' }>;
+  counts: Record<StaleThresholdDays, number>;
+  visibleTabs: readonly TabSnapshot[];
   settings: TabEchoSettings;
-  hasQuery: boolean;
-  parsed: ParsedSearchQuery;
-  now: number;
-  dupCountMap: ReadonlyMap<number, number>;
-  showWindowBadge: boolean;
-  windowLabels: ReadonlyMap<number, string>;
   onSetThreshold: (days: StaleThresholdDays) => void;
   onSleepStaleTabs: (tabIds: number[]) => void;
-  onSaveAndCloseStaleTabs: (tabIds: number[], thresholdDays: StaleThresholdDays) => void;
+  onSaveAndCloseStaleTabs: (
+    tabIds: number[],
+    thresholdDays: StaleThresholdDays,
+    customTitle?: string
+  ) => void;
   onCloseStaleTabs: (tabIds: number[]) => void;
-  onSwitchTab: (tab: TabSnapshot) => void;
-  onCloseTab: (tab: TabSnapshot) => void;
-  onToggleSelect: (tab: TabSnapshot, rangeSelect: boolean) => void;
-  renderEmptyState: (
-    title: string,
-    desc: string,
-    tone?: 'success' | 'neutral',
-    icon?: 'sparkles' | 'search' | 'undo' | 'bookmark'
-  ) => HTMLElement;
 }
 
-export interface StaleViewResult {
-  nodes: Node[];
-  visibleIds: number[];
+export function createStaleNudgeChip(
+  count: number,
+  onOpenStalePreset: (days?: StaleThresholdDays) => void
+): HTMLElement {
+  const chip = el(
+    'button',
+    {
+      className: 'stale-nudge-chip',
+      title: t('stale.nudgeChipTitle'),
+      attrs: {
+        type: 'button',
+        'aria-label': t('stale.nudgeChipAria', { count: tCount(count, 'tab') }),
+        'data-all-action': 'filter-stale',
+      },
+    },
+    [createIcon('clock', 12), el('span', { text: t('stale.nudgeChip', { count }) })]
+  );
+  chip.addEventListener('click', () => onOpenStalePreset(DEFAULT_STALE_THRESHOLD_DAYS));
+  return chip;
 }
 
-function createThresholdSwitcher(
-  activeDays: StaleThresholdDays,
+export function createThresholdSwitcher(
+  activeDays: StaleThresholdDays | null,
   counts: Record<StaleThresholdDays, number>,
   onSetThreshold: (days: StaleThresholdDays) => void
 ): HTMLElement {
-  const buttons = STALE_THRESHOLD_DAYS.map((days) => {
+  const buttons = STALE_THRESHOLD_DAYS.map((days, index) => {
     const selected = days === activeDays;
     const count = counts[days];
+    const focusable = activeDays !== null ? selected : index === 0;
     const btn = el(
       'button',
       {
@@ -66,7 +72,7 @@ function createThresholdSwitcher(
             days,
             count: tCount(count, 'tabNom'),
           }),
-          tabindex: selected ? '0' : '-1',
+          tabindex: focusable ? '0' : '-1',
           'data-stale-threshold': days,
         },
       },
@@ -103,12 +109,15 @@ function createThresholdSwitcher(
   );
 
   group.addEventListener('keydown', (event) => {
-    const currentIdx = STALE_THRESHOLD_DAYS.indexOf(activeDays);
+    const currentIdx = activeDays !== null ? STALE_THRESHOLD_DAYS.indexOf(activeDays) : -1;
     let nextIdx = -1;
     if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
-      nextIdx = (currentIdx + 1) % STALE_THRESHOLD_DAYS.length;
+      nextIdx = currentIdx >= 0 ? (currentIdx + 1) % STALE_THRESHOLD_DAYS.length : 0;
     } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
-      nextIdx = (currentIdx - 1 + STALE_THRESHOLD_DAYS.length) % STALE_THRESHOLD_DAYS.length;
+      nextIdx =
+        currentIdx >= 0
+          ? (currentIdx - 1 + STALE_THRESHOLD_DAYS.length) % STALE_THRESHOLD_DAYS.length
+          : STALE_THRESHOLD_DAYS.length - 1;
     } else if (event.key === 'Home') {
       nextIdx = 0;
     } else if (event.key === 'End') {
@@ -124,52 +133,38 @@ function createThresholdSwitcher(
   return group;
 }
 
-export function renderStaleView(params: RenderStaleViewParams): StaleViewResult {
+export function createStaleAgePill(
+  lastAccessed: number | undefined,
+  now: number
+): { label: string; title: string } | undefined {
+  if (!hasValidLastAccessed(lastAccessed)) return undefined;
+  const days = getStaleAgeDays(lastAccessed, now);
+  return {
+    label: t('stale.ageBadge', { days }),
+    title: t('stale.ageTitle', {
+      time: formatExactDateTime(lastAccessed),
+      days: tCount(days, 'day'),
+    }),
+  };
+}
+
+export function buildStalePresetControls(params: BuildStalePresetControlsParams): Node[] {
   const {
-    ui,
-    allTabs,
+    busy,
+    activeDays,
+    olderFilter,
+    counts,
+    visibleTabs,
     settings,
-    hasQuery,
-    parsed,
-    now,
-    dupCountMap,
-    showWindowBadge,
-    windowLabels,
     onSetThreshold,
     onSleepStaleTabs,
     onSaveAndCloseStaleTabs,
     onCloseStaleTabs,
-    onSwitchTab,
-    onCloseTab,
-    onToggleSelect,
-    renderEmptyState,
   } = params;
 
-  const activeDays = ui.staleThresholdDays;
-  const counts = getStaleCountsByThreshold(allTabs, now);
-  const matches = getFilteredStaleTabResults(ui, now, parsed);
-  const visibleTabs = matches.map((match) => match.tab);
-  const visibleIds = visibleTabs.map((tab) => tab.id);
-
   const nodes: Node[] = [createThresholdSwitcher(activeDays, counts, onSetThreshold)];
-
-  if (matches.length === 0) {
-    nodes.push(
-      hasQuery
-        ? renderEmptyState(
-            t('stale.emptySearchTitle'),
-            t('stale.emptySearchDesc', { query: ui.query.trim() }),
-            'neutral',
-            'search'
-          )
-        : renderEmptyState(
-            t('stale.emptyTitle'),
-            t('stale.emptyDesc', { days: activeDays }),
-            'success',
-            'sparkles'
-          )
-    );
-    return { nodes, visibleIds: [] };
+  if (visibleTabs.length === 0) {
+    return nodes;
   }
 
   const summary = getStaleActionSummary(visibleTabs, settings);
@@ -178,14 +173,23 @@ export function renderStaleView(params: RenderStaleViewParams): StaleViewResult 
   const closeCount = summary.closableIds.length;
   const allAlreadyDiscarded = summary.alreadyDiscardedCount === visibleTabs.length;
   const allIncognito = summary.incognitoCount === visibleTabs.length;
+  const saveThresholdDays = activeDays ?? DEFAULT_STALE_THRESHOLD_DAYS;
+  const customSessionTitle =
+    activeDays === null ? t('stale.customSessionTitle', { token: olderFilter.raw }) : undefined;
 
   nodes.push(
     el('div', { className: 'summary-line stale-summary' }, [
       el('span', {
-        text: t('stale.summary', {
-          days: activeDays,
-          count: tCount(visibleTabs.length, 'tabNom'),
-        }),
+        text:
+          activeDays !== null
+            ? t('stale.summary', {
+                days: activeDays,
+                count: tCount(visibleTabs.length, 'tabNom'),
+              })
+            : t('stale.customSummary', {
+                token: olderFilter.raw,
+                count: tCount(visibleTabs.length, 'tabNom'),
+              }),
       }),
       el('span', { className: 'summary-line__hint', text: t('stale.summaryHint') }),
     ])
@@ -198,7 +202,7 @@ export function renderStaleView(params: RenderStaleViewParams): StaleViewResult 
     variant: 'bezeled',
     size: 'xs',
     className: 'stale-actions__btn',
-    disabled: ui.busy || sleepCount === 0,
+    disabled: busy || sleepCount === 0,
     title:
       sleepCount > 0
         ? t('stale.sleepBtnTitle', { count: tCount(sleepCount, 'tab') })
@@ -222,7 +226,7 @@ export function renderStaleView(params: RenderStaleViewParams): StaleViewResult 
     variant: 'secondary',
     size: 'xs',
     className: 'stale-actions__btn',
-    disabled: ui.busy || saveCount === 0,
+    disabled: busy || saveCount === 0,
     title:
       saveCount > 0
         ? t('stale.saveCloseBtnTitle', { count: tCount(saveCount, 'tab') })
@@ -235,7 +239,8 @@ export function renderStaleView(params: RenderStaleViewParams): StaleViewResult 
         : allIncognito
           ? t('stale.saveCloseDisabledIncognito')
           : t('stale.saveCloseDisabledNone'),
-    onClick: () => onSaveAndCloseStaleTabs(summary.saveableIds, activeDays),
+    onClick: () =>
+      onSaveAndCloseStaleTabs(summary.saveableIds, saveThresholdDays, customSessionTitle),
   });
   saveCloseBtn.dataset.staleAction = 'save-close';
 
@@ -246,7 +251,7 @@ export function renderStaleView(params: RenderStaleViewParams): StaleViewResult 
     variant: 'danger',
     size: 'xs',
     className: 'stale-actions__btn',
-    disabled: ui.busy || closeCount === 0,
+    disabled: busy || closeCount === 0,
     title:
       closeCount > 0
         ? t('stale.closeBtnTitle', { count: tCount(closeCount, 'tab') })
@@ -292,41 +297,5 @@ export function renderStaleView(params: RenderStaleViewParams): StaleViewResult 
     );
   }
 
-  nodes.push(
-    el(
-      'ul',
-      { className: 'tabs-list-card', attrs: { role: 'list' } },
-      matches.map((match) => {
-        const { tab } = match;
-        const agePill = hasValidLastAccessed(tab.lastAccessed)
-          ? (() => {
-              const days = getStaleAgeDays(tab.lastAccessed, now);
-              return {
-                label: t('stale.ageBadge', { days }),
-                title: t('stale.ageTitle', {
-                  time: formatExactDateTime(tab.lastAccessed),
-                  days: tCount(days, 'day'),
-                }),
-              };
-            })()
-          : undefined;
-
-        return createTabRow({
-          tab,
-          isProtected: isProtectedTab(tab, settings),
-          duplicateCount: dupCountMap.get(tab.id),
-          windowLabel: showWindowBadge ? windowLabels.get(tab.windowId) : undefined,
-          agePill,
-          selected: ui.selectedTabIds.has(tab.id),
-          titleMatchIndices: hasQuery ? match.titleIndices : undefined,
-          urlMatchIndices: hasQuery ? match.urlIndices : undefined,
-          onSwitch: onSwitchTab,
-          onClose: onCloseTab,
-          onToggleSelect,
-        });
-      })
-    )
-  );
-
-  return { nodes, visibleIds };
+  return nodes;
 }

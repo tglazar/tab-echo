@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vite-plus/test';
 import {
   appendFilterToken,
+  getActivePositiveOlderFilter,
+  getMatchedStaleThresholdDays,
   getTopDomains,
   hasSearchQuery,
   matchesSearchFilters,
@@ -9,6 +11,7 @@ import {
   parseSearchQuery,
   removeAllFilterTokens,
   removeFilterToken,
+  replacePositiveOlderFilter,
   toggleFilterToken,
   type SearchFilterTarget,
 } from '../src/shared/search-query';
@@ -374,5 +377,29 @@ describe('matchesSearchFilters', () => {
         NOW
       )
     ).toBe(false);
+  });
+
+  it('extracts, maps, and replaces positive older: filters while preserving negated tokens and text', () => {
+    expect(
+      getActivePositiveOlderFilter(parseSearchQuery('-older:7d is:pinned').filters)
+    ).toBeUndefined();
+    const strictest = getActivePositiveOlderFilter(
+      parseSearchQuery('older:3d older:30d -older:1d').filters
+    );
+    expect(strictest?.raw).toBe('older:30d');
+    expect(getMatchedStaleThresholdDays(strictest!)).toBe(30);
+
+    expect(getMatchedStaleThresholdDays({ durationMs: 3 * DAY_MS })).toBe(3);
+    expect(getMatchedStaleThresholdDays({ durationMs: 7 * DAY_MS })).toBe(7);
+    expect(getMatchedStaleThresholdDays({ durationMs: 14 * DAY_MS })).toBeNull();
+    expect(getMatchedStaleThresholdDays({ durationMs: 24 * 3_600_000 })).toBeNull();
+
+    expect(replacePositiveOlderFilter('site:github.com older:7d draft', 'older:30d')).toBe(
+      'site:github.com draft older:30d '
+    );
+    expect(replacePositiveOlderFilter('-older:1d older:3d older:14d foo', 'older:7d')).toBe(
+      '-older:1d foo older:7d '
+    );
+    expect(replacePositiveOlderFilter('', 'older:7d')).toBe('older:7d ');
   });
 });

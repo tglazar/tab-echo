@@ -481,13 +481,14 @@ html.is-sidepanel body,
   opacity: 0.56;
 }
 
-/* View tabs (5 tabs stack count-above-label up to 460px so EN/PL labels never truncate) */
+/* View tabs (4 tabs fit cleanly on 1 horizontal row at 460px; stack below 390px) */
 .view-tabs .segmented-control__item {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-width: 0;
+  min-block-size: 32px;
   padding: 0 4px;
-  gap: 3px;
-  font-size: 11.5px;
+  gap: 4px;
+  font-size: 12px;
 }
 
 .view-tab__label {
@@ -495,6 +496,51 @@ html.is-sidepanel body,
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.view-tabs .segmented-control__item[aria-selected='true'] .view-tab__label {
+  font-weight: 600;
+}
+
+.view-tabs .view-tab__count {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 18px;
+  block-size: 16px;
+  padding: 0 5px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  background: color-mix(in srgb, var(--text) 9%, var(--surface));
+  color: var(--text-muted);
+}
+
+.view-tabs .view-tab__count[data-zero='true'] {
+  display: inline-flex;
+  background: color-mix(in srgb, var(--text) 6%, var(--surface));
+  color: var(--text-subtle);
+  font-weight: 500;
+}
+
+.view-tabs .view-tab[aria-selected='true'] .view-tab__count {
+  background: color-mix(in srgb, var(--text) 14%, var(--segment-active));
+  color: var(--text);
+}
+
+.view-tabs .view-tab[aria-selected='true'] .view-tab__count[data-zero='true'] {
+  background: color-mix(in srgb, var(--text-subtle) 12%, var(--surface));
+  color: var(--text-subtle);
+}
+
+.view-tabs .view-tab__count--alert,
+.view-tabs .view-tab[aria-selected='true'] .view-tab__count--alert {
+  background: color-mix(in srgb, var(--danger) 14%, var(--surface));
+  color: var(--danger);
 }
 
 .view-tab__count {
@@ -510,11 +556,6 @@ html.is-sidepanel body,
 
 .view-tab__count[data-zero='true'] {
   display: none;
-}
-
-.view-tab[aria-selected='true'] .view-tab__count--alert {
-  background: var(--danger-soft);
-  color: var(--danger);
 }
 
 /* Main scrollable content — block layout prevents flex child crushing */
@@ -1335,7 +1376,52 @@ html.density-compact .saved-card__groups {
   }
 }
 
-/* Stale tabs view */
+/* Ambient stale nudge chip inside All view */
+.all-nudge-strip {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  margin: 0 0 8px;
+}
+
+.all-nudge-strip + .section-header,
+.all-nudge-strip + .tabs-list-card,
+.all-nudge-strip + .empty-state {
+  margin-top: 0;
+}
+
+.stale-nudge-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-block-size: 24px;
+  padding: 2px 10px;
+  border: 1px solid color-mix(in srgb, var(--brand) 28%, var(--border));
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--brand) 10%, var(--surface));
+  color: var(--brand-ink);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease;
+}
+
+.stale-nudge-chip:hover {
+  background: color-mix(in srgb, var(--brand) 16%, var(--surface));
+  border-color: var(--brand);
+}
+
+.stale-nudge-chip:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+/* Stale tabs contextual preset controls */
 .stale-thresholds {
   margin-bottom: 10px;
 }
@@ -1392,6 +1478,11 @@ html.density-compact .saved-card__groups {
 }
 
 @media (forced-colors: active) {
+  .stale-nudge-chip {
+    border-color: ButtonText;
+    color: ButtonText;
+  }
+
   .stale-threshold__btn[aria-checked='true'] {
     outline: 2px solid Highlight;
     outline-offset: -2px;
@@ -1412,14 +1503,14 @@ html.density-compact .saved-card__groups {
   }
 }
 
-/* Popup (460px) & Narrow Side Panel (300px–460px): label-first with pill badge above (including muted 0 badge) */
-@media (max-width: 460px) {
+/* Narrow Side Panel (300px–390px): stack pill badge above label */
+@media (max-width: 390px) {
   .view-tabs .segmented-control__item {
     flex: 1 1 0;
     flex-direction: column-reverse;
     justify-content: center;
     gap: 3px;
-    min-block-size: 44px;
+    min-block-size: 42px;
     padding: 5px 3px 4px;
   }
 
@@ -1434,53 +1525,9 @@ html.density-compact .saved-card__groups {
     max-inline-size: 100%;
   }
 
-  .view-tabs .segmented-control__item[aria-selected='true'] .view-tab__label {
-    font-weight: 600;
-  }
-
   .stale-actions__btn {
     font-size: 11.5px;
     padding: 0 7px;
-  }
-
-  .view-tabs .view-tab__count {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-inline-size: 18px;
-    block-size: 16px;
-    padding: 0 5px;
-    border: 1px solid transparent;
-    border-radius: var(--radius-pill);
-    background: color-mix(in srgb, var(--text) 9%, var(--surface));
-    color: var(--text-muted);
-    font-size: 10px;
-    font-weight: 600;
-    line-height: 1;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .view-tabs .view-tab__count[data-zero='true'] {
-    display: inline-flex;
-    background: color-mix(in srgb, var(--text) 6%, var(--surface));
-    color: var(--text-subtle);
-    font-weight: 500;
-  }
-
-  .view-tabs .view-tab[aria-selected='true'] .view-tab__count {
-    background: color-mix(in srgb, var(--text) 14%, var(--segment-active));
-    color: var(--text);
-  }
-
-  .view-tabs .view-tab[aria-selected='true'] .view-tab__count[data-zero='true'] {
-    background: color-mix(in srgb, var(--text-subtle) 12%, var(--surface));
-    color: var(--text-subtle);
-  }
-
-  .view-tabs .view-tab__count--alert,
-  .view-tabs .view-tab[aria-selected='true'] .view-tab__count--alert {
-    background: color-mix(in srgb, var(--danger) 14%, var(--surface));
-    color: var(--danger);
   }
 }
 

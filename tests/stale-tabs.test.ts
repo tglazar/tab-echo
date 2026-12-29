@@ -2,11 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import { buildCommands, type CommandContext } from '../src/popup/commands';
 import { buildFilterMenuModel } from '../src/popup/filter-menu';
 import { shouldHandleArrowRowNavigation } from '../src/popup/keyboard';
-import {
-  createInitialUiState,
-  getFilteredStaleTabResults,
-  getVisibleTabIds,
-} from '../src/popup/state';
+import { createInitialUiState, getFilteredTabResults, getVisibleTabIds } from '../src/popup/state';
 import { parseSearchQuery } from '../src/shared/search-query';
 import { DEFAULT_SETTINGS } from '../src/shared/settings';
 import {
@@ -194,30 +190,34 @@ describe('stale-tabs pure logic', () => {
   });
 });
 
-describe('stale view filtering in popup state', () => {
-  it('filters stale tabs with text and filter tokens and exposes visible IDs', () => {
+describe('contextual stale preset filtering in All view', () => {
+  it('filters stale tabs oldest-first in All view with positive older: tokens and flat all-windows order', () => {
     const tabs = [
       makeTab({
         id: 1,
+        windowId: 1,
         url: 'https://github.com/old',
         title: 'Old Repo',
         lastAccessed: NOW - 20 * DAY_MS,
       }),
       makeTab({
         id: 2,
+        windowId: 2,
         url: 'https://docs.example.com/guide',
         title: 'API Guide',
         discarded: true,
-        lastAccessed: NOW - 10 * DAY_MS,
+        lastAccessed: NOW - 25 * DAY_MS,
       }),
       makeTab({
         id: 3,
+        windowId: 1,
         url: 'https://fresh.example.com/',
         title: 'Fresh Page',
         lastAccessed: NOW - 1 * DAY_MS,
       }),
       makeTab({
         id: 4,
+        windowId: 1,
         url: 'https://github.com/active',
         title: 'Active Repo',
         active: true,
@@ -226,10 +226,10 @@ describe('stale view filtering in popup state', () => {
     ];
 
     const ui = createInitialUiState();
-    ui.view = 'stale';
-    ui.staleThresholdDays = 7;
+    ui.view = 'all';
+    ui.query = 'older:7d';
     ui.data = {
-      settings: structuredClone(DEFAULT_SETTINGS),
+      settings: { ...structuredClone(DEFAULT_SETTINGS), scope: 'all-windows' },
       currentWindowId: 1,
       activeTabId: 4,
       groups: [],
@@ -238,20 +238,24 @@ describe('stale view filtering in popup state', () => {
       allTabs: tabs,
     };
 
-    expect(getVisibleTabIds(ui, [], NOW)).toEqual([1, 2]);
+    // Flat global oldest-first order (window 2 tab @ 25d comes before window 1 tab @ 20d)
+    expect(getVisibleTabIds(ui, [], NOW)).toEqual([2, 1]);
 
-    ui.query = 'is:discarded';
-    expect(getFilteredStaleTabResults(ui, NOW).map((m) => m.tab.id)).toEqual([2]);
+    ui.query = 'older:7d is:discarded';
+    expect(getFilteredTabResults(ui, NOW).map((m) => m.tab.id)).toEqual([2]);
 
-    ui.query = 'site:github.com';
+    ui.query = 'older:7d site:github.com';
     expect(getVisibleTabIds(ui, [], NOW)).toEqual([1]);
 
-    ui.query = 'guide';
-    expect(getFilteredStaleTabResults(ui, NOW).map((m) => m.tab.id)).toEqual([2]);
+    ui.query = 'older:7d guide';
+    expect(getFilteredTabResults(ui, NOW).map((m) => m.tab.id)).toEqual([2]);
 
-    ui.query = '';
-    ui.staleThresholdDays = 30;
+    ui.query = 'older:30d';
     expect(getVisibleTabIds(ui, [], NOW)).toEqual([]);
+
+    // Negated -older:7d keeps default window-grouped order (current window first)
+    ui.query = '-older:7d';
+    expect(getVisibleTabIds(ui, [], NOW)).toEqual([3, 4]);
   });
 });
 
@@ -387,6 +391,7 @@ describe('older:7d alignment across filter menu, commands, and stale tabs', () =
       onSaveWindowSession: noop,
       onDiscardSelected: noop,
       onDiscardInactiveTabs: noop,
+      onOpenStalePreset: noop,
       onSleepStaleTabs: noop,
       onSaveAndCloseStaleTabs: noop,
       onCloseStaleTabs: noop,
