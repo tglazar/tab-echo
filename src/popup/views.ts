@@ -965,6 +965,10 @@ function replaceContentNodes(shell: PopupShell, ui: UiState, nodes: Node[]): voi
   const savedFocus = hadContentFocus ? captureRowFocus(shell.contentPanel) : null;
 
   shell.contentPanel.replaceChildren(...nodes);
+  shell.contentPanel.classList.toggle(
+    'popup-content--empty',
+    shell.contentPanel.querySelector(':scope > .empty-state') !== null
+  );
   updateKeyboardFocusVisual(shell, ui, false);
 
   if (hadContentFocus && !restoreRowFocus(shell.contentPanel, savedFocus)) {
@@ -1508,6 +1512,7 @@ export function renderPopup(shell: PopupShell, ui: UiState, callbacks: PopupRend
         el('p', { className: 'empty-state__desc', text: t('common.loading') }),
       ])
     );
+    shell.contentPanel.classList.add('popup-content--empty');
     return;
   }
 
