@@ -595,7 +595,8 @@ export const PL_MESSAGES: Record<keyof typeof EN_MESSAGES, string> = {
   'options.matching.stripTracking.desc':
     'Pomija #hash, www., końcowy /, utm_*, fbclid, gclid, sortuje pozostałe parametry i stosuje reguły dla domen.',
   'options.matching.ignoreQuery.title': 'Ignoruj cały query string',
-  'options.matching.ignoreQuery.desc': 'Porównuje wyłącznie domenę i ścieżkę (bez ?param=...).',
+  'options.matching.ignoreQuery.desc':
+    'Porównuje domenę i ścieżkę (pomija #hash, www., końcowy / i ?param=... z wyjątkiem włączonych reguł dla domen).',
   'options.matching.scopeLabel': 'Zakres wyszukiwania duplikatów',
 
   // Options: Protection card

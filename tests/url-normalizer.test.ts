@@ -152,8 +152,10 @@ describe('normalizeTabUrl', () => {
 });
 
 describe('extractHostname', () => {
-  it('strips www prefix and lowercases host', () => {
+  it('strips www prefix and lowercases host without mangling single-label www.<tld>', () => {
     expect(extractHostname('https://WWW.GitHub.com/openai/repo')).toBe('github.com');
+    expect(extractHostname('https://www.com/a')).toBe('www.com');
+    expect(extractHostname('https://WWW.ORG/path')).toBe('www.org');
   });
 
   it('returns empty string for invalid or empty URL', () => {
@@ -170,6 +172,11 @@ describe('isDomainWhitelisted', () => {
     expect(isDomainWhitelisted('https://sub.example.com/a', whitelist)).toBe(true);
     expect(isDomainWhitelisted('https://myexample.com/a', whitelist)).toBe(false);
     expect(isDomainWhitelisted('https://other.org/a', whitelist)).toBe(false);
+    // Single-label www.<tld> must not collapse to wildcard .<tld>
+    expect(isDomainWhitelisted('https://google.com/', ['www.com'])).toBe(false);
+    expect(isDomainWhitelisted('https://www.com/a', ['www.com'])).toBe(true);
+    expect(isDomainWhitelisted('https://www.com/a', ['www.com.'])).toBe(true);
+    expect(isDomainWhitelisted('https://example.org/', ['www.org'])).toBe(false);
   });
 });
 
@@ -216,8 +223,9 @@ describe('isSavableTabUrl', () => {
 });
 
 describe('formatDisplayUrl', () => {
-  it('shortens long URLs with ellipsis and drops www prefix', () => {
+  it('shortens long URLs with ellipsis and drops www prefix without mangling www.com', () => {
     expect(formatDisplayUrl('https://www.example.com/')).toBe('example.com');
+    expect(formatDisplayUrl('https://www.com/path')).toBe('www.com/path');
     const longUrl = `https://example.com/${'a'.repeat(100)}`;
     const formatted = formatDisplayUrl(longUrl, 40);
     expect(formatted.length).toBe(40);

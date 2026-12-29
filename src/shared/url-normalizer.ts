@@ -141,7 +141,7 @@ export function extractHostname(rawUrl: string): string {
   try {
     const parsed = new URL(rawUrl);
     if (parsed.hostname) {
-      return parsed.hostname.toLowerCase().replace(/^www\./, '');
+      return stripWwwPrefix(parsed.hostname.toLowerCase());
     }
     return parsed.protocol.replace(/:$/, '');
   } catch {
@@ -219,11 +219,7 @@ export function isDomainWhitelisted(rawUrl: string, whitelist: string[]): boolea
   if (!hostname) return false;
 
   for (const rawEntry of whitelist) {
-    const entry = rawEntry
-      .trim()
-      .toLowerCase()
-      .replace(/^www\./, '')
-      .replace(/\.$/, '');
+    const entry = stripWwwPrefix(rawEntry.trim().toLowerCase().replace(/\.$/, ''));
     if (!entry) continue;
     if (hostname === entry || hostname.endsWith(`.${entry}`)) {
       return true;
@@ -235,7 +231,7 @@ export function isDomainWhitelisted(rawUrl: string, whitelist: string[]): boolea
 export function formatDisplayUrl(rawUrl: string, maxLength = 72): string {
   try {
     const parsed = new URL(rawUrl);
-    const host = parsed.hostname.replace(/^www\./, '');
+    const host = stripWwwPrefix(parsed.hostname.toLowerCase());
     const rest = `${parsed.pathname === '/' ? '' : parsed.pathname}${parsed.search}${parsed.hash}`;
     const full = host ? `${host}${rest}` : rawUrl;
     return full.length > maxLength ? `${full.slice(0, maxLength - 1)}…` : full;

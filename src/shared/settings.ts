@@ -1,4 +1,8 @@
-import { getDefaultDomainQueryRules, normalizeDomainQueryRules } from './domain-rules';
+import {
+  getDefaultDomainQueryRules,
+  normalizeDomainQueryRules,
+  stripWwwPrefix,
+} from './domain-rules';
 import type {
   DedupScope,
   DensityMode,
@@ -89,16 +93,12 @@ export function normalizeDomainEntry(raw: string): string | null {
   const candidate = trimmed.includes('://') ? trimmed : `https://${trimmed}`;
   try {
     const parsed = new URL(candidate);
-    const host = parsed.hostname.replace(/^www\./, '').replace(/\.$/, '');
+    const host = stripWwwPrefix(parsed.hostname.toLowerCase().replace(/\.$/, ''));
     return host || null;
   } catch {
-    const fallback = trimmed
-      .replace(/^www\./, '')
-      .split('/')[0]
-      .split('?')[0]
-      .split('#')[0]
-      .split(':')[0]
-      .trim();
+    const fallback = stripWwwPrefix(
+      trimmed.split('/')[0].split('?')[0].split('#')[0].split(':')[0].trim().replace(/\.$/, '')
+    );
     return fallback || null;
   }
 }

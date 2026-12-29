@@ -792,11 +792,6 @@ legend.field__label {
   display: flex;
   flex-direction: column;
   gap: 14px;
-  transition: opacity 140ms ease;
-}
-
-.domain-rules__body--inactive {
-  opacity: 0.65;
 }
 
 .domain-rules__group {
@@ -962,9 +957,5 @@ legend.field__label {
   .domain-rules__item,
   .domain-rules__pill {
     border-color: ButtonText;
-  }
-
-  .domain-rules__body--inactive {
-    opacity: 1;
   }
 }

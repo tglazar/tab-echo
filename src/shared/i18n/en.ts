@@ -588,7 +588,8 @@ export const EN_MESSAGES = {
   'options.matching.stripTracking.desc':
     'Ignores #hash, www., trailing /, utm_*, fbclid, gclid, sorts remaining params, and applies per-domain keep-rules.',
   'options.matching.ignoreQuery.title': 'Ignore full query string',
-  'options.matching.ignoreQuery.desc': 'Compares only hostname and path (without ?param=...).',
+  'options.matching.ignoreQuery.desc':
+    'Compares hostname and path (ignores #hash, www., trailing /, and ?param=... except enabled per-domain keep-rules).',
   'options.matching.scopeLabel': 'Duplicate detection scope',
 
   // Options: Protection card

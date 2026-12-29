@@ -586,17 +586,11 @@ export function buildMatchingCard(ctx: CardContext): HTMLElement {
   });
 
   const rulesBody = el('div', {
-    className: isDomainRulesModeActive(ctx.settings.matchMode)
-      ? 'domain-rules__body'
-      : 'domain-rules__body domain-rules__body--inactive',
+    className: 'domain-rules__body',
   });
 
   const syncDomainRulesModeState = (mode: UrlMatchMode) => {
-    const active = isDomainRulesModeActive(mode);
-    inactiveNote.hidden = active;
-    rulesBody.className = active
-      ? 'domain-rules__body'
-      : 'domain-rules__body domain-rules__body--inactive';
+    inactiveNote.hidden = isDomainRulesModeActive(mode);
   };
 
   const matchRadios = el('div', { className: 'radio-group' });
@@ -669,7 +663,7 @@ export function buildMatchingCard(ctx: CardContext): HTMLElement {
   const formError = el('p', {
     id: 'domain-rule-error',
     className: 'domain-rules__error',
-    attrs: { role: 'alert', 'aria-live': 'polite', hidden: true },
+    attrs: { role: 'alert', hidden: true },
   });
 
   const showFormError = (msg: string | null) => {
@@ -774,7 +768,7 @@ export function buildMatchingCard(ctx: CardContext): HTMLElement {
     customEmpty.hidden = customRules.length > 0;
     customList.hidden = customRules.length === 0;
 
-    const items = customRules.map((rule) => {
+    const items = customRules.map((rule, index) => {
       const toggle = el('input', {
         className: 'switch-input',
         attrs: {
@@ -814,7 +808,17 @@ export function buildMatchingCard(ctx: CardContext): HTMLElement {
             t('options.domainRules.toastRemoved', { domain: rule.domain })
           ).then(
             (saved) => {
-              if (saved) renderCustomRows();
+              if (saved) {
+                renderCustomRows();
+                const remainingButtons =
+                  customList.querySelectorAll<HTMLButtonElement>('.domain-rules__remove');
+                if (remainingButtons.length > 0) {
+                  const targetIndex = Math.min(index, remainingButtons.length - 1);
+                  remainingButtons[targetIndex]?.focus({ preventScroll: true });
+                } else {
+                  domainInput.focus({ preventScroll: true });
+                }
+              }
             },
             (err) => {
               ctx.toast.show(err instanceof Error ? err.message : t('error.saveSettings'), 'error');

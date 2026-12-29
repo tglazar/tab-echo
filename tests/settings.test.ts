@@ -90,8 +90,8 @@ describe('settings helpers', () => {
   it('parses whitelist input separated by newlines, commas, or spaces', () => {
     expect(
       parseWhitelistInput(
-        'https://www.google.com/search?q=1, localhost:3000\n  app.internal.io; google.com'
+        'https://www.google.com/search?q=1, localhost:3000\n  app.internal.io; google.com; www.com'
       )
-    ).toEqual(['google.com', 'localhost', 'app.internal.io']);
+    ).toEqual(['google.com', 'localhost', 'app.internal.io', 'www.com']);
   });
 });
