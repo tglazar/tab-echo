@@ -1,10 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
+import { buildCommands, type CommandContext } from '../src/popup/commands';
+import { buildFilterMenuModel } from '../src/popup/filter-menu';
 import { shouldHandleArrowRowNavigation } from '../src/popup/keyboard';
 import {
   createInitialUiState,
   getFilteredStaleTabResults,
   getVisibleTabIds,
 } from '../src/popup/state';
+import { parseSearchQuery } from '../src/shared/search-query';
 import { DEFAULT_SETTINGS } from '../src/shared/settings';
 import {
   DAY_MS,
@@ -305,5 +308,101 @@ describe('keyboard arrow guard for stale threshold radiogroup', () => {
     expect(shouldHandleArrowRowNavigation({ defaultPrevented: false }, rowBtn, searchInput)).toBe(
       true
     );
+  });
+});
+
+describe('older:7d alignment across filter menu, commands, and stale tabs', () => {
+  it('excludes active tabs consistently across getStaleTabs, buildFilterMenuModel, and buildCommands', () => {
+    const now = Date.now();
+    const tabs = [
+      makeTab({
+        id: 1,
+        url: 'https://active-old.example/',
+        active: true,
+        lastAccessed: now - 10 * DAY_MS,
+      }),
+      makeTab({
+        id: 2,
+        url: 'https://inactive-old.example/',
+        lastAccessed: now - 10 * DAY_MS,
+      }),
+      makeTab({
+        id: 3,
+        url: 'https://no-ts.example/',
+        lastAccessed: 0,
+      }),
+      makeTab({
+        id: 4,
+        url: 'https://fresh.example/',
+        lastAccessed: now - 2 * DAY_MS,
+      }),
+    ];
+    const data = {
+      settings: structuredClone(DEFAULT_SETTINGS),
+      currentWindowId: 1,
+      activeTabId: 1,
+      groups: [],
+      totalDuplicateCount: 0,
+      allWindowsDuplicateCount: 0,
+      allTabs: tabs,
+    };
+
+    const staleCount = getStaleTabs(tabs, 7, now).length;
+    expect(staleCount).toBe(1);
+
+    const filterModel = buildFilterMenuModel(data, [], parseSearchQuery(''), now);
+    const olderFilter = filterModel.quickFilters.find((item) => item.token === 'older:7d');
+    expect(olderFilter?.count).toBe(staleCount);
+
+    const noop = () => undefined;
+    const ctx: CommandContext = {
+      data,
+      effectiveGroups: [],
+      selectedTabIds: new Set(),
+      visibleTabIds: tabs.map((t) => t.id),
+      isSidePanel: false,
+      view: 'all',
+      staleThresholdDays: 7,
+      busy: false,
+      onCloseAll: noop,
+      onHighlightActiveDuplicates: noop,
+      onRestoreUndo: noop,
+      onGroupByDomain: noop,
+      onUngroupAll: noop,
+      onToggleAutoDedup: noop,
+      onToggleSkipAlreadyOpen: noop,
+      onToggleLazyRestore: noop,
+      onSetScope: noop,
+      onSwitchView: noop,
+      onApplySearchFilter: noop,
+      onSidePanelAction: noop,
+      onSetLanguage: noop,
+      onSetTheme: noop,
+      onSetDensity: noop,
+      onOpenOptions: noop,
+      onToggleSelectAllVisible: noop,
+      onClearSelection: noop,
+      onCloseSelected: noop,
+      onSaveAndCloseSelected: noop,
+      onSaveWindowSession: noop,
+      onDiscardSelected: noop,
+      onDiscardInactiveTabs: noop,
+      onSleepStaleTabs: noop,
+      onSaveAndCloseStaleTabs: noop,
+      onCloseStaleTabs: noop,
+      onGroupSelected: noop,
+      onTogglePinSelected: noop,
+      onCopySelectedUrls: noop,
+      onCopySelectedMarkdown: noop,
+      onExportTabs: noop,
+      onExportSessions: noop,
+      onImportSessions: noop,
+      onClearUndoHistory: noop,
+      onCloseDomain: noop,
+      onRestoreIgnoredGroups: noop,
+    };
+
+    const filterStaleCmd = buildCommands(ctx).find((cmd) => cmd.id === 'filter-stale');
+    expect(filterStaleCmd?.badge).toBe(String(staleCount));
   });
 });

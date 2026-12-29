@@ -10,12 +10,12 @@ import {
   t,
   tCount,
 } from '../shared/i18n';
-import { STALE_TAB_THRESHOLD_MS } from '../shared/search-query';
 import { getSelectionSummary, isTabDiscardable } from '../shared/selection';
 import {
   DEFAULT_STALE_THRESHOLD_DAYS,
   getStaleActionSummary,
   getStaleTabs,
+  isTabStale,
   type StaleThresholdDays,
 } from '../shared/stale-tabs';
 import {
@@ -34,7 +34,6 @@ import {
   isOptionsPageUrl,
   isSavableTabUrl,
 } from '../shared/url-normalizer';
-import { hasValidLastAccessed } from '../shared/utils';
 import type { IconName } from '../ui/components/dom';
 import type { ActiveView } from './state';
 
@@ -182,10 +181,7 @@ export function buildCommands(ctx: CommandContext): CommandItem[] {
     if (tab.pinned) pinnedCount += 1;
     if (tab.audible) audibleCount += 1;
     if (tab.discarded) discardedCount += 1;
-    if (
-      hasValidLastAccessed(tab.lastAccessed) &&
-      now - tab.lastAccessed >= STALE_TAB_THRESHOLD_MS
-    ) {
+    if (isTabStale(tab, DEFAULT_STALE_THRESHOLD_DAYS, now)) {
       staleCount += 1;
     }
     if (isTabDiscardable(tab) && !isProtectedTab(tab, data.settings)) {

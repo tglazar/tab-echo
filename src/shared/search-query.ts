@@ -343,7 +343,7 @@ function matchesSingleFilter(
     if (!hasValidLastAccessed(target.lastAccessed)) {
       return false;
     }
-    const matched = now - target.lastAccessed >= filter.durationMs;
+    const matched = !target.active && now - target.lastAccessed >= filter.durationMs;
     return filter.negated ? !matched : matched;
   }
 
