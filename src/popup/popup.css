@@ -1680,8 +1680,17 @@ html.density-compact .saved-card__groups {
   background: color-mix(in srgb, var(--group-stripe, var(--border-strong)) 8%, var(--surface));
 }
 
+.tab-group-header:first-child {
+  margin-top: 0;
+}
+
 .tab-group-header + .tabs-list-card--grouped {
   margin-top: 4px;
+}
+
+.tabs-list-card + .tabs-list-card,
+.tab-group-header + .tabs-list-card:not(.tabs-list-card--grouped) {
+  margin-top: 8px;
 }
 
 .tabs-list-card--grouped {
@@ -1786,8 +1795,8 @@ html.density-compact .saved-card__groups {
 
 .stale-actions__btn--close:hover:not(:disabled),
 .stale-actions__btn--close:focus-visible:not(:disabled) {
-  background: var(--danger-soft);
-  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 10%, var(--surface));
+  color: light-dark(#b80012, var(--danger));
 }
 
 /* Wide Side Panel Keyboard Shortcut Hint Bar (>= 420px only) */

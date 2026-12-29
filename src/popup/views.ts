@@ -844,6 +844,7 @@ interface SavedRowFocus {
   allAction?: string;
   allWindowToggle?: string;
   allGroupToggle?: string;
+  allGroupSleep?: string;
   dupAction?: string;
   selector: string;
 }
@@ -865,6 +866,13 @@ function captureRowFocus(contentPanel: HTMLElement): SavedRowFocus | null {
     return {
       allGroupToggle,
       selector: `[data-all-group-toggle="${CSS.escape(allGroupToggle)}"]`,
+    };
+  }
+  const allGroupSleep = active.dataset.allGroupSleep;
+  if (allGroupSleep) {
+    return {
+      allGroupSleep,
+      selector: `[data-all-group-sleep="${CSS.escape(allGroupSleep)}"]`,
     };
   }
   const allAction = active.dataset.allAction;
@@ -979,6 +987,21 @@ function captureRowFocus(contentPanel: HTMLElement): SavedRowFocus | null {
 
 function restoreRowFocus(contentPanel: HTMLElement, saved: SavedRowFocus | null): boolean {
   if (!saved) return false;
+  if (saved.allGroupSleep) {
+    const sleepBtn = contentPanel.querySelector<HTMLElement>(saved.selector);
+    if (sleepBtn && !sleepBtn.hasAttribute('disabled')) {
+      sleepBtn.focus({ preventScroll: true });
+      return true;
+    }
+    const fallbackToggle = contentPanel.querySelector<HTMLElement>(
+      `[data-all-group-toggle="${CSS.escape(saved.allGroupSleep)}"]`
+    );
+    if (fallbackToggle && !fallbackToggle.hasAttribute('disabled')) {
+      fallbackToggle.focus({ preventScroll: true });
+      return true;
+    }
+    return false;
+  }
   if (
     saved.allWindowToggle ||
     saved.allGroupToggle ||
