@@ -894,7 +894,7 @@ legend.field__label {
 }
 
 .domain-rules__pill--modified {
-  background: var(--brand-soft);
+  background: color-mix(in srgb, var(--brand) 12%, var(--surface));
   color: var(--brand-ink);
   font-family: inherit;
   font-size: 10.5px;
