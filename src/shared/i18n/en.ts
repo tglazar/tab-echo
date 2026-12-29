@@ -825,6 +825,13 @@ export const EN_MESSAGES = {
   'cmd.closeActiveDomain.descProtected': 'Close {count} (protected: {protected})',
   'cmd.closeActiveDomain.empty': 'No active tab domain to close',
   'cmd.closeActiveDomain.allProtected': 'All tabs from {domain} are protected ({protected})',
+
+  // Contextual stale preset inside All view
+  'stale.nudgeChip': 'Stale: {count}',
+  'stale.nudgeChipAria': 'Show {count} inactive for 7+ days',
+  'stale.nudgeChipTitle': 'Filter tabs inactive for 7+ days (older:7d)',
+  'stale.customSummary': 'Filter {token}: {count}',
+  'stale.customSessionTitle': 'Stale tabs ({token})',
 } as const;
 
 export const EN_PLURALS = {

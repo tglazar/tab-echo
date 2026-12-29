@@ -85,8 +85,13 @@ export interface CommandActions {
   onSaveWindowSession: (windowId?: number) => void;
   onDiscardSelected: () => void;
   onDiscardInactiveTabs: (windowId?: number) => void;
+  onOpenStalePreset: (days?: StaleThresholdDays) => void;
   onSleepStaleTabs: (tabIds: number[]) => void;
-  onSaveAndCloseStaleTabs: (tabIds: number[], thresholdDays: StaleThresholdDays) => void;
+  onSaveAndCloseStaleTabs: (
+    tabIds: number[],
+    thresholdDays: StaleThresholdDays,
+    customTitle?: string
+  ) => void;
   onCloseStaleTabs: (tabIds: number[]) => void;
   onGroupSelected: () => void;
   onTogglePinSelected: () => void;
@@ -106,6 +111,7 @@ export interface CommandContext extends CommandActions {
   isSidePanel: boolean;
   view: ActiveView;
   staleThresholdDays?: StaleThresholdDays;
+  hasActiveStalePreset?: boolean;
   busy: boolean;
 }
 
@@ -539,14 +545,13 @@ export function buildCommands(ctx: CommandContext): CommandItem[] {
         'widok',
       ],
       icon: 'clock',
-      badge:
-        view === 'stale'
-          ? activeBadge
-          : staleTabsForThreshold.length > 0
-            ? String(staleTabsForThreshold.length)
-            : undefined,
-      badgeTone: view === 'stale' ? 'brand' : undefined,
-      run: () => ctx.onSwitchView('stale'),
+      badge: ctx.hasActiveStalePreset
+        ? activeBadge
+        : staleTabsForThreshold.length > 0
+          ? String(staleTabsForThreshold.length)
+          : undefined,
+      badgeTone: ctx.hasActiveStalePreset ? 'brand' : undefined,
+      run: () => ctx.onOpenStalePreset(staleThresholdDays),
     },
     {
       id: 'stale-sleep',

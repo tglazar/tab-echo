@@ -3,16 +3,24 @@ import {
   countTotalClosable,
   getDomainCloseSummary,
   getKeeperReasonLabel,
+  isProtectedTab,
 } from '../shared/dedup';
 import { planDomainGroups } from '../shared/domain-grouping';
 import { getLocale, getScopeLabel, t, tCount, type ResolvedLocale } from '../shared/i18n';
 import {
+  getActivePositiveOlderFilter,
+  getMatchedStaleThresholdDays,
   parseSearchQuery,
   type ParsedSearchQuery,
   type SearchFilterToken,
 } from '../shared/search-query';
 import { getSelectionSummary } from '../shared/selection';
-import { getStaleTabs, type StaleThresholdDays } from '../shared/stale-tabs';
+import {
+  DEFAULT_STALE_THRESHOLD_DAYS,
+  getStaleCountsByThreshold,
+  getStaleTabs,
+  type StaleThresholdDays,
+} from '../shared/stale-tabs';
 import {
   WINDOW_ID_NONE,
   type DedupScope,
@@ -36,7 +44,7 @@ import { isCommandQuery, type CommandActions, type CommandItem } from './command
 import { buildFilterMenuModel, renderFilterPopover, type FilterMenuCallbacks } from './filter-menu';
 import { renderHistoryView } from './history-view';
 import { renderSavedView } from './saved-view';
-import { renderStaleView } from './stale-view';
+import { buildStalePresetControls, createStaleAgePill, createStaleNudgeChip } from './stale-view';
 import {
   buildDuplicateCountByTabId,
   getEffectiveGroups,
@@ -70,21 +78,17 @@ export interface PopupShell {
   tabsBar: HTMLElement;
   dupTabBtn: HTMLButtonElement;
   allTabBtn: HTMLButtonElement;
-  staleTabBtn: HTMLButtonElement;
   savedTabBtn: HTMLButtonElement;
   historyTabBtn: HTMLButtonElement;
   dupTabLabel: HTMLElement;
   allTabLabelText: Text;
   allTabSr: HTMLElement;
-  staleTabLabelText: Text;
-  staleTabSr: HTMLElement;
   savedTabLabelText: Text;
   savedTabSr: HTMLElement;
   historyTabLabelText: Text;
   historyTabSr: HTMLElement;
   dupTabCount: HTMLElement;
   allTabCount: HTMLElement;
-  staleTabCount: HTMLElement;
   savedTabCount: HTMLElement;
   historyTabCount: HTMLElement;
   contentPanel: HTMLElement;
@@ -211,7 +215,6 @@ export function createPopupShell(
 
   const dupTabCount = el('span', { className: 'view-tab__count', text: '0' });
   const allTabCount = el('span', { className: 'view-tab__count', text: '0' });
-  const staleTabCount = el('span', { className: 'view-tab__count', text: '0' });
   const savedTabCount = el('span', { className: 'view-tab__count', text: '0' });
   const historyTabCount = el('span', { className: 'view-tab__count', text: '0' });
 
@@ -221,8 +224,6 @@ export function createPopupShell(
   });
   const allTabLabelText = document.createTextNode(t('popup.tabAll'));
   const allTabSr = el('span', { className: 'visually-hidden', text: t('popup.tabAllSr') });
-  const staleTabLabelText = document.createTextNode(t('popup.tabStale'));
-  const staleTabSr = el('span', { className: 'visually-hidden', text: t('popup.tabStaleSr') });
   const savedTabLabelText = document.createTextNode(t('popup.tabSaved'));
   const savedTabSr = el('span', { className: 'visually-hidden', text: t('popup.tabSavedSr') });
   const historyTabLabelText = document.createTextNode(t('popup.tabHistory'));
@@ -262,23 +263,6 @@ export function createPopupShell(
       },
     },
     [el('span', { className: 'view-tab__label' }, [allTabLabelText, allTabSr]), allTabCount]
-  );
-
-  const staleTabBtn = el(
-    'button',
-    {
-      id: 'tab-btn-stale',
-      className: 'segmented-control__item view-tab',
-      title: t('popup.staleTabTitleEmpty', { days: 7 }),
-      attrs: {
-        type: 'button',
-        role: 'tab',
-        'aria-selected': 'false',
-        'aria-controls': 'popup-panel',
-        tabindex: '-1',
-      },
-    },
-    [el('span', { className: 'view-tab__label' }, [staleTabLabelText, staleTabSr]), staleTabCount]
   );
 
   const savedTabBtn = el(
@@ -392,7 +376,7 @@ export function createPopupShell(
       className: 'segmented-control view-tabs',
       attrs: { role: 'tablist', 'aria-label': t('popup.tabListAria') },
     },
-    [dupTabBtn, allTabBtn, staleTabBtn, savedTabBtn, historyTabBtn]
+    [dupTabBtn, allTabBtn, savedTabBtn, historyTabBtn]
   );
 
   const controlsStrip = el('div', { className: 'popup-controls' }, [
@@ -453,21 +437,17 @@ export function createPopupShell(
     tabsBar,
     dupTabBtn,
     allTabBtn,
-    staleTabBtn,
     savedTabBtn,
     historyTabBtn,
     dupTabLabel,
     allTabLabelText,
     allTabSr,
-    staleTabLabelText,
-    staleTabSr,
     savedTabLabelText,
     savedTabSr,
     historyTabLabelText,
     historyTabSr,
     dupTabCount,
     allTabCount,
-    staleTabCount,
     savedTabCount,
     historyTabCount,
     contentPanel,
@@ -500,8 +480,6 @@ export function syncPopupShellLocale(shell: PopupShell): void {
   shell.allTabBtn.title = t('popup.tabAllTitle');
   shell.allTabLabelText.nodeValue = t('popup.tabAll');
   shell.allTabSr.textContent = t('popup.tabAllSr');
-  shell.staleTabLabelText.nodeValue = t('popup.tabStale');
-  shell.staleTabSr.textContent = t('popup.tabStaleSr');
   shell.savedTabBtn.title = t('popup.tabSavedTitle');
   shell.savedTabLabelText.nodeValue = t('popup.tabSaved');
   shell.savedTabSr.textContent = t('popup.tabSavedSr');
@@ -819,6 +797,7 @@ interface SavedRowFocus {
   savedAction?: string;
   staleAction?: string;
   staleThreshold?: string;
+  allAction?: string;
   dupAction?: string;
   selector: string;
 }
@@ -827,6 +806,10 @@ function captureRowFocus(contentPanel: HTMLElement): SavedRowFocus | null {
   const active = document.activeElement;
   if (!(active instanceof HTMLElement) || !contentPanel.contains(active)) {
     return null;
+  }
+  const allAction = active.dataset.allAction;
+  if (allAction) {
+    return { allAction, selector: `[data-all-action="${CSS.escape(allAction)}"]` };
   }
   const staleThreshold = active.dataset.staleThreshold;
   if (staleThreshold) {
@@ -915,6 +898,7 @@ function captureRowFocus(contentPanel: HTMLElement): SavedRowFocus | null {
 function restoreRowFocus(contentPanel: HTMLElement, saved: SavedRowFocus | null): boolean {
   if (!saved) return false;
   if (
+    saved.allAction ||
     saved.staleThreshold ||
     saved.staleAction ||
     saved.dupAction ||
@@ -1119,31 +1103,6 @@ export function renderContent(
       buildFilterMenuModel(data, effectiveGroups, parsed, now),
       shell.filterMenuCallbacks
     );
-  }
-
-  if (ui.view === 'stale') {
-    const staleResult = renderStaleView({
-      ui,
-      allTabs: data.allTabs,
-      settings: data.settings,
-      hasQuery,
-      parsed,
-      now,
-      dupCountMap,
-      showWindowBadge,
-      windowLabels,
-      onSetThreshold: callbacks.onSetStaleThreshold,
-      onSleepStaleTabs: callbacks.onSleepStaleTabs,
-      onSaveAndCloseStaleTabs: callbacks.onSaveAndCloseStaleTabs,
-      onCloseStaleTabs: callbacks.onCloseStaleTabs,
-      onSwitchTab: callbacks.onSwitchTab,
-      onCloseTab: callbacks.onCloseTab,
-      onToggleSelect: callbacks.onToggleSelect,
-      renderEmptyState,
-    });
-    replaceContentNodes(shell, ui, staleResult.nodes);
-    renderBulkBar(shell, ui, data, effectiveGroups, staleResult.visibleIds);
-    return;
   }
 
   if (ui.view === 'saved') {
@@ -1401,15 +1360,103 @@ export function renderContent(
   }
 
   const filteredMatches = getFilteredTabResults(ui, now, parsed);
+  const activeOlderFilter = getActivePositiveOlderFilter(parsed.filters);
+
+  if (activeOlderFilter) {
+    const activeDays = getMatchedStaleThresholdDays(activeOlderFilter);
+    const counts = getStaleCountsByThreshold(data.allTabs, now);
+    const visibleTabs = filteredMatches.map((match) => match.tab);
+    const staleNodes: Node[] = buildStalePresetControls({
+      busy: ui.busy,
+      activeDays,
+      olderFilter: activeOlderFilter,
+      counts,
+      visibleTabs,
+      settings: data.settings,
+      onSetThreshold: callbacks.onSetStaleThreshold,
+      onSleepStaleTabs: callbacks.onSleepStaleTabs,
+      onSaveAndCloseStaleTabs: callbacks.onSaveAndCloseStaleTabs,
+      onCloseStaleTabs: callbacks.onCloseStaleTabs,
+    });
+
+    if (filteredMatches.length === 0) {
+      ui.focusedRowIndex = -1;
+      const isPureThresholdFilter =
+        activeDays !== null && parsed.textQuery.tokens.length === 0 && parsed.filters.length === 1;
+      staleNodes.push(
+        isPureThresholdFilter
+          ? renderEmptyState(
+              t('stale.emptyTitle'),
+              t('stale.emptyDesc', { days: activeDays }),
+              'success',
+              'sparkles'
+            )
+          : renderEmptyState(
+              t('stale.emptySearchTitle'),
+              t('stale.emptySearchDesc', { query: ui.query.trim() }),
+              'neutral',
+              'search'
+            )
+      );
+      replaceContentNodes(shell, ui, staleNodes);
+      renderBulkBar(shell, ui, data, effectiveGroups, []);
+      return;
+    }
+
+    staleNodes.push(
+      el(
+        'ul',
+        { className: 'tabs-list-card', attrs: { role: 'list' } },
+        filteredMatches.map((match) =>
+          createTabRow({
+            tab: match.tab,
+            isProtected: isProtectedTab(match.tab, data.settings),
+            duplicateCount: dupCountMap.get(match.tab.id),
+            windowLabel: showWindowBadge ? windowLabels.get(match.tab.windowId) : undefined,
+            agePill: createStaleAgePill(match.tab.lastAccessed, now),
+            selected: ui.selectedTabIds.has(match.tab.id),
+            titleMatchIndices: hasQuery ? match.titleIndices : undefined,
+            urlMatchIndices: hasQuery ? match.urlIndices : undefined,
+            onSwitch: callbacks.onSwitchTab,
+            onClose: callbacks.onCloseTab,
+            onToggleSelect: callbacks.onToggleSelect,
+          })
+        )
+      )
+    );
+    replaceContentNodes(shell, ui, staleNodes);
+    renderBulkBar(
+      shell,
+      ui,
+      data,
+      effectiveGroups,
+      filteredMatches.map((match) => match.tab.id)
+    );
+    return;
+  }
+
+  const stale7dCount = getStaleTabs(data.allTabs, DEFAULT_STALE_THRESHOLD_DAYS, now).length;
+  const staleNudgeStrip =
+    stale7dCount > 0
+      ? el('div', { className: 'all-nudge-strip' }, [
+          createStaleNudgeChip(stale7dCount, callbacks.onOpenStalePreset),
+        ])
+      : null;
+
   if (filteredMatches.length === 0) {
     ui.focusedRowIndex = -1;
-    replaceContentNodes(shell, ui, [
+    const emptyNodes: Node[] = [];
+    if (staleNudgeStrip && hasQuery) {
+      emptyNodes.push(staleNudgeStrip);
+    }
+    emptyNodes.push(
       renderEmptyState(
         hasQuery ? t('popup.allNoMatchTitle') : t('popup.allEmptyTitle'),
         hasQuery ? t('popup.allNoMatchDesc', { query: ui.query.trim() }) : t('popup.allEmptyDesc'),
         'neutral'
-      ),
-    ]);
+      )
+    );
+    replaceContentNodes(shell, ui, emptyNodes);
     renderBulkBar(shell, ui, data, effectiveGroups, []);
     return;
   }
@@ -1417,7 +1464,7 @@ export function renderContent(
   const distinctWindowIds = Array.from(new Set(filteredMatches.map((m) => m.tab.windowId)));
   if (data.settings.scope === 'all-windows' && distinctWindowIds.length > 1) {
     const windowSections = groupMatchesByWindow(filteredMatches, data.currentWindowId);
-    const sectionNodes: Node[] = [];
+    const sectionNodes: Node[] = staleNudgeStrip ? [staleNudgeStrip] : [];
     for (const { windowId: winId, matches: winMatches } of windowSections) {
       const isCurrentWindow = winId === data.currentWindowId;
       const baseLabel = windowLabels.get(winId) ?? t('window.generic');
@@ -1462,7 +1509,7 @@ export function renderContent(
   }
 
   const currentWindowActions = buildGroupingActions(ui, data, callbacks);
-  const listNodes: Node[] = [];
+  const listNodes: Node[] = staleNudgeStrip ? [staleNudgeStrip] : [];
   if (currentWindowActions) {
     const currentCount = filteredMatches.filter(
       (match) => match.tab.windowId === data.currentWindowId
@@ -1533,16 +1580,6 @@ export function renderPopup(shell: PopupShell, ui: UiState, callbacks: PopupRend
       : t('popup.dupTabTitleEmpty');
   shell.allTabCount.textContent = String(data.allTabs.length);
   shell.allTabCount.dataset.zero = String(data.allTabs.length === 0);
-  const staleCount = getStaleTabs(data.allTabs, ui.staleThresholdDays).length;
-  shell.staleTabCount.textContent = String(staleCount);
-  shell.staleTabCount.dataset.zero = String(staleCount === 0);
-  shell.staleTabBtn.title =
-    staleCount > 0
-      ? t('popup.staleTabTitle', {
-          days: ui.staleThresholdDays,
-          count: tCount(staleCount, 'tabNom'),
-        })
-      : t('popup.staleTabTitleEmpty', { days: ui.staleThresholdDays });
   const savedSessions = data.savedSessions ?? [];
   const savedTabTotal = savedSessions.reduce((sum, session) => sum + session.tabs.length, 0);
   shell.savedTabCount.textContent = String(savedSessions.length);
@@ -1562,15 +1599,12 @@ export function renderPopup(shell: PopupShell, ui: UiState, callbacks: PopupRend
 
   const isDupView = ui.view === 'duplicates';
   const isAllView = ui.view === 'all';
-  const isStaleView = ui.view === 'stale';
   const isSavedView = ui.view === 'saved';
   const isHistoryView = ui.view === 'history';
   shell.dupTabBtn.setAttribute('aria-selected', String(isDupView));
   shell.dupTabBtn.setAttribute('tabindex', isDupView ? '0' : '-1');
   shell.allTabBtn.setAttribute('aria-selected', String(isAllView));
   shell.allTabBtn.setAttribute('tabindex', isAllView ? '0' : '-1');
-  shell.staleTabBtn.setAttribute('aria-selected', String(isStaleView));
-  shell.staleTabBtn.setAttribute('tabindex', isStaleView ? '0' : '-1');
   shell.savedTabBtn.setAttribute('aria-selected', String(isSavedView));
   shell.savedTabBtn.setAttribute('tabindex', isSavedView ? '0' : '-1');
   shell.historyTabBtn.setAttribute('aria-selected', String(isHistoryView));
@@ -1581,11 +1615,9 @@ export function renderPopup(shell: PopupShell, ui: UiState, callbacks: PopupRend
       ? 'tab-btn-duplicates'
       : isAllView
         ? 'tab-btn-all'
-        : isStaleView
-          ? 'tab-btn-stale'
-          : isSavedView
-            ? 'tab-btn-saved'
-            : 'tab-btn-history'
+        : isSavedView
+          ? 'tab-btn-saved'
+          : 'tab-btn-history'
   );
 
   shell.scopeSelect.value = data.settings.scope;

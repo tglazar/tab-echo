@@ -314,6 +314,43 @@ export function removeAllFilterTokens(raw: string): string {
   return next;
 }
 
+export function getActivePositiveOlderFilter(
+  filters: readonly SearchFilterToken[]
+): (SearchFilterToken & { kind: 'older' }) | undefined {
+  let active: (SearchFilterToken & { kind: 'older' }) | undefined;
+  for (const filter of filters) {
+    if (filter.kind === 'older' && !filter.negated) {
+      if (!active || filter.durationMs >= active.durationMs) {
+        active = filter;
+      }
+    }
+  }
+  return active;
+}
+
+export function getMatchedStaleThresholdDays(
+  filter: Pick<Extract<SearchFilterToken, { kind: 'older' }>, 'durationMs'>
+): 3 | 7 | 30 | null {
+  for (const days of [3, 7, 30] as const) {
+    if (filter.durationMs === days * DURATION_MULTIPLIERS.d!) {
+      return days;
+    }
+  }
+  return null;
+}
+
+export function replacePositiveOlderFilter(raw: string, token: string): string {
+  const parsed = parseSearchQuery(raw);
+  let next = raw;
+  for (let i = parsed.filters.length - 1; i >= 0; i -= 1) {
+    const filter = parsed.filters[i]!;
+    if (filter.kind === 'older' && !filter.negated) {
+      next = removeFilterToken(next, filter);
+    }
+  }
+  return appendFilterToken(next, token);
+}
+
 export function getTopDomains(
   tabs: readonly { url: string }[],
   limit = 3

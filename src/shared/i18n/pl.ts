@@ -842,6 +842,13 @@ export const PL_MESSAGES: Record<keyof typeof EN_MESSAGES, string> = {
   'cmd.closeActiveDomain.empty': 'Brak aktywnej domeny do zamknięcia',
   'cmd.closeActiveDomain.allProtected':
     'Wszystkie karty z domeny {domain} są chronione ({protected})',
+
+  // Contextual stale preset inside All view
+  'stale.nudgeChip': 'Stare: {count}',
+  'stale.nudgeChipAria': 'Pokaż nieaktywne 7+ dni: {count}',
+  'stale.nudgeChipTitle': 'Filtruj karty nieaktywne 7+ dni (older:7d)',
+  'stale.customSummary': 'Filtr {token}: {count}',
+  'stale.customSessionTitle': 'Stare karty ({token})',
 };
 
 export const PL_PLURALS: Record<keyof typeof EN_PLURALS, PluralForms> = {

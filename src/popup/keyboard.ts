@@ -9,7 +9,7 @@ import { findTabById, type ActiveView, type UiState } from './state';
 import { getRenderedRows, updateKeyboardFocusVisual, type PopupShell } from './views';
 
 const TEXT_INPUT_TYPES = new Set(['text', 'search', 'url', 'email', 'password', 'tel', 'number']);
-const TAB_ORDER: ActiveView[] = ['duplicates', 'all', 'stale', 'saved', 'history'];
+const TAB_ORDER: ActiveView[] = ['duplicates', 'all', 'saved', 'history'];
 
 export function isTextEntryElement(el: Element | null): boolean {
   if (!el) return false;

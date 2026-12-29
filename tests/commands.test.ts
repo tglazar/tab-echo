@@ -117,6 +117,7 @@ function makeContext(overrides?: Partial<CommandContext>): CommandContext {
     onSaveWindowSession: vi.fn(),
     onDiscardSelected: vi.fn(),
     onDiscardInactiveTabs: vi.fn(),
+    onOpenStalePreset: vi.fn(),
     onSleepStaleTabs: vi.fn(),
     onSaveAndCloseStaleTabs: vi.fn(),
     onCloseStaleTabs: vi.fn(),
@@ -862,7 +863,7 @@ describe('command palette selection integration & keyboard guards', () => {
   });
 
   it('wires view-stale, stale-sleep, stale-save-close, and stale-close commands with Incognito and protection guards', () => {
-    const onSwitchView = vi.fn();
+    const onOpenStalePreset = vi.fn();
     const onSleepStaleTabs = vi.fn();
     const onSaveAndCloseStaleTabs = vi.fn();
     const onCloseStaleTabs = vi.fn();
@@ -872,7 +873,7 @@ describe('command palette selection integration & keyboard guards', () => {
 
     const ctx = makeContext({
       staleThresholdDays: 7,
-      onSwitchView,
+      onOpenStalePreset,
       onSleepStaleTabs,
       onSaveAndCloseStaleTabs,
       onCloseStaleTabs,
@@ -897,10 +898,19 @@ describe('command palette selection integration & keyboard guards', () => {
     byId.get('stale-save-close')?.run();
     byId.get('stale-close')?.run();
 
-    expect(onSwitchView).toHaveBeenCalledWith('stale');
+    expect(onOpenStalePreset).toHaveBeenCalledWith(7);
     expect(onSleepStaleTabs).toHaveBeenCalledWith([2, 5]);
     expect(onSaveAndCloseStaleTabs).toHaveBeenCalledWith([2, 3], 7);
     expect(onCloseStaleTabs).toHaveBeenCalledWith([2, 3, 5]);
+
+    const activePresetCtx = makeContext({
+      staleThresholdDays: 7,
+      hasActiveStalePreset: true,
+      view: 'all',
+    });
+    expect(
+      new Map(buildCommands(activePresetCtx).map((c) => [c.id, c])).get('view-stale')?.badge
+    ).toBe('Active');
 
     // Incognito-only stale tab disables stale-save-close with specific reason
     const incCtx = makeContext({ staleThresholdDays: 7 });
