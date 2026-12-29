@@ -116,6 +116,7 @@ function createThresholdSwitcher(
     }
     if (nextIdx >= 0) {
       event.preventDefault();
+      event.stopPropagation();
       onSetThreshold(STALE_THRESHOLD_DAYS[nextIdx]!);
     }
   });

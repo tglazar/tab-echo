@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
+import { shouldHandleArrowRowNavigation } from '../src/popup/keyboard';
 import {
   createInitialUiState,
   getFilteredStaleTabResults,
@@ -248,5 +249,61 @@ describe('stale view filtering in popup state', () => {
     ui.query = '';
     ui.staleThresholdDays = 30;
     expect(getVisibleTabIds(ui, [], NOW)).toEqual([]);
+  });
+});
+
+describe('keyboard arrow guard for stale threshold radiogroup', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('prevents ArrowUp/ArrowDown row hijacking on radio, tab, defaultPrevented, and non-search text inputs', () => {
+    class MockHTMLElement {
+      isContentEditable = false;
+      private attrs = new Map<string, string>();
+      constructor(role?: string) {
+        if (role) this.attrs.set('role', role);
+      }
+      getAttribute(name: string): string | null {
+        return this.attrs.get(name) ?? null;
+      }
+    }
+    class MockHTMLTextAreaElement extends MockHTMLElement {}
+    class MockHTMLInputElement extends MockHTMLElement {
+      type: string;
+      constructor(type: string) {
+        super();
+        this.type = type;
+      }
+    }
+
+    vi.stubGlobal('HTMLElement', MockHTMLElement);
+    vi.stubGlobal('HTMLTextAreaElement', MockHTMLTextAreaElement);
+    vi.stubGlobal('HTMLInputElement', MockHTMLInputElement);
+
+    const searchInput = new MockHTMLInputElement('search') as unknown as Element;
+    const radioBtn = new MockHTMLElement('radio') as unknown as Element;
+    const tabBtn = new MockHTMLElement('tab') as unknown as Element;
+    const otherInput = new MockHTMLInputElement('text') as unknown as Element;
+    const rowBtn = new MockHTMLElement() as unknown as Element;
+
+    expect(shouldHandleArrowRowNavigation({ defaultPrevented: false }, radioBtn, searchInput)).toBe(
+      false
+    );
+    expect(shouldHandleArrowRowNavigation({ defaultPrevented: false }, tabBtn, searchInput)).toBe(
+      false
+    );
+    expect(shouldHandleArrowRowNavigation({ defaultPrevented: true }, rowBtn, searchInput)).toBe(
+      false
+    );
+    expect(
+      shouldHandleArrowRowNavigation({ defaultPrevented: false }, otherInput, searchInput)
+    ).toBe(false);
+    expect(
+      shouldHandleArrowRowNavigation({ defaultPrevented: false }, searchInput, searchInput)
+    ).toBe(true);
+    expect(shouldHandleArrowRowNavigation({ defaultPrevented: false }, rowBtn, searchInput)).toBe(
+      true
+    );
   });
 });

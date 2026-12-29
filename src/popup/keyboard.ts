@@ -20,6 +20,20 @@ export function isTextEntryElement(el: Element | null): boolean {
   return el instanceof HTMLElement && el.isContentEditable;
 }
 
+export function shouldHandleArrowRowNavigation(
+  event: { defaultPrevented: boolean },
+  activeEl: Element | null,
+  searchInput: Element
+): boolean {
+  if (event.defaultPrevented) return false;
+  if (isTextEntryElement(activeEl) && activeEl !== searchInput) return false;
+  if (activeEl instanceof HTMLElement) {
+    const role = activeEl.getAttribute('role');
+    if (role === 'tab' || role === 'radio') return false;
+  }
+  return true;
+}
+
 export interface KeyboardBindingOptions {
   shell: PopupShell;
   ui: UiState;
@@ -207,8 +221,7 @@ export function bindKeyboardShortcuts(options: KeyboardBindingOptions): void {
       } catch {
         // Ignore if popover API is unsupported
       }
-      if (isTyping && activeEl !== shell.searchInput) return;
-      if (activeEl instanceof HTMLElement && activeEl.getAttribute('role') === 'tab') return;
+      if (!shouldHandleArrowRowNavigation(event, activeEl, shell.searchInput)) return;
 
       if (isCommandQuery(ui.query)) {
         if (ui.renderedCommands.length === 0) return;
