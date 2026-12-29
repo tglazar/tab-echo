@@ -28,7 +28,12 @@ import {
   type PopupStatePayload,
   type ThemeMode,
 } from '../shared/types';
-import { extractHostname, isOptionsPageUrl, isSavableTabUrl } from '../shared/url-normalizer';
+import {
+  extractHostname,
+  isGroupableHttpUrl,
+  isOptionsPageUrl,
+  isSavableTabUrl,
+} from '../shared/url-normalizer';
 import { hasValidLastAccessed } from '../shared/utils';
 import type { IconName } from '../ui/components/dom';
 import type { ActiveView } from './state';
@@ -146,7 +151,8 @@ export function buildCommands(ctx: CommandContext): CommandItem[] {
   const ignoredGroupCount = data.ignoredGroups?.length ?? 0;
   const activeTab =
     data.activeTabId !== null ? data.allTabs.find((tab) => tab.id === data.activeTabId) : undefined;
-  const activeDomain = activeTab ? extractHostname(activeTab.url) : '';
+  const activeDomain =
+    activeTab && isGroupableHttpUrl(activeTab.url) ? extractHostname(activeTab.url) : '';
   const isIncognitoWindow = windowTabs.some((tab) => tab.incognito === true);
   const activeDomainSummary = activeDomain
     ? getDomainCloseSummary(

@@ -535,6 +535,8 @@ describe('ignoredGroupKeys and domain close summary', () => {
 
   it('matches exact normalized hostname, respects scope, protection, and Incognito isolation', () => {
     expect(normalizeDomainKey('  WWW.Docs.Google.COM.  ')).toBe('docs.google.com');
+    expect(normalizeDomainKey('www.com')).toBe('www.com');
+    expect(normalizeDomainKey('WWW.ORG.')).toBe('www.org');
 
     const tabs = [
       makeTab({ id: 1, windowId: 1, url: 'https://www.docs.google.com/doc1' }),
@@ -542,7 +544,21 @@ describe('ignoredGroupKeys and domain close summary', () => {
       makeTab({ id: 3, windowId: 1, url: 'https://mail.google.com/mail' }),
       makeTab({ id: 4, windowId: 2, url: 'https://docs.google.com/other-window' }),
       makeTab({ id: 5, windowId: 1, url: 'https://docs.google.com/secret', incognito: true }),
+      makeTab({ id: 6, windowId: 1, url: 'file:///Users/me/notes.html' }),
+      makeTab({ id: 7, windowId: 1, url: 'chrome://settings' }),
     ];
+
+    // Non-HTTP(S) schemes are never matched for domain closing
+    expect(getDomainCloseSummary(tabs, 'file', DEFAULT_SETTINGS, 1, false)).toEqual({
+      domain: 'file',
+      closableIds: [],
+      protectedIds: [],
+    });
+    expect(getDomainCloseSummary(tabs, 'settings', DEFAULT_SETTINGS, 1, false)).toEqual({
+      domain: 'settings',
+      closableIds: [],
+      protectedIds: [],
+    });
 
     const winSummary = getDomainCloseSummary(
       tabs,

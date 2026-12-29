@@ -1,6 +1,11 @@
 import { t, type ResolvedLocale } from './i18n';
 import type { DuplicateGroup, TabEchoSettings, TabSnapshot } from './types';
-import { extractHostname, isDomainWhitelisted, normalizeTabUrl } from './url-normalizer';
+import {
+  extractHostname,
+  isDomainWhitelisted,
+  isGroupableHttpUrl,
+  normalizeTabUrl,
+} from './url-normalizer';
 import { hasValidLastAccessed, isValidSplitViewId } from './utils';
 
 function compareTabsDeterministic(a: TabSnapshot, b: TabSnapshot): number {
@@ -151,11 +156,11 @@ function buildDuplicateGroup(
 }
 
 export function normalizeDomainKey(domain: string): string {
-  return domain
-    .trim()
-    .toLowerCase()
-    .replace(/^www\./, '')
-    .replace(/\.$/, '');
+  const cleaned = domain.trim().toLowerCase().replace(/\.$/, '');
+  if (cleaned.startsWith('www.') && cleaned.indexOf('.', 4) !== -1) {
+    return cleaned.slice(4);
+  }
+  return cleaned;
 }
 
 export function getDomainCloseSummary(
@@ -182,6 +187,9 @@ export function getDomainCloseSummary(
       continue;
     }
     if (Boolean(tab.incognito) !== isIncognitoWindow) {
+      continue;
+    }
+    if (!isGroupableHttpUrl(tab.url)) {
       continue;
     }
     if (extractHostname(tab.url) !== normalizedDomain) {

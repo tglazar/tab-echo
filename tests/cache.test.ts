@@ -61,6 +61,14 @@ function makePayload(windowId: number, overrides?: Partial<PopupStatePayload>): 
         tabs: [{ id: 'session-1:0', url: 'https://saved.example/', pinned: false }],
       },
     ],
+    ignoredGroups: [
+      {
+        key: 'w:1|https://ignored.example/',
+        displayUrl: 'https://ignored.example/',
+        hostname: 'ignored.example',
+        createdAt: 1_000_000,
+      },
+    ],
     ...overrides,
   };
 }
@@ -70,17 +78,19 @@ describe('popup zero-latency cache', () => {
     vi.unstubAllGlobals();
   });
 
-  it('stores and reads valid cached payloads while stripping undoBatches and savedSessions', () => {
+  it('stores and reads valid cached payloads while stripping undoBatches, savedSessions, and ignoredGroups', () => {
     const now = 1_000_000;
     const map = buildNextCacheMap(undefined, 1, makePayload(1), now);
     expect(map['1']?.payload).not.toHaveProperty('undoBatches');
     expect(map['1']?.payload).not.toHaveProperty('savedSessions');
+    expect(map['1']?.payload).not.toHaveProperty('ignoredGroups');
     const cached = readValidCachedPayload(map, 1, now + 5_000);
 
     expect(cached).not.toBeNull();
     expect(cached?.currentWindowId).toBe(1);
     expect(cached?.undoBatches).toBeUndefined();
     expect(cached?.savedSessions).toBeUndefined();
+    expect(cached?.ignoredGroups).toBeUndefined();
   });
 
   it('normalizes partial or legacy settings schemas with mergeSettings', () => {
@@ -139,6 +149,26 @@ describe('popup zero-latency cache', () => {
     expect(hasIncognitoTabs(withIncognito)).toBe(true);
     const next = buildNextCacheMap(initial, 1, withIncognito, now + 500);
     expect(readValidCachedPayload(next, 1, now + 500)).toBeNull();
+
+    const withIncognitoIgnored = makePayload(1, {
+      ignoredGroups: [
+        {
+          key: 'w:1|https://secret.example/',
+          displayUrl: 'https://secret.example/',
+          hostname: 'secret.example',
+          createdAt: now,
+          incognito: true,
+        },
+      ],
+    });
+    expect(hasIncognitoTabs(withIncognitoIgnored)).toBe(true);
+    expect(
+      readValidCachedPayload(
+        buildNextCacheMap(initial, 1, withIncognitoIgnored, now + 600),
+        1,
+        now + 600
+      )
+    ).toBeNull();
   });
 
   it('strips oversized data: favicons while keeping regular URLs and small data URLs', () => {

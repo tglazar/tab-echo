@@ -9,6 +9,7 @@ import {
   discardTabs,
   groupSelectedTabs,
   groupTabsByDomain,
+  highlightDuplicatesForTab,
   maybeAutoDedup,
   saveAndCloseTabs,
   saveWindowSession,
@@ -1229,6 +1230,12 @@ describe('background actions and concurrency', () => {
     await refreshBadge(true);
     expect(mockChrome.action.setBadgeText).toHaveBeenLastCalledWith({ text: '1' });
 
+    // highlightDuplicatesForTab and buildExportData('duplicates') skip ignored group
+    const highlightRes = await highlightDuplicatesForTab(1);
+    expect(highlightRes.highlightedCount).toBe(0);
+    const exported = await buildExportData('duplicates', 1);
+    expect(exported.groups.map((g) => g.hostname)).toEqual(['b.example']);
+
     // Auto-dedup skips ignored group
     const newIgnoredTab = makeChromeTab({
       id: 5,
@@ -1253,6 +1260,44 @@ describe('background actions and concurrency', () => {
     const restoredState = await buildPopupState(1);
     expect(restoredState.groups.map((g) => g.key)).toEqual(['w:1|https://a.example/']);
     expect(restoredState.ignoredGroups).toEqual([]);
+
+    // In Incognito all-windows scope, duplicate keys across normal + Incognito are deduplicated
+    state.sync[STORAGE_KEY] = { ...DEFAULT_SETTINGS, scope: 'all-windows' };
+    state.windows = [
+      { id: 1, focused: false, alwaysOnTop: false, incognito: false },
+      { id: 2, focused: true, alwaysOnTop: false, incognito: true },
+    ];
+    state.tabs = [
+      makeChromeTab({
+        id: 10,
+        windowId: 2,
+        index: 0,
+        url: 'https://dup.example/',
+        incognito: true,
+      }),
+      makeChromeTab({
+        id: 11,
+        windowId: 2,
+        index: 1,
+        url: 'https://dup.example/',
+        incognito: true,
+      }),
+    ];
+    await ignoreDuplicateGroup({
+      key: 'all|https://dup.example/',
+      displayUrl: 'https://dup.example/',
+      hostname: 'dup.example',
+      incognito: false,
+    });
+    await ignoreDuplicateGroup({
+      key: 'all|https://dup.example/',
+      displayUrl: 'https://dup.example/',
+      hostname: 'dup.example',
+      incognito: true,
+    });
+    const incogPopupState = await buildPopupState(2);
+    expect(incogPopupState.ignoredGroups).toHaveLength(1);
+    expect(incogPopupState.ignoredGroups?.[0]?.key).toBe('all|https://dup.example/');
   });
 
   it('closes all unprotected tabs from exact domain with undo batch and strict Incognito isolation', async () => {

@@ -967,5 +967,15 @@ describe('command palette selection integration & keyboard guards', () => {
       'Pokaż ponownie 1 ignorowaną grupę z tej sesji'
     );
     expect(plById.get('close-active-domain')?.label).toBe('Zamknij wszystkie karty z github.com');
+
+    // Non-HTTP(S) active tab disables close-active-domain
+    const fileCtx = makeContext({ onRestoreIgnoredGroups, onCloseDomain });
+    fileCtx.data.allTabs = [
+      makeTab({ id: 50, url: 'file:///Users/me/doc.html', active: true }),
+      makeTab({ id: 51, url: 'file:///Users/me/other.html' }),
+    ];
+    fileCtx.data.activeTabId = 50;
+    const fileById = new Map(buildCommands(fileCtx).map((c) => [c.id, c]));
+    expect(fileById.get('close-active-domain')?.disabled).toBe(true);
   });
 });

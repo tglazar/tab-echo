@@ -6,6 +6,7 @@ import {
   findExistingDuplicateForNewTab,
   getDomainCloseSummary,
   isProtectedTab,
+  normalizeDomainKey,
 } from '../shared/dedup';
 import { pickGroupColor, planDomainGroups } from '../shared/domain-grouping';
 import { resolveLocale, t, tCount } from '../shared/i18n';
@@ -97,7 +98,12 @@ export async function buildPopupState(requestedWindowId?: number): Promise<Popup
   const groups =
     ignoredKeySet.size > 0 ? rawGroups.filter((group) => !ignoredKeySet.has(group.key)) : rawGroups;
   const rawGroupKeys = new Set(rawGroups.map((group) => group.key));
-  const ignoredGroups = ignoredRecords.filter((rec) => rawGroupKeys.has(rec.key));
+  const seenIgnoredKeys = new Set<string>();
+  const ignoredGroups = ignoredRecords.filter((rec) => {
+    if (!rawGroupKeys.has(rec.key) || seenIgnoredKeys.has(rec.key)) return false;
+    seenIgnoredKeys.add(rec.key);
+    return true;
+  });
 
   const totalDuplicateCount = countTotalExtras(groups);
   const allWindowsDuplicateCount =
@@ -109,7 +115,7 @@ export async function buildPopupState(requestedWindowId?: number): Promise<Popup
             { ...settings, scope: 'all-windows' },
             undefined,
             ignoredKeySet
-          )
+          ).filter((group) => !isAllWindowsGroupIgnored(group, ignoredKeySet))
         );
 
   return {
@@ -129,6 +135,25 @@ export async function buildPopupState(requestedWindowId?: number): Promise<Popup
   };
 }
 
+function isAllWindowsGroupIgnored(
+  group: DuplicateGroup,
+  ignoredGroupKeys: ReadonlySet<string>
+): boolean {
+  if (ignoredGroupKeys.size === 0) return false;
+  if (ignoredGroupKeys.has(group.key)) return true;
+  if (ignoredGroupKeys.has(`all|${group.displayUrl}`)) return true;
+  if (group.windowIds.length === 1) {
+    const winId = group.windowIds[0]!;
+    if (ignoredGroupKeys.has(`w:${winId}|${group.displayUrl}`)) return true;
+    const groupIds = new Set(group.tabs.map((tab) => tab.groupId));
+    if (groupIds.size === 1) {
+      const [groupId] = groupIds;
+      if (ignoredGroupKeys.has(`w:${winId}:g:${groupId}|${group.displayUrl}`)) return true;
+    }
+  }
+  return false;
+}
+
 export async function buildExportData(
   scope: 'all' | 'duplicates',
   requestedWindowId?: number
@@ -146,9 +171,16 @@ export async function buildExportData(
       return a.index - b.index;
     });
 
+  const ignoredGroupKeys =
+    scope === 'duplicates' ? await getIgnoredGroupKeys(includeIncognito) : undefined;
   const groups =
     scope === 'duplicates'
-      ? findDuplicateGroups(tabs, { ...settings, scope: 'all-windows' }, undefined)
+      ? findDuplicateGroups(
+          tabs,
+          { ...settings, scope: 'all-windows' },
+          undefined,
+          ignoredGroupKeys
+        ).filter((group) => !ignoredGroupKeys || !isAllWindowsGroupIgnored(group, ignoredGroupKeys))
       : [];
 
   return { tabs, groups };
@@ -194,7 +226,9 @@ export async function highlightDuplicatesForTab(tabId?: number): Promise<Highlig
   }
   if (targetId === undefined) return { highlightedCount: 0 };
 
-  const group = findDuplicatesForTab(allTabs, targetId, settings);
+  const targetTab = allTabs.find((t) => t.id === targetId);
+  const ignoredGroupKeys = await getIgnoredGroupKeys(Boolean(targetTab?.incognito));
+  const group = findDuplicatesForTab(allTabs, targetId, settings, ignoredGroupKeys);
   if (!group) {
     await flashBadgeFeedback(
       '0',
@@ -204,7 +238,6 @@ export async function highlightDuplicatesForTab(tabId?: number): Promise<Highlig
     return { highlightedCount: 0 };
   }
 
-  const targetTab = allTabs.find((t) => t.id === targetId);
   const windowId = targetTab?.windowId ?? group.windowIds[0];
   const idsInWindow = group.tabs.filter((t) => t.windowId === windowId).map((t) => t.id);
 
@@ -340,11 +373,7 @@ export async function closeDomainTabs(
 
   if (settings.scope !== 'all-windows' && scopedWindowId === undefined) {
     return {
-      domain: domain
-        .trim()
-        .toLowerCase()
-        .replace(/^www\./, '')
-        .replace(/\.$/, ''),
+      domain: normalizeDomainKey(domain),
       closedCount: 0,
       protectedCount: 0,
     };

@@ -819,6 +819,7 @@ interface SavedRowFocus {
   savedAction?: string;
   staleAction?: string;
   staleThreshold?: string;
+  dupAction?: string;
   selector: string;
 }
 
@@ -837,6 +838,10 @@ function captureRowFocus(contentPanel: HTMLElement): SavedRowFocus | null {
   const staleAction = active.dataset.staleAction;
   if (staleAction) {
     return { staleAction, selector: `[data-stale-action="${CSS.escape(staleAction)}"]` };
+  }
+  const dupAction = active.dataset.dupAction;
+  if (dupAction) {
+    return { dupAction, selector: `[data-dup-action="${CSS.escape(dupAction)}"]` };
   }
   const historyAction = active.dataset.historyAction;
   if (historyAction) {
@@ -909,7 +914,13 @@ function captureRowFocus(contentPanel: HTMLElement): SavedRowFocus | null {
 
 function restoreRowFocus(contentPanel: HTMLElement, saved: SavedRowFocus | null): boolean {
   if (!saved) return false;
-  if (saved.staleThreshold || saved.staleAction || saved.historyAction || saved.savedAction) {
+  if (
+    saved.staleThreshold ||
+    saved.staleAction ||
+    saved.dupAction ||
+    saved.historyAction ||
+    saved.savedAction
+  ) {
     const actionBtn = contentPanel.querySelector<HTMLElement>(saved.selector);
     if (!actionBtn || actionBtn.hasAttribute('disabled')) return false;
     actionBtn.focus({ preventScroll: true });

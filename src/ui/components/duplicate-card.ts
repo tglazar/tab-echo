@@ -1,7 +1,7 @@
 import { getTabDisplayTitle, type TabFuzzyMatch } from '../../shared/fuzzy';
 import { t, tCount } from '../../shared/i18n';
 import type { DuplicateGroup, TabSnapshot } from '../../shared/types';
-import { formatDisplayUrl } from '../../shared/url-normalizer';
+import { formatDisplayUrl, isGroupableHttpUrl } from '../../shared/url-normalizer';
 import { createButton } from './button';
 import { createHighlightedText, el } from './dom';
 import { createFavicon, createTabRow } from './tab-row';
@@ -138,7 +138,7 @@ export function createDuplicateCard(options: DuplicateCardOptions): HTMLElement 
       })
     );
   }
-  if (options.onCloseDomain && group.hostname) {
+  if (options.onCloseDomain && group.hostname && keeperTab && isGroupableHttpUrl(keeperTab.url)) {
     const domainClosable = options.domainClosableCount ?? 0;
     const domainProtected = options.domainProtectedCount ?? 0;
     const closeDomainBtn = createButton({

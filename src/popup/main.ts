@@ -823,6 +823,7 @@ async function handleUnignoreGroup(groupKey: string): Promise<void> {
 }
 
 async function handleRestoreIgnoredGroups(): Promise<void> {
+  const visibleIgnoredCount = ui.data?.ignoredGroups?.length ?? 0;
   await runAction(
     () =>
       sendExtensionMessage<number>({
@@ -831,8 +832,9 @@ async function handleRestoreIgnoredGroups(): Promise<void> {
       }),
     (count) => {
       if (count > 0) {
+        const displayCount = visibleIgnoredCount > 0 ? visibleIgnoredCount : count;
         toast.show(
-          t('toast.ignoredGroupsRestored', { count: tCount(count, 'ignoredGroup') }),
+          t('toast.ignoredGroupsRestored', { count: tCount(displayCount, 'ignoredGroup') }),
           'success',
           2400
         );

@@ -7,16 +7,19 @@ export const POPUP_CACHE_TTL_MS = 5 * 60 * 1000;
 export const MAX_CACHED_WINDOWS = 4;
 export const MAX_CACHED_DATA_FAVICON_LEN = 2048;
 
+type CachedPopupPayload = Omit<
+  PopupStatePayload,
+  'undoBatches' | 'savedSessions' | 'ignoredGroups'
+>;
+
 interface CachedPopupEntry {
   cachedAt: number;
-  payload: Omit<PopupStatePayload, 'undoBatches' | 'savedSessions'>;
+  payload: CachedPopupPayload;
 }
 
 type PopupCacheMap = Record<string, CachedPopupEntry>;
 
-function isValidPayload(
-  value: unknown
-): value is Omit<PopupStatePayload, 'undoBatches' | 'savedSessions'> {
+function isValidPayload(value: unknown): value is CachedPopupPayload {
   if (!isPlainObject(value)) return false;
   return (
     isPlainObject(value.settings) &&
@@ -50,7 +53,10 @@ function toCacheMap(raw: unknown): PopupCacheMap {
 
 export function hasIncognitoTabs(payload: PopupStatePayload): boolean {
   if (payload.allTabs.some((tab) => Boolean(tab.incognito))) return true;
-  return payload.groups.some((group) => group.tabs.some((tab) => Boolean(tab.incognito)));
+  if (payload.groups.some((group) => group.tabs.some((tab) => Boolean(tab.incognito)))) {
+    return true;
+  }
+  return Boolean(payload.ignoredGroups?.some((group) => Boolean(group.incognito)));
 }
 
 function sanitizeTabForCache(tab: TabSnapshot): TabSnapshot {
@@ -65,10 +71,13 @@ function sanitizeTabForCache(tab: TabSnapshot): TabSnapshot {
   return tab;
 }
 
-function sanitizePayloadForCache(
-  payload: PopupStatePayload
-): Omit<PopupStatePayload, 'undoBatches' | 'savedSessions'> {
-  const { undoBatches: _ignoredBatches, savedSessions: _ignoredSessions, ...rest } = payload;
+function sanitizePayloadForCache(payload: PopupStatePayload): CachedPopupPayload {
+  const {
+    undoBatches: _ignoredBatches,
+    savedSessions: _ignoredSessions,
+    ignoredGroups: _ignoredGroups,
+    ...rest
+  } = payload;
   return {
     ...rest,
     allTabs: rest.allTabs.map(sanitizeTabForCache),
@@ -95,6 +104,7 @@ export function readValidCachedPayload(
     settings: mergeSettings(entry.payload.settings),
     undoBatches: undefined,
     savedSessions: undefined,
+    ignoredGroups: undefined,
   };
 }
 
