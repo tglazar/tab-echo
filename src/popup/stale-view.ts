@@ -41,7 +41,7 @@ export function createStaleNudgeChip(
       title: t('stale.nudgeChipTitle'),
       attrs: {
         type: 'button',
-        'aria-label': t('stale.nudgeChipAria', { count: tCount(count, 'tab') }),
+        'aria-label': t('stale.nudgeChipAria', { count: tCount(count, 'tabNom') }),
         'data-all-action': 'filter-stale',
       },
     },

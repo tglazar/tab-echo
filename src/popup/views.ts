@@ -1381,8 +1381,10 @@ export function renderContent(
 
     if (filteredMatches.length === 0) {
       ui.focusedRowIndex = -1;
+      const isPureThresholdFilter =
+        activeDays !== null && parsed.textQuery.tokens.length === 0 && parsed.filters.length === 1;
       staleNodes.push(
-        activeDays !== null
+        isPureThresholdFilter
           ? renderEmptyState(
               t('stale.emptyTitle'),
               t('stale.emptyDesc', { days: activeDays }),
@@ -1390,9 +1392,10 @@ export function renderContent(
               'sparkles'
             )
           : renderEmptyState(
-              t('popup.allNoMatchTitle'),
-              t('popup.allNoMatchDesc', { query: ui.query.trim() }),
-              'neutral'
+              t('stale.emptySearchTitle'),
+              t('stale.emptySearchDesc', { query: ui.query.trim() }),
+              'neutral',
+              'search'
             )
       );
       replaceContentNodes(shell, ui, staleNodes);

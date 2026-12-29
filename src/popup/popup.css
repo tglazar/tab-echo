@@ -1503,8 +1503,8 @@ html.density-compact .saved-card__groups {
   }
 }
 
-/* Narrow Side Panel (300px–390px): stack pill badge above label */
-@media (max-width: 390px) {
+/* Narrow Side Panel (300px–435px): stack pill badge above label */
+@media (max-width: 435px) {
   .view-tabs .segmented-control__item {
     flex: 1 1 0;
     flex-direction: column-reverse;
@@ -1532,10 +1532,6 @@ html.density-compact .saved-card__groups {
 }
 
 @media (max-width: 350px) {
-  .view-tabs .segmented-control__item {
-    flex: 1 0 auto;
-  }
-
   .view-tab__label,
   .view-tabs .segmented-control__item[aria-selected='true'] .view-tab__label {
     font-size: 10px;
