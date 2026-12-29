@@ -171,6 +171,7 @@ export function renderCommandPalette(params: RenderCommandPaletteParams): void {
         'neutral'
       )
     );
+    contentPanel.classList.add('popup-content--empty');
     ui.focusedRowIndex = -1;
     return;
   }
@@ -179,6 +180,7 @@ export function renderCommandPalette(params: RenderCommandPaletteParams): void {
     ui.focusedRowIndex = getDefaultCommandIndex(ui.renderedCommands);
   }
 
+  contentPanel.classList.remove('popup-content--empty');
   contentPanel.replaceChildren(
     el('div', { className: 'summary-line' }, [
       el('span', { text: t('palette.summary', { count: filtered.length }) }),
