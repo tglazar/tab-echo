@@ -53,8 +53,9 @@ async function runBadgeRefresh(force: boolean): Promise<void> {
         isIncognitoWindow = false;
       }
     }
+    const profileTabs = allTabs.filter((tab) => Boolean(tab.incognito) === isIncognitoWindow);
     const ignoredGroupKeys = await getIgnoredGroupKeys(isIncognitoWindow);
-    const groups = findDuplicateGroups(allTabs, settings, currentWindowId, ignoredGroupKeys);
+    const groups = findDuplicateGroups(profileTabs, settings, currentWindowId, ignoredGroupKeys);
     const extraCount = countTotalExtras(groups);
 
     if (extraCount === 0) {
@@ -63,7 +64,7 @@ async function runBadgeRefresh(force: boolean): Promise<void> {
       return;
     }
 
-    const activeTab = allTabs.find(
+    const activeTab = profileTabs.find(
       (tab) => tab.active && (currentWindowId === undefined || tab.windowId === currentWindowId)
     );
     const activeHasDuplicate =

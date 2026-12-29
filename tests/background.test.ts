@@ -1284,20 +1284,138 @@ describe('background actions and concurrency', () => {
       }),
     ];
     await ignoreDuplicateGroup({
-      key: 'all|https://dup.example/',
+      key: 'all:inc|https://dup.example/',
       displayUrl: 'https://dup.example/',
       hostname: 'dup.example',
       incognito: false,
     });
     await ignoreDuplicateGroup({
-      key: 'all|https://dup.example/',
+      key: 'all:inc|https://dup.example/',
       displayUrl: 'https://dup.example/',
       hostname: 'dup.example',
       incognito: true,
     });
     const incogPopupState = await buildPopupState(2);
     expect(incogPopupState.ignoredGroups).toHaveLength(1);
-    expect(incogPopupState.ignoredGroups?.[0]?.key).toBe('all|https://dup.example/');
+    expect(incogPopupState.ignoredGroups?.[0]?.key).toBe('all:inc|https://dup.example/');
+  });
+
+  it('strictly partitions normal and Incognito profiles in all-windows state, badge, auto-dedup, close, and discard', async () => {
+    const { state, mockChrome } = setupMockChrome({
+      ...DEFAULT_SETTINGS,
+      scope: 'all-windows',
+      autoDedup: { enabled: true, focusExisting: false },
+    });
+    state.windows = [
+      { id: 1, focused: true, alwaysOnTop: false, incognito: false },
+      { id: 2, focused: false, alwaysOnTop: false, incognito: true },
+    ];
+    state.tabs = [
+      makeChromeTab({ id: 1, windowId: 1, index: 0, url: 'https://shared.example/', active: true }),
+      makeChromeTab({ id: 2, windowId: 1, index: 1, url: 'https://shared.example/' }),
+      makeChromeTab({ id: 3, windowId: 1, index: 2, url: 'https://normal-only.example/' }),
+      makeChromeTab({
+        id: 10,
+        windowId: 2,
+        index: 0,
+        url: 'https://shared.example/',
+        incognito: true,
+        active: true,
+      }),
+      makeChromeTab({
+        id: 11,
+        windowId: 2,
+        index: 1,
+        url: 'https://shared.example/',
+        incognito: true,
+      }),
+      makeChromeTab({
+        id: 12,
+        windowId: 2,
+        index: 2,
+        url: 'https://incog-only.example/',
+        incognito: true,
+      }),
+    ];
+
+    // Normal popup sees only normal tabs & groups
+    const normalState = await buildPopupState(1);
+    expect(normalState.allTabs.map((t) => t.id)).toEqual([1, 2, 3]);
+    expect(normalState.groups.map((g) => g.key)).toEqual(['all|https://shared.example/']);
+    expect(normalState.totalDuplicateCount).toBe(1);
+    expect(normalState.allWindowsDuplicateCount).toBe(1);
+
+    // Incognito popup sees only Incognito tabs & groups
+    const incogState = await buildPopupState(2);
+    expect(incogState.allTabs.map((t) => t.id)).toEqual([10, 11, 12]);
+    expect(incogState.groups.map((g) => g.key)).toEqual(['all:inc|https://shared.example/']);
+    expect(incogState.totalDuplicateCount).toBe(1);
+    expect(incogState.allWindowsDuplicateCount).toBe(1);
+
+    // Badge count for focused normal window ignores Incognito duplicates
+    mockChrome.windows.getLastFocused.mockResolvedValueOnce(state.windows[0]!);
+    await refreshBadge(true);
+    expect(mockChrome.action.setBadgeText).toHaveBeenLastCalledWith({ text: '1' });
+
+    // Badge count for focused Incognito window ignores normal duplicates
+    mockChrome.windows.getLastFocused.mockResolvedValueOnce(state.windows[1]!);
+    await refreshBadge(true);
+    expect(mockChrome.action.setBadgeText).toHaveBeenLastCalledWith({ text: '1' });
+
+    // Auto-dedup does not close a new Incognito tab that matches a normal-only tab (and vice versa)
+    const newIncogTab = makeChromeTab({
+      id: 20,
+      windowId: 2,
+      index: 3,
+      url: 'https://normal-only.example/',
+      incognito: true,
+    });
+    state.tabs.push(newIncogTab);
+    await maybeAutoDedup(newIncogTab);
+    expect(mockChrome.tabs.remove).not.toHaveBeenCalled();
+
+    const newNormalTab = makeChromeTab({
+      id: 21,
+      windowId: 1,
+      index: 3,
+      url: 'https://incog-only.example/',
+      incognito: false,
+    });
+    state.tabs.push(newNormalTab);
+    await maybeAutoDedup(newNormalTab);
+    expect(mockChrome.tabs.remove).not.toHaveBeenCalled();
+
+    // Ignoring normal all| group does NOT hide Incognito all:inc| group in export
+    await ignoreDuplicateGroup({
+      key: 'all|https://shared.example/',
+      displayUrl: 'https://shared.example/',
+      hostname: 'shared.example',
+      incognito: false,
+    });
+    const incogExport = await buildExportData('duplicates', 2);
+    expect(incogExport.groups.map((g) => g.key)).toEqual(['all:inc|https://shared.example/']);
+    const normalExport = await buildExportData('duplicates', 1);
+    expect(normalExport.groups).toEqual([]);
+
+    // Clear ignored normal group, then verify closeDuplicates partitions by focused window profile
+    await clearIgnoredGroups(false);
+    mockChrome.windows.getLastFocused.mockResolvedValue(state.windows[0]!);
+    const closedNormal = await closeDuplicates();
+    expect(closedNormal.closedCount).toBe(1);
+    expect(state.tabs.some((t) => t.id === 2)).toBe(false);
+    expect(state.tabs.some((t) => t.id === 11)).toBe(true);
+
+    // discardInactiveTabs from normal window in all-windows scope only discards normal tabs
+    const discardRes = await discardInactiveTabs(1);
+    expect(discardRes.discardedCount).toBe(2);
+    expect(state.tabs.find((t) => t.url === 'https://normal-only.example/')?.discarded).toBe(true);
+    expect(
+      state.tabs.find((t) => t.url === 'https://incog-only.example/' && !t.incognito)?.discarded
+    ).toBe(true);
+    expect(
+      state.tabs.find((t) => t.url === 'https://incog-only.example/' && t.incognito)?.discarded
+    ).toBe(false);
+    expect(state.tabs.filter((t) => t.incognito).every((t) => !t.discarded)).toBe(true);
   });
 
   it('closes all unprotected tabs from exact domain with undo batch and strict Incognito isolation', async () => {

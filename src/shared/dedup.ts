@@ -112,7 +112,7 @@ function buildGroupKey(tab: TabSnapshot, normalizedUrl: string, settings: TabEch
     case 'tab-group':
       return `w:${tab.windowId}:g:${tab.groupId}|${normalizedUrl}`;
     case 'all-windows':
-      return `all|${normalizedUrl}`;
+      return tab.incognito ? `all:inc|${normalizedUrl}` : `all|${normalizedUrl}`;
   }
 }
 
