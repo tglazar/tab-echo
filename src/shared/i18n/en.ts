@@ -832,6 +832,36 @@ export const EN_MESSAGES = {
   'stale.nudgeChipTitle': 'Filter tabs inactive for 7+ days (older:7d)',
   'stale.customSummary': 'Filter {token}: {count}',
   'stale.customSessionTitle': 'Stale tabs ({token})',
+
+  // Options: Live URL normalizer tester & sticky ToC
+  'options.toc.aria': 'Settings sections',
+  'options.toc.appearance': 'Appearance',
+  'options.toc.matching': 'Matching',
+  'options.toc.protection': 'Protection',
+  'options.toc.automation': 'Automation',
+  'options.toc.grouping': 'Grouping',
+  'options.toc.backup': 'Backup',
+  'options.toc.shortcuts': 'Shortcuts',
+  'options.tester.title': 'Live URL normalizer tester',
+  'options.tester.desc':
+    'Paste one or two URLs to preview how TabEcho normalizes them under the current matching mode and domain rules. Runs 100% locally.',
+  'options.tester.urlALabel': 'URL 1',
+  'options.tester.urlAPlaceholder': 'https://www.youtube.com/watch?v=abc123&t=42s&utm_source=share',
+  'options.tester.urlBLabel': 'URL 2 (optional comparison)',
+  'options.tester.urlBPlaceholder': 'https://youtube.com/watch?v=abc123#comments',
+  'options.tester.resultAria': 'URL normalization preview',
+  'options.tester.normalizedLabel': 'Normalized:',
+  'options.tester.matchedRule': 'Rule: {domain}',
+  'options.tester.keptParams': 'Kept: {params}',
+  'options.tester.strippedParams': 'Stripped: {params}',
+  'options.tester.verdictMatch': 'Match — treated as duplicate',
+  'options.tester.verdictDifferent': 'Different — kept separate',
+  'options.tester.verdictSingle': 'Normalized URL preview',
+  'options.tester.verdictIgnored': 'Ignored browser or new-tab URL',
+  'options.tester.verdictInvalid': 'Invalid URL',
+  'options.tester.statusIgnored': 'Ignored (not compared)',
+  'options.tester.statusInvalid': 'Invalid URL syntax',
+  'options.tester.emptyHint': 'Enter a URL above to preview normalization.',
 } as const;
 
 export const EN_PLURALS = {

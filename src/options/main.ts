@@ -50,6 +50,97 @@ let resetConfirmTimer: number | undefined;
 let syncThemeControls: ((mode: ThemeMode) => void) | null = null;
 let syncDensityControls: ((mode: DensityMode) => void) | null = null;
 let syncLanguageControls: ((mode: LanguageMode) => void) | null = null;
+let activeTocObserver: IntersectionObserver | null = null;
+
+const TOC_SECTIONS = [
+  { id: 'appearance', labelKey: 'options.toc.appearance' },
+  { id: 'matching', labelKey: 'options.toc.matching' },
+  { id: 'protection', labelKey: 'options.toc.protection' },
+  { id: 'automation', labelKey: 'options.toc.automation' },
+  { id: 'grouping', labelKey: 'options.toc.grouping' },
+  { id: 'backup', labelKey: 'options.toc.backup' },
+  { id: 'shortcuts', labelKey: 'options.toc.shortcuts' },
+] as const;
+
+function buildTableOfContents(sections: readonly HTMLElement[]): HTMLElement {
+  const linkById = new Map<string, HTMLAnchorElement>();
+
+  const setActiveLink = (activeId: string) => {
+    for (const [id, link] of linkById.entries()) {
+      if (id === activeId) {
+        link.setAttribute('aria-current', 'location');
+      } else {
+        link.removeAttribute('aria-current');
+      }
+    }
+  };
+
+  const list = el(
+    'ul',
+    { className: 'options-toc__list' },
+    TOC_SECTIONS.map((item, index) => {
+      const link = el('a', {
+        className: 'options-toc__link',
+        text: t(item.labelKey),
+        attrs: {
+          href: `#${item.id}`,
+          'aria-current': index === 0 ? 'location' : undefined,
+        },
+      });
+      link.addEventListener('click', () => {
+        setActiveLink(item.id);
+      });
+      linkById.set(item.id, link);
+      return el('li', { className: 'options-toc__item' }, [link]);
+    })
+  );
+
+  if (typeof IntersectionObserver === 'function' && sections.length > 0) {
+    const visibleRatios = new Map<string, number>();
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          const id = (entry.target as HTMLElement).id;
+          if (!id) continue;
+          if (entry.isIntersecting) {
+            visibleRatios.set(id, entry.intersectionRatio);
+          } else {
+            visibleRatios.delete(id);
+          }
+        }
+        let bestId: string | undefined;
+        let bestRatio = -1;
+        for (const item of TOC_SECTIONS) {
+          const ratio = visibleRatios.get(item.id);
+          if (ratio !== undefined && ratio > bestRatio) {
+            bestRatio = ratio;
+            bestId = item.id;
+          }
+        }
+        if (bestId) {
+          setActiveLink(bestId);
+        }
+      },
+      {
+        rootMargin: '-12% 0px -65% 0px',
+        threshold: [0, 0.25, 0.5, 0.75, 1],
+      }
+    );
+    for (const section of sections) {
+      observer.observe(section);
+    }
+    activeTocObserver = observer;
+  }
+
+  return el(
+    'nav',
+    {
+      className: 'options-toc',
+      attrs: { 'aria-label': t('options.toc.aria') },
+    },
+    [list]
+  );
+}
 
 function getExtensionVersion(): string {
   try {
@@ -97,6 +188,10 @@ function renderOptions(settings: TabEchoSettings, options?: RenderOptionsArgs): 
   if (resetConfirmTimer !== undefined) {
     window.clearTimeout(resetConfirmTimer);
     resetConfirmTimer = undefined;
+  }
+  if (activeTocObserver) {
+    activeTocObserver.disconnect();
+    activeTocObserver = null;
   }
 
   const resetContainer = el('div', { className: 'reset-controls' });
@@ -220,8 +315,7 @@ function renderOptions(settings: TabEchoSettings, options?: RenderOptionsArgs): 
     el('span', { text: t('options.footerPrivacy') }),
   ]);
 
-  appRoot.replaceChildren(
-    header,
+  const cards = [
     appearance.card,
     buildMatchingCard(ctx),
     buildProtectionCard(ctx),
@@ -229,8 +323,13 @@ function renderOptions(settings: TabEchoSettings, options?: RenderOptionsArgs): 
     buildGroupingCard(ctx),
     buildBackupCard(ctx),
     buildShortcutsCard(),
-    footer
-  );
+  ];
+
+  const toc = buildTableOfContents(cards);
+  const mainColumn = el('div', { className: 'options-main' }, [header, ...cards, footer]);
+  const layout = el('div', { className: 'options-layout' }, [toc, mainColumn]);
+
+  appRoot.replaceChildren(layout);
 
   if (anchorBeforeTop !== undefined && options?.anchorSelector) {
     const anchorAfterTop = appRoot
