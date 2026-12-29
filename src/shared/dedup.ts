@@ -156,6 +156,7 @@ export function findDuplicateGroups(
   currentWindowId?: number
 ): DuplicateGroup[] {
   const buckets = new Map<string, { displayUrl: string; tabs: TabSnapshot[] }>();
+  const normalizeOptions = { domainQueryRules: settings.domainQueryRules };
 
   for (const tab of tabs) {
     if (
@@ -166,7 +167,7 @@ export function findDuplicateGroups(
       continue;
     }
 
-    const normalizedUrl = normalizeTabUrl(tab.url, settings.matchMode);
+    const normalizedUrl = normalizeTabUrl(tab.url, settings.matchMode, normalizeOptions);
     if (!normalizedUrl) continue;
     if (isDomainWhitelisted(tab.url, settings.whitelistDomains)) continue;
 
@@ -202,13 +203,14 @@ export function findDuplicatesForTab(
   const targetTab = tabs.find((tab) => tab.id === targetTabId);
   if (!targetTab) return null;
 
-  const normalizedUrl = normalizeTabUrl(targetTab.url, settings.matchMode);
+  const normalizeOptions = { domainQueryRules: settings.domainQueryRules };
+  const normalizedUrl = normalizeTabUrl(targetTab.url, settings.matchMode, normalizeOptions);
   if (!normalizedUrl) return null;
   if (isDomainWhitelisted(targetTab.url, settings.whitelistDomains)) return null;
 
   const targetKey = buildGroupKey(targetTab, normalizedUrl, settings);
   const matching = tabs.filter((tab) => {
-    const candidateNormalized = normalizeTabUrl(tab.url, settings.matchMode);
+    const candidateNormalized = normalizeTabUrl(tab.url, settings.matchMode, normalizeOptions);
     if (!candidateNormalized) return false;
     return buildGroupKey(tab, candidateNormalized, settings) === targetKey;
   });
@@ -234,7 +236,8 @@ export function findExistingDuplicateForNewTab(
   if (settings.protectAudible && newTab.audible) return null;
   if (settings.protectSplitView && isInSplitView(newTab)) return null;
 
-  const normalizedUrl = normalizeTabUrl(newTab.url, settings.matchMode);
+  const normalizeOptions = { domainQueryRules: settings.domainQueryRules };
+  const normalizedUrl = normalizeTabUrl(newTab.url, settings.matchMode, normalizeOptions);
   if (!normalizedUrl) return null;
   if (isDomainWhitelisted(newTab.url, settings.whitelistDomains)) return null;
 
@@ -242,7 +245,7 @@ export function findExistingDuplicateForNewTab(
   const candidates = tabs
     .filter((tab) => {
       if (tab.id === newTab.id) return false;
-      const candidateNormalized = normalizeTabUrl(tab.url, settings.matchMode);
+      const candidateNormalized = normalizeTabUrl(tab.url, settings.matchMode, normalizeOptions);
       if (!candidateNormalized) return false;
       return buildGroupKey(tab, candidateNormalized, settings) === targetKey;
     })

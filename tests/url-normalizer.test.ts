@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test';
+import { getDefaultDomainQueryRules } from '../src/shared/domain-rules';
 import {
   extractHostname,
   formatDisplayUrl,
@@ -19,33 +20,117 @@ describe('normalizeTabUrl', () => {
   });
 
   it('keeps exact URL unchanged except scheme and hostname casing in exact mode', () => {
-    const url = 'https://example.com/page?b=2&utm_source=test#sec';
+    const url = 'https://www.example.com/page/?b=2&utm_source=test#sec';
     expect(normalizeTabUrl(url, 'exact')).toBe(url);
-    expect(normalizeTabUrl('HTTPS://Example.COM/Path?A=1#Top', 'exact')).toBe(
-      'https://example.com/Path?A=1#Top'
+    expect(normalizeTabUrl('HTTPS://WWW.Example.COM/Path/?A=1#Top', 'exact')).toBe(
+      'https://www.example.com/Path/?A=1#Top'
     );
     expect(normalizeTabUrl('https://Example.COM', 'exact')).toBe('https://example.com');
   });
 
-  it('strips only hash in ignore-hash mode', () => {
-    expect(normalizeTabUrl('https://example.com/docs?page=2#install', 'ignore-hash')).toBe(
+  it('strips hash, www. prefix (when another dot follows), and trailing slash in ignore-hash mode', () => {
+    expect(normalizeTabUrl('https://www.example.com/docs/?page=2#install', 'ignore-hash')).toBe(
       'https://example.com/docs?page=2'
+    );
+    expect(normalizeTabUrl('https://example.com/docs/', 'ignore-hash')).toBe(
+      normalizeTabUrl('https://www.example.com/docs#top', 'ignore-hash')
+    );
+    expect(normalizeTabUrl('https://www.com/path/', 'ignore-hash')).toBe('https://www.com/path');
+    expect(normalizeTabUrl('https://www.example.com/#top', 'ignore-hash')).toBe(
+      'https://example.com/'
+    );
+    // Does not strip trailing slash or www on non-http schemes
+    expect(normalizeTabUrl('chrome://extensions/shortcuts/#hash', 'ignore-hash')).toBe(
+      'chrome://extensions/shortcuts/'
     );
   });
 
-  it('strips hash and tracking params and sorts remaining params in strip-tracking mode', () => {
-    const a = 'https://example.com/item?z=1&utm_source=x&fbclid=abc&a=2#top';
+  it('strips hash, www., trailing slash, tracking params and sorts remaining params in strip-tracking mode', () => {
+    const a = 'https://www.example.com/item/?z=1&utm_source=x&fbclid=abc&a=2#top';
     const b = 'https://example.com/item?a=2&gclid=999&z=1';
     expect(normalizeTabUrl(a, 'strip-tracking')).toBe(normalizeTabUrl(b, 'strip-tracking'));
     expect(normalizeTabUrl(a, 'strip-tracking')).toBe('https://example.com/item?a=2&z=1');
+    expect(normalizeTabUrl('https://www.com/item/?b=2&a=1', 'strip-tracking')).toBe(
+      'https://www.com/item?a=1&b=2'
+    );
   });
 
-  it('strips query, hash and trailing slash in ignore-query mode', () => {
-    expect(normalizeTabUrl('https://example.com/articles/1/?ref=home#c', 'ignore-query')).toBe(
+  it('strips query, hash, www., and trailing slash in ignore-query mode', () => {
+    expect(normalizeTabUrl('https://www.example.com/articles/1/?ref=home#c', 'ignore-query')).toBe(
       'https://example.com/articles/1'
     );
-    expect(normalizeTabUrl('https://example.com/?a=1', 'ignore-query')).toBe(
+    expect(normalizeTabUrl('https://www.example.com/?a=1', 'ignore-query')).toBe(
       'https://example.com/'
+    );
+    expect(normalizeTabUrl('https://www.com/path/?a=1', 'ignore-query')).toBe(
+      'https://www.com/path'
+    );
+  });
+
+  it('applies per-domain query param keep-rules in strip-tracking and ignore-query modes only', () => {
+    const domainQueryRules = getDefaultDomainQueryRules();
+    const opts = { domainQueryRules };
+
+    // YouTube: keeps v, list, search_query; strips t, feature, si
+    expect(
+      normalizeTabUrl(
+        'https://www.youtube.com/watch?v=abc123&t=42s&feature=youtu.be&si=xyz',
+        'strip-tracking',
+        opts
+      )
+    ).toBe('https://youtube.com/watch?v=abc123');
+    expect(
+      normalizeTabUrl(
+        'https://www.youtube.com/results/?search_query=tabecho&sp=CAI%3D',
+        'ignore-query',
+        opts
+      )
+    ).toBe('https://youtube.com/results?search_query=tabecho');
+    expect(
+      normalizeTabUrl('https://youtube.com/watch?v=abc&list=PL1&index=5', 'strip-tracking', opts)
+    ).toBe('https://youtube.com/watch?list=PL1&v=abc');
+
+    // Google Search vs Docs (most-specific domain wins)
+    expect(
+      normalizeTabUrl(
+        'https://www.google.com/search?q=chrome&rlz=1C5&oq=chrome&udm=14',
+        'ignore-query',
+        opts
+      )
+    ).toBe('https://google.com/search?q=chrome&udm=14');
+    expect(
+      normalizeTabUrl(
+        'https://docs.google.com/spreadsheets/d/xyz/edit/?gid=99&usp=sharing&q=ignored',
+        'strip-tracking',
+        opts
+      )
+    ).toBe('https://docs.google.com/spreadsheets/d/xyz/edit?gid=99');
+
+    // Notion: strips pvs nav tracking, keeps v and p
+    expect(
+      normalizeTabUrl('https://www.notion.so/ws/Page-1/?pvs=4&v=v1&p=p1', 'ignore-query', opts)
+    ).toBe('https://notion.so/ws/Page-1?p=p1&v=v1');
+
+    // Empty keepParams strips all params even in strip-tracking mode
+    expect(
+      normalizeTabUrl('https://news.example.com/post/?page=2&sort=new', 'strip-tracking', {
+        domainQueryRules: [{ domain: 'example.com', keepParams: [], enabled: true }],
+      })
+    ).toBe('https://news.example.com/post');
+
+    // Disabled rule is ignored
+    expect(
+      normalizeTabUrl('https://www.youtube.com/watch?v=abc&t=10', 'strip-tracking', {
+        domainQueryRules: [{ domain: 'youtube.com', keepParams: ['v'], enabled: false }],
+      })
+    ).toBe('https://youtube.com/watch?t=10&v=abc');
+
+    // Rules do NOT apply in exact or ignore-hash modes
+    expect(
+      normalizeTabUrl('https://www.youtube.com/watch?v=abc&t=10#sec', 'ignore-hash', opts)
+    ).toBe('https://youtube.com/watch?v=abc&t=10');
+    expect(normalizeTabUrl('https://www.youtube.com/watch?v=abc&t=10#sec', 'exact', opts)).toBe(
+      'https://www.youtube.com/watch?v=abc&t=10#sec'
     );
   });
 
@@ -67,8 +152,10 @@ describe('normalizeTabUrl', () => {
 });
 
 describe('extractHostname', () => {
-  it('strips www prefix and lowercases host', () => {
+  it('strips www prefix and lowercases host without mangling single-label www.<tld>', () => {
     expect(extractHostname('https://WWW.GitHub.com/openai/repo')).toBe('github.com');
+    expect(extractHostname('https://www.com/a')).toBe('www.com');
+    expect(extractHostname('https://WWW.ORG/path')).toBe('www.org');
   });
 
   it('returns empty string for invalid or empty URL', () => {
@@ -85,6 +172,11 @@ describe('isDomainWhitelisted', () => {
     expect(isDomainWhitelisted('https://sub.example.com/a', whitelist)).toBe(true);
     expect(isDomainWhitelisted('https://myexample.com/a', whitelist)).toBe(false);
     expect(isDomainWhitelisted('https://other.org/a', whitelist)).toBe(false);
+    // Single-label www.<tld> must not collapse to wildcard .<tld>
+    expect(isDomainWhitelisted('https://google.com/', ['www.com'])).toBe(false);
+    expect(isDomainWhitelisted('https://www.com/a', ['www.com'])).toBe(true);
+    expect(isDomainWhitelisted('https://www.com/a', ['www.com.'])).toBe(true);
+    expect(isDomainWhitelisted('https://example.org/', ['www.org'])).toBe(false);
   });
 });
 
@@ -131,8 +223,9 @@ describe('isSavableTabUrl', () => {
 });
 
 describe('formatDisplayUrl', () => {
-  it('shortens long URLs with ellipsis and drops www prefix', () => {
+  it('shortens long URLs with ellipsis and drops www prefix without mangling www.com', () => {
     expect(formatDisplayUrl('https://www.example.com/')).toBe('example.com');
+    expect(formatDisplayUrl('https://www.com/path')).toBe('www.com/path');
     const longUrl = `https://example.com/${'a'.repeat(100)}`;
     const formatted = formatDisplayUrl(longUrl, 40);
     expect(formatted.length).toBe(40);

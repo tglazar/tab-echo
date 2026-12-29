@@ -1,5 +1,13 @@
 import {
+  DOMAIN_QUERY_PRESETS,
+  getPresetIdForDomain,
+  normalizeRuleDomain,
+  parseKeepParamsInput,
+  resetPresetRules,
+} from '../shared/domain-rules';
+import {
   MAX_IMPORT_FILE_BYTES,
+  MAX_SYNC_SETTINGS_BYTES,
   buildExportFilename,
   formatTabsExport,
   parseSettingsBackup,
@@ -20,18 +28,21 @@ import {
   tCount,
 } from '../shared/i18n';
 import { clampMinTabs, parseWhitelistInput } from '../shared/settings';
-import type {
-  DedupScope,
-  DensityMode,
-  DuplicateGroup,
-  KeepStrategy,
-  LanguageMode,
-  OpenSurface,
-  TabEchoSettings,
-  TabEchoSettingsPatch,
-  TabSnapshot,
-  ThemeMode,
-  UrlMatchMode,
+import {
+  MAX_DOMAIN_QUERY_RULES,
+  type DedupScope,
+  type DensityMode,
+  type DomainQueryPresetId,
+  type DomainQueryRule,
+  type DuplicateGroup,
+  type KeepStrategy,
+  type LanguageMode,
+  type OpenSurface,
+  type TabEchoSettings,
+  type TabEchoSettingsPatch,
+  type TabSnapshot,
+  type ThemeMode,
+  type UrlMatchMode,
 } from '../shared/types';
 import { copyTextToClipboard } from '../ui/clipboard';
 import { createButton } from '../ui/components/button';
@@ -542,7 +553,46 @@ export function buildAppearanceCard(ctx: CardContext): {
   };
 }
 
+const PRESET_LABEL_KEYS: Record<
+  DomainQueryPresetId,
+  | 'options.domainRules.preset.youtube'
+  | 'options.domainRules.preset.google'
+  | 'options.domainRules.preset.google-docs'
+  | 'options.domainRules.preset.notion'
+> = {
+  youtube: 'options.domainRules.preset.youtube',
+  google: 'options.domainRules.preset.google',
+  'google-docs': 'options.domainRules.preset.google-docs',
+  notion: 'options.domainRules.preset.notion',
+};
+
+function isDomainRulesModeActive(mode: UrlMatchMode): boolean {
+  return mode === 'strip-tracking' || mode === 'ignore-query';
+}
+
+function utf8ByteLength(text: string): number {
+  return new TextEncoder().encode(text).byteLength;
+}
+
 export function buildMatchingCard(ctx: CardContext): HTMLElement {
+  const inactiveNote = el('p', {
+    id: 'domain-rules-inactive-note',
+    className: 'domain-rules__note',
+    text: t('options.domainRules.inactiveNote'),
+    attrs: {
+      role: 'note',
+      hidden: isDomainRulesModeActive(ctx.settings.matchMode),
+    },
+  });
+
+  const rulesBody = el('div', {
+    className: 'domain-rules__body',
+  });
+
+  const syncDomainRulesModeState = (mode: UrlMatchMode) => {
+    inactiveNote.hidden = isDomainRulesModeActive(mode);
+  };
+
   const matchRadios = el('div', { className: 'radio-group' });
   for (const opt of MATCH_MODE_OPTIONS) {
     const input = el('input', {
@@ -555,7 +605,10 @@ export function buildMatchingCard(ctx: CardContext): HTMLElement {
     });
     input.addEventListener('change', () => {
       if (input.checked) {
+        syncDomainRulesModeState(opt.value);
         void ctx.persistPatch({ matchMode: opt.value }).catch((err) => {
+          const fallback = ctx.getSettings()?.matchMode ?? ctx.settings.matchMode;
+          syncDomainRulesModeState(fallback);
           ctx.toast.show(err instanceof Error ? err.message : t('error.saveSettings'), 'error');
         });
       }
@@ -587,6 +640,344 @@ export function buildMatchingCard(ctx: CardContext): HTMLElement {
     });
   });
 
+  const getCurrentRules = (): DomainQueryRule[] =>
+    ctx.getSettings()?.domainQueryRules ?? ctx.settings.domainQueryRules;
+
+  const exceedsSyncLimit = (nextRules: DomainQueryRule[]): boolean => {
+    const base = ctx.getSettings() ?? ctx.settings;
+    const candidate: TabEchoSettings = { ...base, domainQueryRules: nextRules };
+    return utf8ByteLength(JSON.stringify(candidate)) > MAX_SYNC_SETTINGS_BYTES;
+  };
+
+  const formatParamsPillText = (keepParams: readonly string[]): string =>
+    keepParams.length > 0
+      ? t('options.domainRules.keepBadge', { params: keepParams.join(', ') })
+      : t('options.domainRules.stripAllBadge');
+
+  const presetsList = el('ul', { className: 'domain-rules__list' });
+  const customList = el('ul', { className: 'domain-rules__list' });
+  const customEmpty = el('p', {
+    className: 'domain-rules__empty',
+    text: t('options.domainRules.emptyCustom'),
+  });
+  const formError = el('p', {
+    id: 'domain-rule-error',
+    className: 'domain-rules__error',
+    attrs: { role: 'alert', hidden: true },
+  });
+
+  const showFormError = (msg: string | null) => {
+    if (msg) {
+      formError.textContent = msg;
+      formError.hidden = false;
+    } else {
+      formError.textContent = '';
+      formError.hidden = true;
+    }
+  };
+
+  const persistRules = async (
+    nextRules: DomainQueryRule[],
+    successMsg?: string
+  ): Promise<boolean> => {
+    if (exceedsSyncLimit(nextRules)) {
+      showFormError(t('options.domainRules.errorSyncQuota'));
+      return false;
+    }
+    showFormError(null);
+    await ctx.persistPatch({ domainQueryRules: nextRules }, successMsg);
+    return true;
+  };
+
+  const renderPresetRows = () => {
+    const rules = getCurrentRules();
+    const byDomain = new Map(rules.map((rule) => [rule.domain, rule]));
+    const items = DOMAIN_QUERY_PRESETS.map((preset) => {
+      const existing = byDomain.get(preset.domain);
+      const enabled = existing ? existing.enabled : false;
+      const keepParams = existing ? existing.keepParams : preset.keepParams;
+      const presetName = t(PRESET_LABEL_KEYS[preset.id]);
+
+      const toggle = el('input', {
+        id: `domain-preset-${preset.id}`,
+        className: 'switch-input',
+        attrs: {
+          type: 'checkbox',
+          role: 'switch',
+          checked: enabled,
+          'aria-label': t('options.domainRules.presetToggleAria', {
+            name: presetName,
+            domain: preset.domain,
+          }),
+        },
+      });
+
+      toggle.addEventListener('change', () => {
+        const previousRules = getCurrentRules().map((r) => ({
+          ...r,
+          keepParams: [...r.keepParams],
+        }));
+        const hasExisting = previousRules.some((r) => r.domain === preset.domain);
+        const nextRules = hasExisting
+          ? previousRules.map((r) =>
+              r.domain === preset.domain ? { ...r, enabled: toggle.checked } : r
+            )
+          : [
+              ...previousRules,
+              {
+                domain: preset.domain,
+                keepParams: [...preset.keepParams],
+                enabled: toggle.checked,
+              },
+            ];
+
+        void persistRules(nextRules).then(
+          (saved) => {
+            if (!saved) {
+              toggle.checked = !toggle.checked;
+            }
+          },
+          (err) => {
+            toggle.checked = !toggle.checked;
+            ctx.toast.show(err instanceof Error ? err.message : t('error.saveSettings'), 'error');
+          }
+        );
+      });
+
+      return el('li', { className: 'domain-rules__item' }, [
+        el('div', { className: 'domain-rules__meta' }, [
+          el('div', { className: 'domain-rules__heading' }, [
+            el('span', { className: 'domain-rules__name', text: presetName }),
+            el('span', { className: 'domain-rules__domain', text: preset.domain }),
+          ]),
+          el('span', {
+            className: 'domain-rules__pill',
+            text: formatParamsPillText(keepParams),
+          }),
+        ]),
+        toggle,
+      ]);
+    });
+    presetsList.replaceChildren(...items);
+  };
+
+  const renderCustomRows = () => {
+    const customRules = getCurrentRules().filter(
+      (rule) => getPresetIdForDomain(rule.domain) === null
+    );
+    customEmpty.hidden = customRules.length > 0;
+    customList.hidden = customRules.length === 0;
+
+    const items = customRules.map((rule, index) => {
+      const toggle = el('input', {
+        className: 'switch-input',
+        attrs: {
+          type: 'checkbox',
+          role: 'switch',
+          checked: rule.enabled,
+          'aria-label': t('options.domainRules.ruleToggleAria', { domain: rule.domain }),
+        },
+      });
+      toggle.addEventListener('change', () => {
+        const nextRules = getCurrentRules().map((r) =>
+          r.domain === rule.domain ? { ...r, enabled: toggle.checked } : r
+        );
+        void persistRules(nextRules).then(
+          (saved) => {
+            if (!saved) toggle.checked = !toggle.checked;
+          },
+          (err) => {
+            toggle.checked = !toggle.checked;
+            ctx.toast.show(err instanceof Error ? err.message : t('error.saveSettings'), 'error');
+          }
+        );
+      });
+
+      const removeBtn = createButton({
+        icon: 'trash',
+        iconSize: 13,
+        variant: 'icon',
+        size: 'xs',
+        title: t('options.domainRules.removeRuleTitle'),
+        ariaLabel: t('options.domainRules.removeRuleAria', { domain: rule.domain }),
+        className: 'domain-rules__remove',
+        onClick: () => {
+          const nextRules = getCurrentRules().filter((r) => r.domain !== rule.domain);
+          void persistRules(
+            nextRules,
+            t('options.domainRules.toastRemoved', { domain: rule.domain })
+          ).then(
+            (saved) => {
+              if (saved) {
+                renderCustomRows();
+                const remainingButtons =
+                  customList.querySelectorAll<HTMLButtonElement>('.domain-rules__remove');
+                if (remainingButtons.length > 0) {
+                  const targetIndex = Math.min(index, remainingButtons.length - 1);
+                  remainingButtons[targetIndex]?.focus({ preventScroll: true });
+                } else {
+                  domainInput.focus({ preventScroll: true });
+                }
+              }
+            },
+            (err) => {
+              ctx.toast.show(err instanceof Error ? err.message : t('error.saveSettings'), 'error');
+            }
+          );
+        },
+      });
+
+      return el('li', { className: 'domain-rules__item' }, [
+        el('div', { className: 'domain-rules__meta' }, [
+          el('div', { className: 'domain-rules__heading' }, [
+            el('span', {
+              className: 'domain-rules__domain domain-rules__domain--primary',
+              text: rule.domain,
+            }),
+          ]),
+          el('span', {
+            className: 'domain-rules__pill',
+            text: formatParamsPillText(rule.keepParams),
+          }),
+        ]),
+        el('div', { className: 'domain-rules__actions' }, [toggle, removeBtn]),
+      ]);
+    });
+    customList.replaceChildren(...items);
+  };
+
+  const resetPresetsBtn = createButton({
+    label: t('options.domainRules.resetPresetsBtn'),
+    variant: 'ghost',
+    size: 'xs',
+    onClick: () => {
+      const nextRules = resetPresetRules(getCurrentRules());
+      void persistRules(nextRules, t('options.domainRules.resetPresetsToast')).then(
+        (saved) => {
+          if (saved) {
+            renderPresetRows();
+            renderCustomRows();
+          }
+        },
+        (err) => {
+          ctx.toast.show(err instanceof Error ? err.message : t('error.saveSettings'), 'error');
+        }
+      );
+    },
+  });
+
+  const domainInput = el('input', {
+    id: 'domain-rule-domain',
+    className: 'field__input domain-rules__input',
+    attrs: {
+      type: 'text',
+      placeholder: t('options.domainRules.domainPlaceholder'),
+      'aria-label': t('options.domainRules.domainAria'),
+      'aria-describedby': 'domain-rule-hint domain-rule-error',
+      spellcheck: 'false',
+      autocomplete: 'off',
+    },
+  });
+
+  const paramsInput = el('input', {
+    id: 'domain-rule-params',
+    className: 'field__input domain-rules__input',
+    attrs: {
+      type: 'text',
+      placeholder: t('options.domainRules.paramsPlaceholder'),
+      'aria-label': t('options.domainRules.paramsAria'),
+      'aria-describedby': 'domain-rule-hint domain-rule-error',
+      spellcheck: 'false',
+      autocomplete: 'off',
+    },
+  });
+
+  const addRuleForm = el('form', { className: 'domain-rules__form' }, [
+    domainInput,
+    paramsInput,
+    createButton({
+      label: t('options.domainRules.addBtn'),
+      variant: 'secondary',
+      size: 'sm',
+      type: 'submit',
+      className: 'domain-rules__add-btn',
+    }),
+  ]);
+
+  domainInput.addEventListener('input', () => showFormError(null));
+  paramsInput.addEventListener('input', () => showFormError(null));
+
+  addRuleForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const normalizedDomain = normalizeRuleDomain(domainInput.value);
+    if (!normalizedDomain) {
+      showFormError(t('options.domainRules.errorInvalidDomain'));
+      domainInput.focus();
+      return;
+    }
+
+    const currentRules = getCurrentRules();
+    if (currentRules.some((r) => r.domain === normalizedDomain)) {
+      showFormError(t('options.domainRules.errorDuplicateDomain', { domain: normalizedDomain }));
+      domainInput.focus();
+      return;
+    }
+
+    if (currentRules.length >= MAX_DOMAIN_QUERY_RULES) {
+      showFormError(t('options.domainRules.errorLimitReached', { max: MAX_DOMAIN_QUERY_RULES }));
+      return;
+    }
+
+    const keepParams = parseKeepParamsInput(paramsInput.value);
+    const nextRules: DomainQueryRule[] = [
+      ...currentRules,
+      { domain: normalizedDomain, keepParams, enabled: true },
+    ];
+
+    void persistRules(nextRules, t('options.domainRules.toastSaved')).then(
+      (saved) => {
+        if (saved) {
+          domainInput.value = '';
+          paramsInput.value = '';
+          renderPresetRows();
+          renderCustomRows();
+          domainInput.focus();
+        }
+      },
+      (err) => {
+        ctx.toast.show(err instanceof Error ? err.message : t('error.saveSettings'), 'error');
+      }
+    );
+  });
+
+  renderPresetRows();
+  renderCustomRows();
+
+  rulesBody.append(
+    el('div', { className: 'domain-rules__group' }, [
+      el('span', {
+        className: 'domain-rules__sublabel',
+        text: t('options.domainRules.presetsLabel'),
+      }),
+      presetsList,
+    ]),
+    el('div', { className: 'domain-rules__group' }, [
+      el('span', {
+        className: 'domain-rules__sublabel',
+        text: t('options.domainRules.customLabel'),
+      }),
+      customEmpty,
+      customList,
+      addRuleForm,
+      el('p', {
+        id: 'domain-rule-hint',
+        className: 'field__hint',
+        text: t('options.domainRules.addHint'),
+      }),
+      formError,
+    ])
+  );
+
   return el('section', { className: 'options-card' }, [
     el('div', { className: 'options-card__header' }, [
       el('h2', { className: 'options-card__title', text: t('options.matching.title') }),
@@ -607,6 +998,16 @@ export function buildMatchingCard(ctx: CardContext): HTMLElement {
         attrs: { for: 'scope-select' },
       }),
       wrapSelect(scopeSelect),
+    ]),
+    el('hr', { className: 'divider' }),
+    el('div', { className: 'field domain-rules' }, [
+      el('div', { className: 'domain-rules__header' }, [
+        el('span', { className: 'field__label', text: t('options.domainRules.title') }),
+        resetPresetsBtn,
+      ]),
+      el('p', { className: 'field__hint', text: t('options.domainRules.desc') }),
+      inactiveNote,
+      rulesBody,
     ]),
   ]);
 }

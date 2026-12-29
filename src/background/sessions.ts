@@ -181,6 +181,7 @@ export async function restoreSavedSession(
 
   const settings = await loadSettings();
   const skipAlreadyOpen = options?.skipAlreadyOpen ?? settings.skipAlreadyOpenOnRestore;
+  const normalizeOptions = { domainQueryRules: settings.domainQueryRules };
 
   let targetWindowId: number | undefined;
   if (!options?.openInNewWindow) {
@@ -217,7 +218,7 @@ export async function restoreSavedSession(
         // Strict incognito isolation: never compare against or focus incognito tabs.
         if (tab.incognito === true) continue;
         if (!compareAllWindows && tab.windowId !== targetWindowId) continue;
-        const key = normalizeTabUrl(tab.url, settings.matchMode);
+        const key = normalizeTabUrl(tab.url, settings.matchMode, normalizeOptions);
         if (!key) continue;
         const existing = openTabByKey.get(key);
         const shouldReplace =
@@ -236,7 +237,7 @@ export async function restoreSavedSession(
 
     if (tabsToOpen.length === 1) {
       const single = tabsToOpen[0]!;
-      const key = normalizeTabUrl(single.url, settings.matchMode);
+      const key = normalizeTabUrl(single.url, settings.matchMode, normalizeOptions);
       const existing = key ? openTabByKey.get(key) : undefined;
       if (existing) {
         try {
@@ -257,7 +258,7 @@ export async function restoreSavedSession(
 
     filteredTabs = [];
     for (const tab of tabsToOpen) {
-      const key = normalizeTabUrl(tab.url, settings.matchMode);
+      const key = normalizeTabUrl(tab.url, settings.matchMode, normalizeOptions);
       if (!key) {
         filteredTabs.push(tab);
         continue;

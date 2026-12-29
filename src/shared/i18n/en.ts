@@ -583,12 +583,13 @@ export const EN_MESSAGES = {
     'Compares the full address character by character (ignoring scheme and host case).',
   'options.matching.ignoreHash.title': 'Ignore #hash',
   'options.matching.ignoreHash.desc':
-    'Treats links to different sections of the same page as duplicates.',
+    'Ignores #hash, leading www., and trailing slashes (/) so links to different sections of the same page match.',
   'options.matching.stripTracking.title': 'Strip tracking parameters',
   'options.matching.stripTracking.desc':
-    'Ignores #hash, utm_*, fbclid, gclid and sorts the remaining query parameters.',
+    'Ignores #hash, www., trailing /, utm_*, fbclid, gclid, sorts remaining params, and applies per-domain keep-rules.',
   'options.matching.ignoreQuery.title': 'Ignore full query string',
-  'options.matching.ignoreQuery.desc': 'Compares only hostname and path (without ?param=...).',
+  'options.matching.ignoreQuery.desc':
+    'Compares hostname and path (ignores #hash, www., trailing /, and ?param=... except enabled per-domain keep-rules).',
   'options.matching.scopeLabel': 'Duplicate detection scope',
 
   // Options: Protection card
@@ -672,6 +673,41 @@ export const EN_MESSAGES = {
   'options.shortcuts.highlightDuplicates': 'Highlight duplicates of the current tab',
   'options.shortcuts.hint': 'Shortcuts are configured on the browser shortcuts page.',
   'options.shortcuts.button': 'Change shortcuts in Chrome',
+
+  // Options: Per-domain query param keep-rules (feat/url-normalization-domain-rules)
+  'options.domainRules.title': 'Per-domain query param rules',
+  'options.domainRules.desc':
+    'Keep only specific query parameters when comparing URLs in “Strip tracking parameters” or “Ignore full query string” mode. More specific subdomains (e.g. docs.google.com) override parent domains.',
+  'options.domainRules.inactiveNote':
+    'Active in “Strip tracking parameters” and “Ignore full query string” modes. Switch URL comparison mode above to apply these rules.',
+  'options.domainRules.presetsLabel': 'Built-in presets',
+  'options.domainRules.resetPresetsBtn': 'Reset presets',
+  'options.domainRules.resetPresetsToast': 'Reset built-in domain rules to defaults',
+  'options.domainRules.preset.youtube': 'YouTube',
+  'options.domainRules.preset.google': 'Google Search',
+  'options.domainRules.preset.google-docs': 'Google Docs & Sheets',
+  'options.domainRules.preset.notion': 'Notion',
+  'options.domainRules.presetToggleAria': 'Enable query param rule for {name} ({domain})',
+  'options.domainRules.customLabel': 'Custom rules',
+  'options.domainRules.domainPlaceholder': 'example.com',
+  'options.domainRules.domainAria': 'Domain for custom query param rule',
+  'options.domainRules.paramsPlaceholder': 'id, page, sort (empty = strip all)',
+  'options.domainRules.paramsAria': 'Query parameters to keep (comma or space separated)',
+  'options.domainRules.addBtn': 'Add rule',
+  'options.domainRules.addHint':
+    'Enter a domain and comma- or space-separated parameter names. Leave parameters empty to ignore the entire query string for that domain.',
+  'options.domainRules.keepBadge': 'Keep: {params}',
+  'options.domainRules.stripAllBadge': 'Strip all params',
+  'options.domainRules.ruleToggleAria': 'Enable rule for {domain}',
+  'options.domainRules.removeRuleAria': 'Remove rule for {domain}',
+  'options.domainRules.removeRuleTitle': 'Remove rule',
+  'options.domainRules.emptyCustom': 'No custom rules yet.',
+  'options.domainRules.errorInvalidDomain': 'Enter a valid domain (e.g. example.com).',
+  'options.domainRules.errorDuplicateDomain': 'A rule for {domain} already exists.',
+  'options.domainRules.errorLimitReached': 'Limit reached (max. {max} domain rules).',
+  'options.domainRules.errorSyncQuota': 'Rules exceed Chrome sync storage limit (max. 8 KB).',
+  'options.domainRules.toastSaved': 'Domain query rule saved',
+  'options.domainRules.toastRemoved': 'Removed rule for {domain}',
 } as const;
 
 export const EN_PLURALS = {

@@ -1,6 +1,7 @@
 import {
   SESSION_UNDO_KEY,
   type ClosedTabRecord,
+  type NormalizeUrlOptions,
   type RestoreClosedTabsResult,
   type TabSnapshot,
   type UndoBatch,
@@ -128,7 +129,8 @@ function pruneExpiredRestoredTabs(now: number): void {
 export function isRecentlyRestoredTab(
   tabId: number,
   currentUrl?: string,
-  matchMode?: UrlMatchMode
+  matchMode?: UrlMatchMode,
+  options?: NormalizeUrlOptions
 ): boolean {
   if (restoringCount > 0) return true;
   const now = Date.now();
@@ -136,7 +138,10 @@ export function isRecentlyRestoredTab(
   const entry = recentlyRestoredTabs.get(tabId);
   if (!entry || entry.expiresAt <= now) return false;
   if (currentUrl !== undefined && matchMode !== undefined) {
-    return normalizeTabUrl(entry.url, matchMode) === normalizeTabUrl(currentUrl, matchMode);
+    return (
+      normalizeTabUrl(entry.url, matchMode, options) ===
+      normalizeTabUrl(currentUrl, matchMode, options)
+    );
   }
   return true;
 }

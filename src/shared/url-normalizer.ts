@@ -1,4 +1,5 @@
-import type { UrlMatchMode } from './types';
+import { applyDomainQueryRule, findMatchingDomainRule, stripWwwPrefix } from './domain-rules';
+import type { NormalizeUrlOptions, UrlMatchMode } from './types';
 
 export const TRACKING_PARAMS = new Set<string>([
   'fbclid',
@@ -29,7 +30,11 @@ const IGNORED_URLS = new Set<string>([
   'chrome://new-tab-page/',
 ]);
 
-export function normalizeTabUrl(rawUrl: string, mode: UrlMatchMode): string | null {
+export function normalizeTabUrl(
+  rawUrl: string,
+  mode: UrlMatchMode,
+  options?: NormalizeUrlOptions
+): string | null {
   const trimmed = rawUrl.trim();
   if (!trimmed) return null;
 
@@ -67,6 +72,20 @@ export function normalizeTabUrl(rawUrl: string, mode: UrlMatchMode): string | nu
     return null;
   }
 
+  const isHttp =
+    (parsed.protocol === 'http:' || parsed.protocol === 'https:') && parsed.origin !== 'null';
+
+  if (isHttp) {
+    const lowerHost = parsed.hostname.toLowerCase();
+    const strippedHost = stripWwwPrefix(lowerHost);
+    if (strippedHost !== parsed.hostname) {
+      parsed.hostname = strippedHost;
+    }
+    if (parsed.pathname.length > 1 && parsed.pathname.endsWith('/')) {
+      parsed.pathname = parsed.pathname.slice(0, -1);
+    }
+  }
+
   if (mode === 'ignore-hash') {
     parsed.hash = '';
     return parsed.toString();
@@ -74,6 +93,13 @@ export function normalizeTabUrl(rawUrl: string, mode: UrlMatchMode): string | nu
 
   if (mode === 'strip-tracking') {
     parsed.hash = '';
+    const matchedRule = isHttp
+      ? findMatchingDomainRule(parsed.hostname, options?.domainQueryRules)
+      : null;
+    if (matchedRule) {
+      applyDomainQueryRule(parsed.searchParams, matchedRule);
+      return parsed.toString();
+    }
     const keysToDelete: string[] = [];
     for (const key of parsed.searchParams.keys()) {
       const lowerKey = key.toLowerCase();
@@ -89,16 +115,25 @@ export function normalizeTabUrl(rawUrl: string, mode: UrlMatchMode): string | nu
   }
 
   // ignore-query
-  parsed.search = '';
   parsed.hash = '';
   if (parsed.origin === 'null') {
+    parsed.search = '';
     return parsed.toString();
+  }
+  const matchedRule = isHttp
+    ? findMatchingDomainRule(parsed.hostname, options?.domainQueryRules)
+    : null;
+  if (matchedRule) {
+    applyDomainQueryRule(parsed.searchParams, matchedRule);
+  } else {
+    parsed.search = '';
   }
   const pathname =
     parsed.pathname.length > 1 && parsed.pathname.endsWith('/')
       ? parsed.pathname.slice(0, -1)
       : parsed.pathname;
-  return `${parsed.origin}${pathname}`;
+  const query = parsed.searchParams.toString();
+  return `${parsed.origin}${pathname}${query ? `?${query}` : ''}`;
 }
 
 export function extractHostname(rawUrl: string): string {
@@ -106,7 +141,7 @@ export function extractHostname(rawUrl: string): string {
   try {
     const parsed = new URL(rawUrl);
     if (parsed.hostname) {
-      return parsed.hostname.toLowerCase().replace(/^www\./, '');
+      return stripWwwPrefix(parsed.hostname.toLowerCase());
     }
     return parsed.protocol.replace(/:$/, '');
   } catch {
@@ -184,11 +219,7 @@ export function isDomainWhitelisted(rawUrl: string, whitelist: string[]): boolea
   if (!hostname) return false;
 
   for (const rawEntry of whitelist) {
-    const entry = rawEntry
-      .trim()
-      .toLowerCase()
-      .replace(/^www\./, '')
-      .replace(/\.$/, '');
+    const entry = stripWwwPrefix(rawEntry.trim().toLowerCase().replace(/\.$/, ''));
     if (!entry) continue;
     if (hostname === entry || hostname.endsWith(`.${entry}`)) {
       return true;
@@ -200,7 +231,7 @@ export function isDomainWhitelisted(rawUrl: string, whitelist: string[]): boolea
 export function formatDisplayUrl(rawUrl: string, maxLength = 72): string {
   try {
     const parsed = new URL(rawUrl);
-    const host = parsed.hostname.replace(/^www\./, '');
+    const host = stripWwwPrefix(parsed.hostname.toLowerCase());
     const rest = `${parsed.pathname === '/' ? '' : parsed.pathname}${parsed.search}${parsed.hash}`;
     const full = host ? `${host}${rest}` : rawUrl;
     return full.length > maxLength ? `${full.slice(0, maxLength - 1)}…` : full;
