@@ -1327,6 +1327,12 @@ html.density-compact .saved-card__groups {
   .bulk-bar__btn-label--collapsible-xs {
     display: none;
   }
+
+  .stale-threshold__btn {
+    padding: 0 5px;
+    gap: 4px;
+    font-size: 11px;
+  }
 }
 
 /* Stale tabs view */
