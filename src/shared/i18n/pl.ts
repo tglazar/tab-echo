@@ -867,7 +867,6 @@ export const PL_MESSAGES: Record<keyof typeof EN_MESSAGES, string> = {
   'options.tester.urlBLabel': 'URL 2 (opcjonalne porównanie)',
   'options.tester.urlBPlaceholder': 'https://youtube.com/watch?v=abc123#comments',
   'options.tester.resultAria': 'Podgląd normalizacji URL',
-  'options.tester.normalizedLabel': 'Znormalizowany:',
   'options.tester.matchedRule': 'Reguła: {domain}',
   'options.tester.keptParams': 'Zachowane: {params}',
   'options.tester.strippedParams': 'Usunięte: {params}',

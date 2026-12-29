@@ -22,6 +22,10 @@ describe('inspectSingleUrl', () => {
     const invalid = inspectSingleUrl('not a url', 'ignore-hash', defaultRules);
     expect(invalid.status).toBe('invalid');
     expect(invalid.normalizedUrl).toBeNull();
+
+    const invalidExact = inspectSingleUrl('not a url', 'exact', defaultRules);
+    expect(invalidExact.status).toBe('invalid');
+    expect(invalidExact.normalizedUrl).toBeNull();
   });
 
   it('reports kept and stripped params for default tracking stripping', () => {

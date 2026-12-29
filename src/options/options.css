@@ -1180,8 +1180,8 @@ legend.field__label {
 
 .url-tester__verdict--different,
 .url-tester__verdict--invalid {
-  background: color-mix(in srgb, var(--danger) 12%, var(--surface));
-  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 10%, var(--surface));
+  color: light-dark(#b80012, var(--danger));
 }
 
 .url-tester__verdict--single {

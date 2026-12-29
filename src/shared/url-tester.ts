@@ -96,22 +96,11 @@ export function inspectSingleUrl(
     parsed = null;
   }
 
-  if (normalizedUrl === null) {
+  if (normalizedUrl === null || !parsed) {
     return {
       rawUrl,
       normalizedUrl: null,
       status: parsed ? 'ignored' : 'invalid',
-      matchedRule: null,
-      keptParams: [],
-      strippedParams: [],
-    };
-  }
-
-  if (!parsed) {
-    return {
-      rawUrl,
-      normalizedUrl,
-      status: 'ok',
       matchedRule: null,
       keptParams: [],
       strippedParams: [],

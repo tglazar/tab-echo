@@ -850,7 +850,6 @@ export const EN_MESSAGES = {
   'options.tester.urlBLabel': 'URL 2 (optional comparison)',
   'options.tester.urlBPlaceholder': 'https://youtube.com/watch?v=abc123#comments',
   'options.tester.resultAria': 'URL normalization preview',
-  'options.tester.normalizedLabel': 'Normalized:',
   'options.tester.matchedRule': 'Rule: {domain}',
   'options.tester.keptParams': 'Kept: {params}',
   'options.tester.strippedParams': 'Stripped: {params}',
