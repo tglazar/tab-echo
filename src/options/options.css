@@ -830,6 +830,20 @@ legend.field__label {
   background: var(--surface-alt);
 }
 
+.domain-rules__item--editing {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+}
+
+.domain-rules__item-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-inline-size: 0;
+}
+
 .domain-rules__meta {
   min-inline-size: 0;
   flex: 1;
@@ -877,6 +891,39 @@ legend.field__label {
   font-size: 11px;
   line-height: 1.45;
   overflow-wrap: anywhere;
+}
+
+.domain-rules__pill--modified {
+  background: color-mix(in srgb, var(--brand) 12%, var(--surface));
+  color: var(--brand-ink);
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.domain-rules__preset-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.domain-rules__preset-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+}
+
+.domain-rules__preset-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.domain-rules__edit:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text);
 }
 
 .domain-rules__actions {
@@ -940,6 +987,14 @@ legend.field__label {
   .domain-rules__add-btn {
     justify-self: start;
   }
+
+  .domain-rules__preset-controls {
+    grid-template-columns: 1fr;
+  }
+
+  .domain-rules__preset-actions {
+    justify-self: start;
+  }
 }
 
 @media (max-width: 560px) {
@@ -950,6 +1005,14 @@ legend.field__label {
   .domain-rules__add-btn {
     justify-self: start;
   }
+
+  .domain-rules__preset-controls {
+    grid-template-columns: 1fr;
+  }
+
+  .domain-rules__preset-actions {
+    justify-self: start;
+  }
 }
 
 @media (forced-colors: active) {
@@ -957,5 +1020,9 @@ legend.field__label {
   .domain-rules__item,
   .domain-rules__pill {
     border-color: ButtonText;
+  }
+
+  .domain-rules__pill--modified {
+    border-color: Highlight;
   }
 }

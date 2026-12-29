@@ -1,9 +1,11 @@
 import {
   DOMAIN_QUERY_PRESETS,
   getPresetIdForDomain,
+  isPresetRuleModified,
   normalizeRuleDomain,
   parseKeepParamsInput,
   resetPresetRules,
+  updateDomainQueryRuleParams,
 } from '../shared/domain-rules';
 import {
   MAX_IMPORT_FILE_BYTES,
@@ -690,13 +692,25 @@ export function buildMatchingCard(ctx: CardContext): HTMLElement {
     return true;
   };
 
-  const renderPresetRows = () => {
+  let editingPresetId: DomainQueryPresetId | null = null;
+
+  const focusPresetEditButton = (presetId: DomainQueryPresetId) => {
+    const btn = presetsList.querySelector<HTMLButtonElement>(`[data-preset-edit="${presetId}"]`);
+    btn?.focus({ preventScroll: true });
+  };
+
+  const renderPresetRows = (options?: {
+    focusEditInput?: boolean;
+    restoreEditBtnFor?: DomainQueryPresetId;
+  }) => {
     const rules = getCurrentRules();
     const byDomain = new Map(rules.map((rule) => [rule.domain, rule]));
     const items = DOMAIN_QUERY_PRESETS.map((preset) => {
       const existing = byDomain.get(preset.domain);
       const enabled = existing ? existing.enabled : false;
       const keepParams = existing ? existing.keepParams : preset.keepParams;
+      const isModified = isPresetRuleModified(existing, preset);
+      const isEditing = editingPresetId === preset.id;
       const presetName = t(PRESET_LABEL_KEYS[preset.id]);
 
       const toggle = el('input', {
@@ -745,21 +759,186 @@ export function buildMatchingCard(ctx: CardContext): HTMLElement {
         );
       });
 
-      return el('li', { className: 'domain-rules__item' }, [
-        el('div', { className: 'domain-rules__meta' }, [
-          el('div', { className: 'domain-rules__heading' }, [
-            el('span', { className: 'domain-rules__name', text: presetName }),
-            el('span', { className: 'domain-rules__domain', text: preset.domain }),
-          ]),
+      const editBtn = createButton({
+        icon: 'pencil',
+        iconSize: 13,
+        variant: 'icon',
+        size: 'xs',
+        title: t('options.domainRules.editPresetTitle'),
+        ariaLabel: t('options.domainRules.editPresetAria', {
+          name: presetName,
+          domain: preset.domain,
+        }),
+        className: 'domain-rules__edit',
+        onClick: () => {
+          if (editingPresetId === preset.id) {
+            editingPresetId = null;
+            renderPresetRows({ restoreEditBtnFor: preset.id });
+            return;
+          }
+          editingPresetId = preset.id;
+          renderPresetRows({ focusEditInput: true });
+        },
+      });
+      editBtn.dataset.presetEdit = preset.id;
+      editBtn.setAttribute('aria-expanded', String(isEditing));
+
+      const headingChildren: HTMLElement[] = [
+        el('span', { className: 'domain-rules__name', text: presetName }),
+        el('span', { className: 'domain-rules__domain', text: preset.domain }),
+      ];
+      if (isModified) {
+        headingChildren.push(
+          el('span', {
+            className: 'domain-rules__pill domain-rules__pill--modified',
+            text: t('options.domainRules.modifiedBadge'),
+          })
+        );
+      }
+
+      const rowMetaChildren: HTMLElement[] = [
+        el('div', { className: 'domain-rules__heading' }, headingChildren),
+      ];
+      if (!isEditing) {
+        rowMetaChildren.push(
           el('span', {
             className: 'domain-rules__pill',
             text: formatParamsPillText(keepParams),
+          })
+        );
+      }
+
+      const rowHeader = el('div', { className: 'domain-rules__item-row' }, [
+        el('div', { className: 'domain-rules__meta' }, rowMetaChildren),
+        el('div', { className: 'domain-rules__actions' }, [editBtn, toggle]),
+      ]);
+
+      if (!isEditing) {
+        return el('li', { className: 'domain-rules__item' }, [rowHeader]);
+      }
+
+      const presetErrorId = `domain-preset-error-${preset.id}`;
+      const presetError = el('p', {
+        id: presetErrorId,
+        className: 'domain-rules__error',
+        attrs: { role: 'alert', hidden: true },
+      });
+
+      const showPresetError = (msg: string | null) => {
+        if (msg) {
+          presetError.textContent = msg;
+          presetError.hidden = false;
+        } else {
+          presetError.textContent = '';
+          presetError.hidden = true;
+        }
+      };
+
+      const editInput = el('input', {
+        id: `domain-preset-input-${preset.id}`,
+        className: 'field__input domain-rules__input',
+        attrs: {
+          type: 'text',
+          placeholder: t('options.domainRules.paramsPlaceholder'),
+          'aria-label': t('options.domainRules.editPresetInputAria', {
+            name: presetName,
+            domain: preset.domain,
           }),
+          'aria-describedby': presetErrorId,
+          spellcheck: 'false',
+          autocomplete: 'off',
+        },
+      });
+      editInput.value = keepParams.join(', ');
+      editInput.addEventListener('input', () => showPresetError(null));
+
+      const cancelEdit = () => {
+        editingPresetId = null;
+        renderPresetRows({ restoreEditBtnFor: preset.id });
+      };
+
+      const editForm = el('form', { className: 'domain-rules__preset-form' }, [
+        el('div', { className: 'domain-rules__preset-controls' }, [
+          editInput,
+          el('div', { className: 'domain-rules__preset-actions' }, [
+            createButton({
+              label: t('options.domainRules.savePresetBtn'),
+              variant: 'primary',
+              size: 'xs',
+              type: 'submit',
+            }),
+            createButton({
+              label: t('options.domainRules.cancelPresetBtn'),
+              variant: 'ghost',
+              size: 'xs',
+              onClick: cancelEdit,
+            }),
+          ]),
         ]),
-        toggle,
+        presetError,
+      ]);
+
+      editForm.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          cancelEdit();
+        }
+      });
+
+      editForm.addEventListener('submit', (event) => {
+        event.preventDefault();
+        const currentRules = getCurrentRules();
+        const currentExisting = currentRules.find((r) => r.domain === preset.domain);
+        if (!currentExisting && currentRules.length >= MAX_DOMAIN_QUERY_RULES) {
+          showPresetError(
+            t('options.domainRules.errorLimitReached', { max: MAX_DOMAIN_QUERY_RULES })
+          );
+          return;
+        }
+        const parsedParams = parseKeepParamsInput(editInput.value);
+        const nextRules = updateDomainQueryRuleParams(
+          currentRules,
+          preset.domain,
+          parsedParams,
+          currentExisting ? currentExisting.enabled : false
+        );
+        if (exceedsSyncLimit(nextRules)) {
+          showPresetError(t('options.domainRules.errorSyncQuota'));
+          return;
+        }
+        showPresetError(null);
+        void ctx
+          .persistPatch(
+            { domainQueryRules: nextRules },
+            t('options.domainRules.toastUpdated', { name: presetName })
+          )
+          .then(
+            () => {
+              editingPresetId = null;
+              renderPresetRows({ restoreEditBtnFor: preset.id });
+            },
+            (err) => {
+              ctx.toast.show(err instanceof Error ? err.message : t('error.saveSettings'), 'error');
+            }
+          );
+      });
+
+      return el('li', { className: 'domain-rules__item domain-rules__item--editing' }, [
+        rowHeader,
+        editForm,
       ]);
     });
+
     presetsList.replaceChildren(...items);
+    if (options?.focusEditInput && editingPresetId) {
+      const editInput = presetsList.querySelector<HTMLInputElement>(
+        `#domain-preset-input-${editingPresetId}`
+      );
+      editInput?.focus({ preventScroll: true });
+      editInput?.select();
+    } else if (options?.restoreEditBtnFor) {
+      focusPresetEditButton(options.restoreEditBtnFor);
+    }
   };
 
   const renderCustomRows = () => {
@@ -856,6 +1035,7 @@ export function buildMatchingCard(ctx: CardContext): HTMLElement {
       void persistRules(nextRules, t('options.domainRules.resetPresetsToast')).then(
         (saved) => {
           if (saved) {
+            editingPresetId = null;
             renderPresetRows();
             renderCustomRows();
           }

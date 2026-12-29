@@ -183,6 +183,78 @@ export function applyDomainQueryRule(searchParams: URLSearchParams, rule: Domain
   searchParams.sort();
 }
 
+export function isPresetRuleModified(
+  rule: DomainQueryRule | undefined,
+  preset: DomainQueryPreset
+): boolean {
+  if (!rule) return false;
+
+  const normalizeSet = (params: readonly string[]): Set<string> => {
+    const set = new Set<string>();
+    for (const raw of params) {
+      const normalized = normalizeSingleParam(raw);
+      if (normalized) set.add(normalized);
+    }
+    return set;
+  };
+
+  const ruleSet = normalizeSet(rule.keepParams);
+  const presetSet = normalizeSet(preset.keepParams);
+  if (ruleSet.size !== presetSet.size) return true;
+  for (const param of ruleSet) {
+    if (!presetSet.has(param)) return true;
+  }
+  return false;
+}
+
+export function updateDomainQueryRuleParams(
+  rules: readonly DomainQueryRule[],
+  domain: string,
+  keepParams: readonly string[],
+  defaultEnabled = true
+): DomainQueryRule[] {
+  const cloned = rules.map((rule) => ({
+    ...rule,
+    keepParams: [...rule.keepParams],
+  }));
+  const normalizedDomain = normalizeRuleDomain(domain);
+  if (!normalizedDomain) return cloned;
+
+  const uniqueParams = new Set<string>();
+  for (const raw of keepParams) {
+    const param = normalizeSingleParam(raw);
+    if (param) {
+      uniqueParams.add(param);
+      if (uniqueParams.size >= MAX_KEEP_PARAMS_PER_RULE) break;
+    }
+  }
+  const normalizedParams = Array.from(uniqueParams);
+
+  const existingIndex = cloned.findIndex(
+    (rule) => normalizeRuleDomain(rule.domain) === normalizedDomain
+  );
+  if (existingIndex !== -1) {
+    const existing = cloned[existingIndex]!;
+    cloned[existingIndex] = {
+      domain: normalizedDomain,
+      keepParams: normalizedParams,
+      enabled: existing.enabled,
+    };
+    return cloned;
+  }
+
+  if (cloned.length >= MAX_DOMAIN_QUERY_RULES) {
+    return cloned;
+  }
+
+  cloned.push({
+    domain: normalizedDomain,
+    keepParams: normalizedParams,
+    enabled: defaultEnabled,
+  });
+  return cloned;
+}
+
 export function resetPresetRules(currentRules: readonly DomainQueryRule[]): DomainQueryRule[] {
   const customRules = currentRules
     .filter((rule) => getPresetIdForDomain(rule.domain) === null)
