@@ -8,7 +8,7 @@ import {
   isProtectedTab,
   normalizeDomainKey,
 } from '../shared/dedup';
-import { pickGroupColor, planDomainGroups } from '../shared/domain-grouping';
+import { GROUP_COLORS, pickGroupColor, planDomainGroups } from '../shared/domain-grouping';
 import { resolveLocale, t, tCount } from '../shared/i18n';
 import { isTabDiscardable } from '../shared/selection';
 import { loadSettings } from '../shared/settings';
@@ -24,6 +24,8 @@ import type {
   PopupStatePayload,
   SaveSessionResult,
   SetTabsPinnedResult,
+  TabGroupColor,
+  TabGroupSnapshot,
   TabSnapshot,
   UngroupAllResult,
 } from '../shared/types';
@@ -62,6 +64,32 @@ function filterTabsByProfile(tabs: TabSnapshot[], isIncognito: boolean): TabSnap
   return tabs.filter((tab) => Boolean(tab.incognito) === isIncognito);
 }
 
+const VALID_GROUP_COLORS = new Set<string>(GROUP_COLORS);
+
+async function queryVisibleTabGroups(
+  visibleWindowIds: ReadonlySet<number>
+): Promise<TabGroupSnapshot[]> {
+  if (visibleWindowIds.size === 0 || !chrome.tabGroups?.query) return [];
+  try {
+    const rawGroups = await chrome.tabGroups.query({});
+    const snapshots: TabGroupSnapshot[] = [];
+    for (const group of rawGroups) {
+      if (!visibleWindowIds.has(group.windowId)) continue;
+      const color: TabGroupColor = VALID_GROUP_COLORS.has(group.color) ? group.color : 'grey';
+      snapshots.push({
+        id: group.id,
+        windowId: group.windowId,
+        title: (group.title ?? '').trim(),
+        color,
+        collapsed: Boolean(group.collapsed),
+      });
+    }
+    return snapshots;
+  } catch {
+    return [];
+  }
+}
+
 export async function buildPopupState(requestedWindowId?: number): Promise<PopupStatePayload> {
   const settings = await loadSettings();
   const currentWindowId =
@@ -89,10 +117,12 @@ export async function buildPopupState(requestedWindowId?: number): Promise<Popup
           (tab) => scopedWindowId === undefined || tab.windowId === scopedWindowId
         );
 
-  const [undoBatches, savedSessions, ignoredRecords] = await Promise.all([
+  const visibleWindowIds = new Set(visibleTabs.map((tab) => tab.windowId));
+  const [undoBatches, savedSessions, ignoredRecords, tabGroups] = await Promise.all([
     getUndoBatches(isIncognitoWindow),
     getSavedSessions(),
     getIgnoredGroups(isIncognitoWindow),
+    queryVisibleTabGroups(visibleWindowIds),
   ]);
 
   const ignoredKeySet = new Set(ignoredRecords.map((rec) => rec.key));
@@ -134,6 +164,7 @@ export async function buildPopupState(requestedWindowId?: number): Promise<Popup
     undoBatches,
     savedSessions,
     ignoredGroups,
+    tabGroups,
   };
 }
 

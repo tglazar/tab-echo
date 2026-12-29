@@ -886,6 +886,19 @@ export const PL_MESSAGES: Record<keyof typeof EN_MESSAGES, string> = {
   'tab.copyUrlAria': 'Kopiuj adres URL karty {title}',
   'toast.copiedUrl': 'Skopiowano adres URL do schowka',
   'toast.sleptTab': 'Karta została uśpiona',
+
+  // Collapsible window/tab groups and Side Panel keyboard hints
+  'allGroup.unnamed': 'Grupa bez nazwy',
+  'allGroup.expandWindow': 'Rozwiń {label} ({count})',
+  'allGroup.collapseWindow': 'Zwiń {label} ({count})',
+  'allGroup.expandGroup': 'Rozwiń grupę {label} ({count})',
+  'allGroup.collapseGroup': 'Zwiń grupę {label} ({count})',
+  'allGroup.sleepGroupTitle': 'Uśpij {count} w tej grupie',
+  'allGroup.sleepGroupAria': 'Uśpij {count} w grupie {label}',
+  'popup.kbdHints.switch': 'Przejdź',
+  'popup.kbdHints.select': 'Zaznacz',
+  'popup.kbdHints.search': 'Szukaj',
+  'popup.kbdHints.commands': 'Komendy',
 };
 
 export const PL_PLURALS: Record<keyof typeof EN_PLURALS, PluralForms> = {

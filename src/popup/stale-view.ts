@@ -248,9 +248,9 @@ export function buildStalePresetControls(params: BuildStalePresetControlsParams)
     label: closeCount > 0 ? `${t('stale.closeBtn')} (${closeCount})` : t('stale.closeBtn'),
     icon: 'trash',
     iconSize: 13,
-    variant: 'danger',
+    variant: 'ghost',
     size: 'xs',
-    className: 'stale-actions__btn',
+    className: 'stale-actions__btn stale-actions__btn--close',
     disabled: busy || closeCount === 0,
     title:
       closeCount > 0

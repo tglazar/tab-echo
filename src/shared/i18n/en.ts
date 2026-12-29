@@ -869,6 +869,19 @@ export const EN_MESSAGES = {
   'tab.copyUrlAria': 'Copy URL of {title}',
   'toast.copiedUrl': 'Copied URL to clipboard',
   'toast.sleptTab': 'Tab put to sleep',
+
+  // Collapsible window/tab groups and Side Panel keyboard hints
+  'allGroup.unnamed': 'Untitled group',
+  'allGroup.expandWindow': 'Expand {label} ({count})',
+  'allGroup.collapseWindow': 'Collapse {label} ({count})',
+  'allGroup.expandGroup': 'Expand group {label} ({count})',
+  'allGroup.collapseGroup': 'Collapse group {label} ({count})',
+  'allGroup.sleepGroupTitle': 'Sleep {count} in this group',
+  'allGroup.sleepGroupAria': 'Sleep {count} in group {label}',
+  'popup.kbdHints.switch': 'Switch',
+  'popup.kbdHints.select': 'Select',
+  'popup.kbdHints.search': 'Search',
+  'popup.kbdHints.commands': 'Commands',
 } as const;
 
 export const EN_PLURALS = {

@@ -1,0 +1,252 @@
+import { isProtectedTab } from '../shared/dedup';
+import type { TabFuzzyMatch } from '../shared/fuzzy';
+import { t, tCount } from '../shared/i18n';
+import { isTabDiscardable } from '../shared/selection';
+import type { TabEchoSettings, TabGroupSnapshot } from '../shared/types';
+import { createButton } from '../ui/components/button';
+import { createIcon, el } from '../ui/components/dom';
+
+export interface AllTabGroupBlock {
+  kind: 'group';
+  group: TabGroupSnapshot;
+  matches: TabFuzzyMatch[];
+  sleepableIds: number[];
+}
+
+export interface AllUngroupedBlock {
+  kind: 'ungrouped';
+  matches: TabFuzzyMatch[];
+}
+
+export type AllGroupBlock = AllTabGroupBlock | AllUngroupedBlock;
+
+export interface AllWindowSection {
+  windowId: number;
+  matches: TabFuzzyMatch[];
+  blocks: AllGroupBlock[];
+}
+
+export function buildAllViewSections(
+  matches: readonly TabFuzzyMatch[],
+  tabGroups: readonly TabGroupSnapshot[] | undefined,
+  currentWindowId: number,
+  settings?: TabEchoSettings
+): AllWindowSection[] {
+  const byWindow = new Map<number, TabFuzzyMatch[]>();
+  for (const match of matches) {
+    const list = byWindow.get(match.tab.windowId);
+    if (list) list.push(match);
+    else byWindow.set(match.tab.windowId, [match]);
+  }
+
+  const groupMetaByWindow = new Map<number, Map<number, TabGroupSnapshot>>();
+  for (const group of tabGroups ?? []) {
+    let winMap = groupMetaByWindow.get(group.windowId);
+    if (!winMap) {
+      winMap = new Map();
+      groupMetaByWindow.set(group.windowId, winMap);
+    }
+    winMap.set(group.id, group);
+  }
+
+  const sortedWindowIds = Array.from(byWindow.keys()).sort((a, b) => {
+    if (a === currentWindowId) return -1;
+    if (b === currentWindowId) return 1;
+    return a - b;
+  });
+
+  return sortedWindowIds.map((windowId) => {
+    const winMatches = byWindow.get(windowId) ?? [];
+    const winGroupMeta = groupMetaByWindow.get(windowId);
+    const blocks: AllGroupBlock[] = [];
+    const groupBlockById = new Map<number, AllTabGroupBlock>();
+
+    for (const match of winMatches) {
+      const groupId = match.tab.groupId;
+      const meta = groupId > -1 ? winGroupMeta?.get(groupId) : undefined;
+      if (meta) {
+        let block = groupBlockById.get(meta.id);
+        if (!block) {
+          block = {
+            kind: 'group',
+            group: meta,
+            matches: [],
+            sleepableIds: [],
+          };
+          groupBlockById.set(meta.id, block);
+          blocks.push(block);
+        }
+        block.matches.push(match);
+        if (isTabDiscardable(match.tab) && (!settings || !isProtectedTab(match.tab, settings))) {
+          block.sleepableIds.push(match.tab.id);
+        }
+        continue;
+      }
+
+      const prev = blocks[blocks.length - 1];
+      if (prev && prev.kind === 'ungrouped') {
+        prev.matches.push(match);
+      } else {
+        blocks.push({ kind: 'ungrouped', matches: [match] });
+      }
+    }
+
+    return {
+      windowId,
+      matches: winMatches,
+      blocks,
+    };
+  });
+}
+
+export function getVisibleAllTabIds(
+  sections: readonly AllWindowSection[],
+  collapsedWindowIds: ReadonlySet<number>,
+  collapsedTabGroupIds: ReadonlySet<number>,
+  autoExpand: boolean
+): number[] {
+  const showWindowCollapse = sections.length > 1;
+  const ids: number[] = [];
+
+  for (const section of sections) {
+    if (showWindowCollapse && !autoExpand && collapsedWindowIds.has(section.windowId)) {
+      continue;
+    }
+    for (const block of section.blocks) {
+      if (block.kind === 'group' && !autoExpand && collapsedTabGroupIds.has(block.group.id)) {
+        continue;
+      }
+      for (const match of block.matches) {
+        ids.push(match.tab.id);
+      }
+    }
+  }
+
+  return ids;
+}
+
+export interface CollapsibleWindowHeaderOptions {
+  windowId: number;
+  label: string;
+  count: number;
+  collapsed: boolean;
+  actions?: HTMLElement | null;
+  onToggle: (windowId: number) => void;
+}
+
+export function createCollapsibleWindowHeader(
+  options: CollapsibleWindowHeaderOptions
+): HTMLElement {
+  const { windowId, label, count, collapsed, actions, onToggle } = options;
+  const countLabel = tCount(count, 'tabNom');
+  const toggleBtn = el(
+    'button',
+    {
+      className: 'collapsible-header__toggle',
+      attrs: {
+        type: 'button',
+        'aria-expanded': String(!collapsed),
+        'aria-label': collapsed
+          ? t('allGroup.expandWindow', { label, count: countLabel })
+          : t('allGroup.collapseWindow', { label, count: countLabel }),
+        'data-all-window-toggle': windowId,
+      },
+    },
+    [
+      el('span', { className: 'collapsible-header__chevron', attrs: { 'aria-hidden': 'true' } }, [
+        createIcon('chevron-down', 13),
+      ]),
+      el('span', { className: 'collapsible-header__label', text: `${label} (${count})` }),
+    ]
+  );
+  toggleBtn.addEventListener('click', () => onToggle(windowId));
+
+  return el('div', { className: 'section-header collapsible-header' }, [
+    el('h2', { className: 'section-header__title collapsible-header__heading' }, [toggleBtn]),
+    actions ?? null,
+  ]);
+}
+
+export interface CollapsibleGroupHeaderOptions {
+  group: TabGroupSnapshot;
+  count: number;
+  collapsed: boolean;
+  sleepableIds: number[];
+  busy: boolean;
+  onToggle: (groupId: number) => void;
+  onSleepGroup: (tabIds: number[]) => void;
+}
+
+export function createCollapsibleGroupHeader(options: CollapsibleGroupHeaderOptions): HTMLElement {
+  const { group, count, collapsed, sleepableIds, busy, onToggle, onSleepGroup } = options;
+  const groupTitle = group.title || t('allGroup.unnamed');
+  const colorLabel = t(`saved.group.color.${group.color}`);
+  const countLabel = tCount(count, 'tabNom');
+
+  const toggleBtn = el(
+    'button',
+    {
+      className: 'tab-group-header__toggle',
+      attrs: {
+        type: 'button',
+        'aria-expanded': String(!collapsed),
+        'aria-label': collapsed
+          ? t('allGroup.expandGroup', {
+              label: group.title ? groupTitle : `${groupTitle}, ${colorLabel}`,
+              count: countLabel,
+            })
+          : t('allGroup.collapseGroup', {
+              label: group.title ? groupTitle : `${groupTitle}, ${colorLabel}`,
+              count: countLabel,
+            }),
+        'data-all-group-toggle': group.id,
+      },
+    },
+    [
+      el('span', { className: 'collapsible-header__chevron', attrs: { 'aria-hidden': 'true' } }, [
+        createIcon('chevron-down', 12),
+      ]),
+      el('span', {
+        className: `tab-group-header__dot tab-group-header__dot--${group.color}`,
+        attrs: { 'aria-hidden': 'true' },
+      }),
+      el('span', { className: 'tab-group-header__title', text: groupTitle }),
+      !group.title ? el('span', { className: 'visually-hidden', text: `, ${colorLabel}` }) : null,
+      el('span', {
+        className: 'tab-group-header__count',
+        text: String(count),
+        attrs: { 'aria-hidden': 'true' },
+      }),
+    ]
+  );
+  toggleBtn.addEventListener('click', () => onToggle(group.id));
+
+  const children: Array<HTMLElement | null> = [toggleBtn];
+  if (sleepableIds.length > 0) {
+    const sleepBtn = createButton({
+      icon: 'moon',
+      iconSize: 12,
+      variant: 'icon',
+      size: 'xs',
+      className: 'tab-group-header__sleep',
+      disabled: busy,
+      title: t('allGroup.sleepGroupTitle', { count: tCount(sleepableIds.length, 'tab') }),
+      ariaLabel: t('allGroup.sleepGroupAria', {
+        count: tCount(sleepableIds.length, 'tab'),
+        label: groupTitle,
+      }),
+      onClick: () => onSleepGroup(sleepableIds),
+    });
+    sleepBtn.dataset.allGroupSleep = String(group.id);
+    children.push(sleepBtn);
+  }
+
+  return el(
+    'div',
+    {
+      className: `tab-group-header tab-group-header--${group.color}`,
+      attrs: { 'data-tab-group-id': group.id },
+    },
+    children
+  );
+}
