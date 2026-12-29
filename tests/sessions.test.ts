@@ -1058,7 +1058,8 @@ describe('saved sessions persistence & restore', () => {
     };
     localStore[LOCAL_SAVED_SESSIONS_KEY] = [session];
 
-    // New window: firstTab (id 500) MUST be grouped with t2 (id 501)
+    // New window: firstTab (id 500) is active and MUST be grouped with t2 (id 501),
+    // and collapsed MUST be false because the group contains the active tab.
     const newWinRes = await restoreSavedSession(session.id, { openInNewWindow: true });
     expect(newWinRes.restoredCount).toBe(4);
     expect(groupCalls).toEqual([
@@ -1066,11 +1067,12 @@ describe('saved sessions persistence & restore', () => {
       { tabIds: [502], windowId: 99 },
     ]);
     expect(groupUpdateCalls).toEqual([
-      { groupId: 700, props: { color: 'purple', collapsed: true, title: 'Alpha' } },
+      { groupId: 700, props: { color: 'purple', collapsed: false, title: 'Alpha' } },
       { groupId: 701, props: { color: 'green', collapsed: false } },
     ]);
 
     // Partial restore with skipAlreadyOpen: alpha-1 already open -> group only newly created alpha-2
+    // Neither restored tab is active, so collapsed: true is preserved for Alpha.
     groupCalls.length = 0;
     groupUpdateCalls.length = 0;
     openTabs = [makeTab({ id: 1, windowId: 1, url: 'https://alpha-1.com/' })];
@@ -1082,6 +1084,20 @@ describe('saved sessions persistence & restore', () => {
     expect(groupCalls).toEqual([
       { tabIds: [504], windowId: 1 },
       { tabIds: [505], windowId: 1 },
+    ]);
+    expect(groupUpdateCalls).toEqual([
+      { groupId: 702, props: { color: 'purple', collapsed: true, title: 'Alpha' } },
+      { groupId: 703, props: { color: 'green', collapsed: false } },
+    ]);
+
+    // Single active tab restore from a collapsed group keeps it expanded.
+    groupCalls.length = 0;
+    groupUpdateCalls.length = 0;
+    openTabs = [];
+    const singleRes = await restoreSavedSession(session.id, { windowId: 1, tabIds: ['t1'] });
+    expect(singleRes).toEqual({ restoredCount: 1 });
+    expect(groupUpdateCalls).toEqual([
+      { groupId: 704, props: { color: 'purple', collapsed: false, title: 'Alpha' } },
     ]);
   });
 
@@ -1185,6 +1201,16 @@ describe('saved sessions persistence & restore', () => {
     expect(resForced.restoredCount).toBe(40);
     expect(resForced.lazyRestored).toBe(true);
     expect(resForced.discardedCount).toBe(40);
+
+    // chrome.tabs.discard resolving to undefined means the tab could NOT be discarded
+    vi.mocked(chrome.tabs.discard).mockResolvedValue(undefined as never);
+    const resUndefinedDiscard = await restoreSavedSession('s-40', {
+      windowId: 1,
+      lazyRestore: true,
+    });
+    expect(resUndefinedDiscard.restoredCount).toBe(40);
+    expect(resUndefinedDiscard.lazyRestored).toBeUndefined();
+    expect(resUndefinedDiscard.discardedCount).toBeUndefined();
   });
 
   it('remaps tab groups cleanly when importing with preserveIds: false', async () => {

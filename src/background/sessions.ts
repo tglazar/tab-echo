@@ -486,18 +486,21 @@ export async function restoreSavedSession(
     // because chrome.tabs.discard(id) can return a Tab with a new id.
     if (groupMetaByKey.size > 0 && chrome.tabs?.group) {
       for (const [winId, entries] of createdByWindow.entries()) {
-        const tabIdsByGroupKey = new Map<string, number[]>();
+        const tabIdsByGroupKey = new Map<string, { tabIds: number[]; hasActive: boolean }>();
         for (const entry of entries) {
           if (entry.pinned || !entry.groupKey || !groupMetaByKey.has(entry.groupKey)) continue;
-          let groupTabs = tabIdsByGroupKey.get(entry.groupKey);
-          if (!groupTabs) {
-            groupTabs = [];
-            tabIdsByGroupKey.set(entry.groupKey, groupTabs);
+          let groupBucket = tabIdsByGroupKey.get(entry.groupKey);
+          if (!groupBucket) {
+            groupBucket = { tabIds: [], hasActive: false };
+            tabIdsByGroupKey.set(entry.groupKey, groupBucket);
           }
-          groupTabs.push(entry.tabId);
+          groupBucket.tabIds.push(entry.tabId);
+          if (entry.active) {
+            groupBucket.hasActive = true;
+          }
         }
 
-        for (const [groupKey, tabIds] of tabIdsByGroupKey.entries()) {
+        for (const [groupKey, { tabIds, hasActive }] of tabIdsByGroupKey.entries()) {
           if (tabIds.length === 0) continue;
           const meta = groupMetaByKey.get(groupKey)!;
           try {
@@ -509,7 +512,8 @@ export async function restoreSavedSession(
               try {
                 const updateProps: chrome.tabGroups.UpdateProperties = {
                   color: meta.color,
-                  collapsed: meta.collapsed,
+                  // Never collapse a tab group over an active restored tab.
+                  collapsed: meta.collapsed && !hasActive,
                 };
                 if (meta.title) {
                   updateProps.title = meta.title;
@@ -535,7 +539,7 @@ export async function restoreSavedSession(
             if (discarded?.id !== undefined) {
               markRestoredTab(discarded.id, entry.url);
             }
-            if (discarded === undefined || discarded.discarded !== false) {
+            if (discarded && discarded.discarded !== false) {
               discardedCount += 1;
             }
           } catch {

@@ -37,6 +37,12 @@ function createGroupChip(group: SavedSessionGroup, tabCount: number, compact = f
         className: 'saved-group-chip__label',
         text: compact ? name : `${name} (${tabCount})`,
       }),
+      !compact || !group.title
+        ? el('span', {
+            className: 'visually-hidden',
+            text: `, ${colorLabel}`,
+          })
+        : null,
       !compact && group.collapsed
         ? el('span', {
             className: 'saved-group-chip__meta',
