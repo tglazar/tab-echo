@@ -5,13 +5,16 @@ import {
   findMatchingDomainRule,
   getDefaultDomainQueryRules,
   getPresetIdForDomain,
+  isPresetRuleModified,
   normalizeDomainQueryRule,
   normalizeDomainQueryRules,
   normalizeRuleDomain,
   parseKeepParamsInput,
   resetPresetRules,
   stripWwwPrefix,
+  updateDomainQueryRuleParams,
 } from '../src/shared/domain-rules';
+import { normalizeTabUrl } from '../src/shared/url-normalizer';
 import {
   MAX_DOMAIN_QUERY_RULES,
   MAX_KEEP_PARAMS_PER_RULE,
@@ -93,18 +96,122 @@ describe('built-in presets', () => {
     expect(getPresetIdForDomain('example.com')).toBeNull();
   });
 
-  it('resetPresetRules restores presets while keeping custom rules', () => {
+  it('resetPresetRules restores presets (including modified keepParams) while keeping custom rules', () => {
     const custom: DomainQueryRule = {
       domain: 'shop.example.com',
       keepParams: ['sku'],
       enabled: true,
     };
     const modified: DomainQueryRule[] = [
-      { domain: 'youtube.com', keepParams: ['v'], enabled: false },
+      { domain: 'youtube.com', keepParams: ['v', 't'], enabled: false },
+      { domain: 'google.com', keepParams: [], enabled: true },
       custom,
     ];
     const reset = resetPresetRules(modified);
     expect(reset).toEqual([...getDefaultDomainQueryRules(), custom]);
+  });
+
+  it('isPresetRuleModified detects order-insensitive keepParams overrides', () => {
+    const youtube = DOMAIN_QUERY_PRESETS.find((p) => p.id === 'youtube')!;
+    expect(isPresetRuleModified(undefined, youtube)).toBe(false);
+    expect(
+      isPresetRuleModified(
+        { domain: 'youtube.com', keepParams: ['v', 'list', 'search_query'], enabled: true },
+        youtube
+      )
+    ).toBe(false);
+    // Reordered, uppercase, or duplicated params matching the same set are not modified
+    expect(
+      isPresetRuleModified(
+        { domain: 'youtube.com', keepParams: ['SEARCH_QUERY', 'list', 'v', 'v'], enabled: false },
+        youtube
+      )
+    ).toBe(false);
+    // Added, removed, or empty overrides count as modified
+    expect(
+      isPresetRuleModified(
+        { domain: 'youtube.com', keepParams: ['v', 'list', 'search_query', 't'], enabled: true },
+        youtube
+      )
+    ).toBe(true);
+    expect(
+      isPresetRuleModified({ domain: 'youtube.com', keepParams: ['v'], enabled: true }, youtube)
+    ).toBe(true);
+    expect(
+      isPresetRuleModified({ domain: 'youtube.com', keepParams: [], enabled: true }, youtube)
+    ).toBe(true);
+  });
+
+  it('updateDomainQueryRuleParams updates existing rules preserving enabled state, inserts missing rules, and enforces limits', () => {
+    const base: DomainQueryRule[] = [
+      { domain: 'youtube.com', keepParams: ['v', 'list', 'search_query'], enabled: false },
+      { domain: 'shop.example.com', keepParams: ['sku'], enabled: true },
+    ];
+    // Updates matching domain case-insensitively and preserves enabled: false + order
+    const updated = updateDomainQueryRuleParams(base, 'WWW.YouTube.COM', ['V', 't', 't']);
+    expect(updated).toEqual([
+      { domain: 'youtube.com', keepParams: ['v', 't'], enabled: false },
+      { domain: 'shop.example.com', keepParams: ['sku'], enabled: true },
+    ]);
+    // Does not mutate original array
+    expect(base[0]!.keepParams).toEqual(['v', 'list', 'search_query']);
+
+    // Empty override strips all params
+    const stripped = updateDomainQueryRuleParams(updated, 'youtube.com', []);
+    expect(stripped[0]!.keepParams).toEqual([]);
+
+    // Inserts missing preset respecting defaultEnabled
+    const inserted = updateDomainQueryRuleParams(base, 'notion.so', ['p'], true);
+    expect(inserted[2]).toEqual({ domain: 'notion.so', keepParams: ['p'], enabled: true });
+
+    const insertedDisabled = updateDomainQueryRuleParams(base, 'notion.so', ['p'], false);
+    expect(insertedDisabled[2]).toEqual({
+      domain: 'notion.so',
+      keepParams: ['p'],
+      enabled: false,
+    });
+
+    // Invalid domain leaves rules cloned and unchanged
+    const unchanged = updateDomainQueryRuleParams(base, 'not a domain', ['x']);
+    expect(unchanged).toEqual(base);
+    expect(unchanged).not.toBe(base);
+
+    // Enforces MAX_DOMAIN_QUERY_RULES when inserting a missing domain
+    const fullRules: DomainQueryRule[] = Array.from({ length: MAX_DOMAIN_QUERY_RULES }, (_, i) => ({
+      domain: `site-${i}.example.com`,
+      keepParams: ['id'],
+      enabled: true,
+    }));
+    expect(updateDomainQueryRuleParams(fullRules, 'notion.so', ['p'])).toHaveLength(
+      MAX_DOMAIN_QUERY_RULES
+    );
+    // Updating an already-present rule still works when at limit
+    const updatedAtLimit = updateDomainQueryRuleParams(fullRules, 'site-0.example.com', ['q']);
+    expect(updatedAtLimit).toHaveLength(MAX_DOMAIN_QUERY_RULES);
+    expect(updatedAtLimit[0]!.keepParams).toEqual(['q']);
+  });
+
+  it('normalizeTabUrl honors modified preset keepParams including empty strip-all override', () => {
+    const withTimestamp = updateDomainQueryRuleParams(getDefaultDomainQueryRules(), 'youtube.com', [
+      'v',
+      't',
+    ]);
+    expect(
+      normalizeTabUrl('https://www.youtube.com/watch?v=abc&t=42s&list=PL1', 'strip-tracking', {
+        domainQueryRules: withTimestamp,
+      })
+    ).toBe('https://youtube.com/watch?t=42s&v=abc');
+
+    const stripAllYoutube = updateDomainQueryRuleParams(
+      getDefaultDomainQueryRules(),
+      'youtube.com',
+      []
+    );
+    expect(
+      normalizeTabUrl('https://www.youtube.com/watch?v=abc&t=42s', 'ignore-query', {
+        domainQueryRules: stripAllYoutube,
+      })
+    ).toBe('https://youtube.com/watch');
   });
 });
 
