@@ -65,6 +65,10 @@ export async function resolveWindowIncognito(windowId?: number): Promise<boolean
   }
 }
 
+function filterTabsByProfile(tabs: TabSnapshot[], isIncognito: boolean): TabSnapshot[] {
+  return tabs.filter((tab) => Boolean(tab.incognito) === isIncognito);
+}
+
 export async function buildPopupState(requestedWindowId?: number): Promise<PopupStatePayload> {
   const settings = await loadSettings();
   const currentWindowId =
@@ -72,21 +76,26 @@ export async function buildPopupState(requestedWindowId?: number): Promise<Popup
   const allTabs = await queryTabSnapshots({});
   const scopedWindowId =
     currentWindowId !== chrome.windows.WINDOW_ID_NONE ? currentWindowId : undefined;
-  const activeTab = allTabs.find(
-    (tab) => tab.active && (scopedWindowId === undefined || tab.windowId === scopedWindowId)
-  );
-
-  const visibleTabs =
-    settings.scope === 'all-windows'
-      ? allTabs
-      : allTabs.filter((tab) => scopedWindowId === undefined || tab.windowId === scopedWindowId);
-
   const currentWindowTabs =
     scopedWindowId !== undefined ? allTabs.filter((tab) => tab.windowId === scopedWindowId) : [];
   const isIncognitoWindow =
     currentWindowTabs.length > 0
       ? currentWindowTabs.some((tab) => tab.incognito === true)
       : await resolveWindowIncognito(scopedWindowId);
+  // Strictly partition by profile so all-windows scope never mixes normal and Incognito tabs/counts.
+  const profileTabs = filterTabsByProfile(allTabs, isIncognitoWindow);
+
+  const activeTab = profileTabs.find(
+    (tab) => tab.active && (scopedWindowId === undefined || tab.windowId === scopedWindowId)
+  );
+
+  const visibleTabs =
+    settings.scope === 'all-windows'
+      ? profileTabs
+      : profileTabs.filter(
+          (tab) => scopedWindowId === undefined || tab.windowId === scopedWindowId
+        );
+
   const [undoBatches, savedSessions, ignoredRecords] = await Promise.all([
     getUndoBatches(isIncognitoWindow),
     getSavedSessions(),
@@ -94,7 +103,7 @@ export async function buildPopupState(requestedWindowId?: number): Promise<Popup
   ]);
 
   const ignoredKeySet = new Set(ignoredRecords.map((rec) => rec.key));
-  const rawGroups = findDuplicateGroups(allTabs, settings, scopedWindowId);
+  const rawGroups = findDuplicateGroups(profileTabs, settings, scopedWindowId);
   const groups =
     ignoredKeySet.size > 0 ? rawGroups.filter((group) => !ignoredKeySet.has(group.key)) : rawGroups;
   const rawGroupKeys = new Set(rawGroups.map((group) => group.key));
@@ -111,7 +120,7 @@ export async function buildPopupState(requestedWindowId?: number): Promise<Popup
       ? totalDuplicateCount
       : countTotalExtras(
           findDuplicateGroups(
-            allTabs,
+            profileTabs,
             { ...settings, scope: 'all-windows' },
             undefined,
             ignoredKeySet
@@ -141,7 +150,10 @@ function isAllWindowsGroupIgnored(
 ): boolean {
   if (ignoredGroupKeys.size === 0) return false;
   if (ignoredGroupKeys.has(group.key)) return true;
-  if (ignoredGroupKeys.has(`all|${group.displayUrl}`)) return true;
+  const allWinKey = group.tabs.some((tab) => tab.incognito === true)
+    ? `all:inc|${group.displayUrl}`
+    : `all|${group.displayUrl}`;
+  if (ignoredGroupKeys.has(allWinKey)) return true;
   if (group.windowIds.length === 1) {
     const winId = group.windowIds[0]!;
     if (ignoredGroupKeys.has(`w:${winId}|${group.displayUrl}`)) return true;
@@ -268,8 +280,14 @@ export async function closeDuplicates(options?: {
     const includeIncognito = targetTab
       ? Boolean(targetTab.incognito)
       : await resolveWindowIncognito(currentWindowId);
+    const profileTabs = filterTabsByProfile(allTabs, includeIncognito);
     const ignoredGroupKeys = await getIgnoredGroupKeys(includeIncognito);
-    const group = findDuplicatesForTab(allTabs, options.targetTabId, settings, ignoredGroupKeys);
+    const group = findDuplicatesForTab(
+      profileTabs,
+      options.targetTabId,
+      settings,
+      ignoredGroupKeys
+    );
     if (group) {
       idsToClose = group.closableIds;
       protectedCount = group.protectedIds.length;
@@ -283,8 +301,9 @@ export async function closeDuplicates(options?: {
       currentWindowTabs.length > 0
         ? currentWindowTabs.some((tab) => tab.incognito === true)
         : await resolveWindowIncognito(currentWindowId);
+    const profileTabs = filterTabsByProfile(allTabs, includeIncognito);
     const ignoredGroupKeys = await getIgnoredGroupKeys(includeIncognito);
-    const groups = findDuplicateGroups(allTabs, settings, currentWindowId, ignoredGroupKeys);
+    const groups = findDuplicateGroups(profileTabs, settings, currentWindowId, ignoredGroupKeys);
     const selected = options?.groupKey
       ? groups.filter((group) => group.key === options.groupKey)
       : groups;
@@ -652,10 +671,23 @@ export async function discardTabs(tabIds: number[]): Promise<DiscardTabsResult> 
 export async function discardInactiveTabs(windowId?: number): Promise<DiscardTabsResult> {
   const [settings, allTabs] = await Promise.all([loadSettings(), queryTabSnapshots({})]);
   const targetWindowId = windowId ?? (await getFocusedWindowId());
+  const scopedWindowId =
+    targetWindowId !== undefined && targetWindowId !== chrome.windows.WINDOW_ID_NONE
+      ? targetWindowId
+      : undefined;
+  const targetWindowTabs =
+    scopedWindowId !== undefined ? allTabs.filter((tab) => tab.windowId === scopedWindowId) : [];
+  const isIncognitoWindow =
+    targetWindowTabs.length > 0
+      ? targetWindowTabs.some((tab) => tab.incognito === true)
+      : await resolveWindowIncognito(scopedWindowId);
+  const profileTabs = filterTabsByProfile(allTabs, isIncognitoWindow);
   const scopedTabs =
     settings.scope === 'all-windows'
-      ? allTabs
-      : allTabs.filter((tab) => targetWindowId === undefined || tab.windowId === targetWindowId);
+      ? profileTabs
+      : profileTabs.filter(
+          (tab) => scopedWindowId === undefined || tab.windowId === scopedWindowId
+        );
   const candidates = scopedTabs.filter(
     (tab) => isTabDiscardable(tab) && !isProtectedTab(tab, settings)
   );
@@ -760,8 +792,15 @@ export async function maybeAutoDedup(rawTab: chrome.tabs.Tab): Promise<void> {
     if (!newTab) return;
 
     const allTabs = await queryTabSnapshots({});
-    const ignoredGroupKeys = await getIgnoredGroupKeys(Boolean(newTab.incognito));
-    const existing = findExistingDuplicateForNewTab(allTabs, newTab, settings, ignoredGroupKeys);
+    const newTabIsIncognito = Boolean(newTab.incognito);
+    const profileTabs = filterTabsByProfile(allTabs, newTabIsIncognito);
+    const ignoredGroupKeys = await getIgnoredGroupKeys(newTabIsIncognito);
+    const existing = findExistingDuplicateForNewTab(
+      profileTabs,
+      newTab,
+      settings,
+      ignoredGroupKeys
+    );
     if (!existing) return;
 
     await chrome.tabs.remove(tabId);

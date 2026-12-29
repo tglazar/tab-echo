@@ -594,4 +594,75 @@ describe('ignoredGroupKeys and domain close summary', () => {
       protectedIds: [],
     });
   });
+
+  it('partitions normal and Incognito tabs strictly in all-windows scope', () => {
+    const allWinSettings = mergeSettings({ scope: 'all-windows' });
+    const mixedTabs = [
+      makeTab({ id: 1, windowId: 1, index: 0, url: 'https://shared.example/' }),
+      makeTab({ id: 2, windowId: 2, index: 0, url: 'https://shared.example/' }),
+      makeTab({ id: 3, windowId: 3, index: 0, url: 'https://shared.example/', incognito: true }),
+      makeTab({ id: 4, windowId: 4, index: 0, url: 'https://shared.example/', incognito: true }),
+      makeTab({ id: 5, windowId: 1, index: 1, url: 'https://only-one-each.example/' }),
+      makeTab({
+        id: 6,
+        windowId: 3,
+        index: 1,
+        url: 'https://only-one-each.example/',
+        incognito: true,
+      }),
+    ];
+
+    const groups = findDuplicateGroups(mixedTabs, allWinSettings);
+    const byKey = new Map(groups.map((g) => [g.key, g]));
+    expect(Array.from(byKey.keys()).sort()).toEqual([
+      'all:inc|https://shared.example/',
+      'all|https://shared.example/',
+    ]);
+    expect(byKey.get('all|https://shared.example/')?.tabs.map((t) => t.id)).toEqual([1, 2]);
+    expect(byKey.get('all:inc|https://shared.example/')?.tabs.map((t) => t.id)).toEqual([3, 4]);
+
+    // Single normal + single Incognito tab with identical URL are NOT duplicates
+    expect(findDuplicatesForTab(mixedTabs, 5, allWinSettings)).toBeNull();
+    expect(findDuplicatesForTab(mixedTabs, 6, allWinSettings)).toBeNull();
+
+    // findDuplicatesForTab stays within its own profile
+    expect(findDuplicatesForTab(mixedTabs, 1, allWinSettings)?.tabs.map((t) => t.id)).toEqual([
+      1, 2,
+    ]);
+    expect(findDuplicatesForTab(mixedTabs, 3, allWinSettings)?.tabs.map((t) => t.id)).toEqual([
+      3, 4,
+    ]);
+
+    // Auto-dedup never cross-matches normal and Incognito tabs
+    const newNormal = makeTab({
+      id: 7,
+      windowId: 1,
+      index: 2,
+      url: 'https://only-one-each.example/',
+      incognito: false,
+    });
+    const newIncognito = makeTab({
+      id: 8,
+      windowId: 3,
+      index: 2,
+      url: 'https://only-one-each.example/',
+      incognito: true,
+    });
+    expect(findExistingDuplicateForNewTab(mixedTabs, newNormal, allWinSettings)?.id).toBe(5);
+    expect(findExistingDuplicateForNewTab(mixedTabs, newIncognito, allWinSettings)?.id).toBe(6);
+
+    const onlyNormalExisting = [
+      makeTab({ id: 10, windowId: 1, index: 0, url: 'https://secret.example/', incognito: false }),
+    ];
+    const incomingIncog = makeTab({
+      id: 11,
+      windowId: 3,
+      index: 0,
+      url: 'https://secret.example/',
+      incognito: true,
+    });
+    expect(
+      findExistingDuplicateForNewTab(onlyNormalExisting, incomingIncog, allWinSettings)
+    ).toBeNull();
+  });
 });
