@@ -1,12 +1,8 @@
 import { t, type MessageKey } from '../shared/i18n';
-import {
-  STALE_TAB_THRESHOLD_MS,
-  findMatchingFilter,
-  getTopDomains,
-  type ParsedSearchQuery,
-} from '../shared/search-query';
+import { findMatchingFilter, getTopDomains, type ParsedSearchQuery } from '../shared/search-query';
+import { DEFAULT_STALE_THRESHOLD_DAYS, isTabStale } from '../shared/stale-tabs';
 import type { DuplicateGroup, PopupStatePayload } from '../shared/types';
-import { hasValidLastAccessed, isValidSplitViewId } from '../shared/utils';
+import { isValidSplitViewId } from '../shared/utils';
 import { createIcon, el, type IconName } from '../ui/components/dom';
 
 export interface QuickFilterOption {
@@ -60,10 +56,7 @@ export function buildFilterMenuModel(
     if (tab.frozen) frozenCount += 1;
     if (typeof tab.groupId === 'number' && tab.groupId > -1) groupedCount += 1;
     if (isValidSplitViewId(tab.splitViewId)) splitCount += 1;
-    if (
-      hasValidLastAccessed(tab.lastAccessed) &&
-      now - tab.lastAccessed >= STALE_TAB_THRESHOLD_MS
-    ) {
+    if (isTabStale(tab, DEFAULT_STALE_THRESHOLD_DAYS, now)) {
       staleCount += 1;
     }
   }

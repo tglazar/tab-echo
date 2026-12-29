@@ -529,6 +529,7 @@ describe('command palette selection integration & keyboard guards', () => {
       makeTab({ id: 1, url: 'https://a.example/', pinned: true, lastAccessed: staleTime }),
       makeTab({ id: 2, url: 'https://b.example/', audible: true, lastAccessed: 0 }),
       makeTab({ id: 3, url: 'https://c.example/', discarded: true, lastAccessed: staleTime }),
+      makeTab({ id: 4, url: 'https://active-old.example/', active: true, lastAccessed: staleTime }),
     ];
 
     setLocale('en');

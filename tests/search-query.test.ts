@@ -279,7 +279,7 @@ describe('matchesSearchFilters', () => {
     ).toBe(true);
   });
 
-  it('evaluates older: boundaries and excludes missing or zero lastAccessed for positive and negated tokens', () => {
+  it('evaluates older: boundaries, excludes active tabs, and skips missing or zero lastAccessed', () => {
     const pos = parseSearchQuery('older:7d').filters;
     const neg = parseSearchQuery('-older:7d').filters;
 
@@ -289,12 +289,18 @@ describe('matchesSearchFilters', () => {
     expect(matchesSearchFilters(pos, makeTarget({ lastAccessed: NOW - 7 * DAY_MS + 1 }), NOW)).toBe(
       false
     );
+    expect(
+      matchesSearchFilters(pos, makeTarget({ active: true, lastAccessed: NOW - 10 * DAY_MS }), NOW)
+    ).toBe(false);
     expect(matchesSearchFilters(pos, makeTarget({ lastAccessed: undefined }), NOW)).toBe(false);
     expect(matchesSearchFilters(pos, makeTarget({ lastAccessed: 0 }), NOW)).toBe(false);
 
     expect(matchesSearchFilters(neg, makeTarget({ lastAccessed: NOW - 2 * DAY_MS }), NOW)).toBe(
       true
     );
+    expect(
+      matchesSearchFilters(neg, makeTarget({ active: true, lastAccessed: NOW - 10 * DAY_MS }), NOW)
+    ).toBe(true);
     expect(matchesSearchFilters(neg, makeTarget({ lastAccessed: NOW - 10 * DAY_MS }), NOW)).toBe(
       false
     );
