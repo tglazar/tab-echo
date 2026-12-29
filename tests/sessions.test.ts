@@ -18,6 +18,7 @@ import { isRecentlyRestoredTab } from '../src/background/undo';
 import { DEFAULT_SETTINGS, STORAGE_KEY } from '../src/shared/settings';
 import {
   DEFAULT_LAZY_RESTORE_THRESHOLD,
+  POPUP_CACHE_KEY,
   type SavedSession,
   type TabEchoSettings,
   type TabSnapshot,
@@ -170,6 +171,7 @@ describe('saved sessions persistence & restore', () => {
   let nextTabId: number;
   let windowsList: chrome.windows.Window[];
   let localSetMock: ReturnType<typeof vi.fn>;
+  let localRemoveMock: ReturnType<typeof vi.fn>;
   let removeTabsMock: ReturnType<typeof vi.fn>;
   let tabUpdateMock: ReturnType<typeof vi.fn>;
   let windowCreateMock: ReturnType<typeof vi.fn>;
@@ -191,6 +193,12 @@ describe('saved sessions persistence & restore', () => {
     ];
     localSetMock = vi.fn(async (items: Record<string, unknown>) => {
       Object.assign(localStore, items);
+    });
+    localRemoveMock = vi.fn(async (key: string | string[]) => {
+      const keys = Array.isArray(key) ? key : [key];
+      for (const k of keys) {
+        delete localStore[k];
+      }
     });
     removeTabsMock = vi.fn(async (ids: number | number[]) => {
       removedIds.push(...(Array.isArray(ids) ? ids : [ids]));
@@ -215,6 +223,7 @@ describe('saved sessions persistence & restore', () => {
         local: {
           get: vi.fn(async (key: string) => ({ [key]: localStore[key] })),
           set: localSetMock,
+          remove: localRemoveMock,
         },
         session: {
           get: vi.fn(async () => ({})),
@@ -1238,5 +1247,47 @@ describe('saved sessions persistence & restore', () => {
     ]);
     expect(imported?.tabs[0]?.groupKey).toBe(`${imported!.id}:g0`);
     expect(imported?.tabs[1]?.groupKey).toBeUndefined();
+  });
+
+  it('invalidates popup cache only when restoreSavedSession restores at least one tab', async () => {
+    const session: SavedSession = {
+      id: 's-cache-test',
+      title: 'Cache Test',
+      createdAt: 4000,
+      updatedAt: 4000,
+      tabs: [
+        { id: 'c1', url: 'https://cache-1.example/', pinned: false },
+        { id: 'c2', url: 'https://cache-2.example/', pinned: false },
+      ],
+    };
+    localStore[LOCAL_SAVED_SESSIONS_KEY] = [session];
+    localStore[POPUP_CACHE_KEY] = { cached: true };
+
+    // Missing session -> restoredCount === 0 -> cache NOT removed
+    const missingRes = await restoreSavedSession('does-not-exist', { windowId: 1 });
+    expect(missingRes.restoredCount).toBe(0);
+    expect(localRemoveMock).not.toHaveBeenCalled();
+    expect(localStore[POPUP_CACHE_KEY]).toEqual({ cached: true });
+
+    // All tabs already open -> restoredCount === 0 -> cache NOT removed
+    openTabs = [
+      makeTab({ id: 10, windowId: 1, url: 'https://cache-1.example/' }),
+      makeTab({ id: 11, windowId: 1, url: 'https://cache-2.example/' }),
+    ];
+    const allOpenRes = await restoreSavedSession(session.id, {
+      windowId: 1,
+      skipAlreadyOpen: true,
+    });
+    expect(allOpenRes).toEqual({ restoredCount: 0, skippedOpenCount: 2, allAlreadyOpen: true });
+    expect(localRemoveMock).not.toHaveBeenCalled();
+    expect(localStore[POPUP_CACHE_KEY]).toEqual({ cached: true });
+
+    // Restoring >= 1 tab -> POPUP_CACHE_KEY removed
+    openTabs = [];
+    const restoredRes = await restoreSavedSession(session.id, { windowId: 1 });
+    expect(restoredRes.restoredCount).toBe(2);
+    expect(localRemoveMock).toHaveBeenCalledTimes(1);
+    expect(localRemoveMock).toHaveBeenCalledWith(POPUP_CACHE_KEY);
+    expect(localStore[POPUP_CACHE_KEY]).toBeUndefined();
   });
 });

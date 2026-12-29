@@ -27,7 +27,6 @@ import type {
   TabSnapshot,
   UngroupAllResult,
 } from '../shared/types';
-import { POPUP_CACHE_KEY } from '../shared/types';
 import { extractHostname, isGroupableHttpUrl, isOptionsPageUrl } from '../shared/url-normalizer';
 import {
   BADGE_COLOR_MUTED,
@@ -36,21 +35,15 @@ import {
   flashBadgeFeedback,
 } from './badge';
 import { getIgnoredGroupKeys, getIgnoredGroups } from './ignored-groups';
+import { invalidatePopupCache } from './cache';
 import { getSavedSessions, saveTabsAsSession } from './sessions';
 import { getFocusedWindowId, queryTabSnapshots, toTabSnapshot } from './snapshots';
 import { getUndoBatches, isRecentlyRestoredTab, recordUndoBatch } from './undo';
 
+export { invalidatePopupCache };
+
 // Synchronous in-memory lock guards against same-tick onCreated + onUpdated races before the first await.
 const dedupInFlight = new Set<number>();
-
-export async function invalidatePopupCache(): Promise<void> {
-  if (!chrome.storage?.local?.remove) return;
-  try {
-    await chrome.storage.local.remove(POPUP_CACHE_KEY);
-  } catch {
-    // Ignore storage restriction errors for ephemeral cache
-  }
-}
 
 export async function resolveWindowIncognito(windowId?: number): Promise<boolean> {
   if (windowId === undefined || windowId === chrome.windows.WINDOW_ID_NONE) {
