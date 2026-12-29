@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.8.0](https://github.com/tglazar/tab-echo/compare/v0.7.0...v0.8.0) (2026-12-29)
+
+
+### Features
+
+* **dedup:** add quick close-domain and session ignore-group actions ([#29](https://github.com/tglazar/tab-echo/issues/29)) ([eaef4b8](https://github.com/tglazar/tab-echo/commit/eaef4b89e969a0c2392e574a4504334c72bec39b))
+* **matching:** allow editing keepParams on built-in domain presets ([#33](https://github.com/tglazar/tab-echo/issues/33)) ([11cfadc](https://github.com/tglazar/tab-echo/commit/11cfadcb5f9014dbd5eeb95deca6a81c698c6b34))
+* **matching:** normalize www./trailing slash and add per-domain query param rules ([#25](https://github.com/tglazar/tab-echo/issues/25)) ([212121e](https://github.com/tglazar/tab-echo/commit/212121e71045916a2a524cf8106addf8b64f1af7))
+* **sessions:** tab groups lazy restore ([#26](https://github.com/tglazar/tab-echo/issues/26)) ([0112cac](https://github.com/tglazar/tab-echo/commit/0112cac504a40f615a7344df015dfcef5d62ad22))
+* **stale:** add stale tabs view with &gt;3d/&gt;7d/&gt;30d thresholds and quick actions ([#28](https://github.com/tglazar/tab-echo/issues/28)) ([f6234c5](https://github.com/tglazar/tab-echo/commit/f6234c5a5ce471a961bcd1afbca5b8b1dbf19e91))
+
+
+### Bug Fixes
+
+* **privacy:** partition incognito and normal tabs in all-windows dedup ([#31](https://github.com/tglazar/tab-echo/issues/31)) ([94c56ed](https://github.com/tglazar/tab-echo/commit/94c56edee930ae4dc2c5389a0fdd4fc900f80d54))
+* **search:** align older filter and stale counts by excluding active tabs ([#32](https://github.com/tglazar/tab-echo/issues/32)) ([56aa3ab](https://github.com/tglazar/tab-echo/commit/56aa3abb6ac512f9873c45c60ad4f1360af4ec53))
+* **sessions:** invalidate popup cache after restoring saved session ([#30](https://github.com/tglazar/tab-echo/issues/30)) ([910aa1a](https://github.com/tglazar/tab-echo/commit/910aa1ae44eb937711f3e3cae2e058a7bf80d029))
+* **stale:** replace technical &gt;Nd labels with natural N+ days copy ([#35](https://github.com/tglazar/tab-echo/issues/35)) ([142ab77](https://github.com/tglazar/tab-echo/commit/142ab774c05756af8ad50d3a451e42dc6700d986))
+* **ui:** stabilize empty-state height and refine view-tab count badges ([#34](https://github.com/tglazar/tab-echo/issues/34)) ([f48c0ac](https://github.com/tglazar/tab-echo/commit/f48c0acbcafd52f133334a9e1e3ff97115d8a295))
+
+
+### Code Refactoring
+
+* **ui:** fold stale tabs into All view as contextual preset ([#36](https://github.com/tglazar/tab-echo/issues/36)) ([9bcbc8b](https://github.com/tglazar/tab-echo/commit/9bcbc8b7bb4a48b079f31eb27b8e9e2fa2ee64dc))
+
 ## [0.7.0](https://github.com/tglazar/tab-echo/compare/v0.6.0...v0.7.0) (2026-12-28)
 
 
