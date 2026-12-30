@@ -597,10 +597,21 @@ html.density-compact .tab-row {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  align-self: stretch;
   min-inline-size: 24px;
   min-block-size: 24px;
   flex-shrink: 0;
   cursor: pointer;
+  touch-action: none;
+  user-select: none;
+}
+
+.popup-content.is-drag-selecting {
+  user-select: none;
+}
+
+.popup-content.is-drag-selecting .tab-row__select {
+  cursor: grabbing;
 }
 
 @media (pointer: coarse) {
@@ -1341,20 +1352,21 @@ html.density-compact .dup-card__quick-bar {
   inline-size: var(--checkbox-icon-size);
   aspect-ratio: 1;
   background-color: var(--brand-text);
-  mask: var(--checkbox-icon) no-repeat center / contain;
-  -webkit-mask: var(--checkbox-icon) no-repeat center / contain;
+  mask: var(--checkbox-icon, var(--icon-check)) no-repeat center / contain;
+  -webkit-mask: var(--checkbox-icon, var(--icon-check)) no-repeat center / contain;
   scale: 0;
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .checkbox-input {
+  /* Animate checking in; unchecking snaps immediately (no ghost icon shrink). */
+  .checkbox-input:is(:checked, :indeterminate) {
     transition:
-      background-color 120ms ease,
-      border-color 120ms ease;
+      background-color 120ms cubic-bezier(0.22, 1, 0.36, 1),
+      border-color 120ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
-  .checkbox-input::before {
-    transition: scale 130ms ease;
+  .checkbox-input:is(:checked, :indeterminate)::before {
+    transition: scale 140ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 }
 

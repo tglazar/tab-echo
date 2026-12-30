@@ -79,6 +79,7 @@ import {
   subscribeExternalThemeChanges,
 } from '../ui/theme';
 import { createBulkActionHandlers } from './bulk-actions';
+import { attachDragSelect } from './drag-select';
 import { loadCachedPopupState, saveCachedPopupState } from './cache';
 import { isCommandQuery, type CommandItem } from './commands';
 import {
@@ -103,6 +104,7 @@ import {
   renderHeaderActions,
   renderPopup,
   syncSearchDecorations,
+  syncSelectionInDom,
   type PopupRenderCallbacks,
   type PopupShell,
 } from './views';
@@ -288,6 +290,27 @@ const shell = createPopupShell(
   }
 );
 shellRef = shell;
+
+attachDragSelect(shell.contentPanel, {
+  isEnabled: () =>
+    Boolean(ui.data) &&
+    !ui.busy &&
+    !isCommandQuery(ui.query) &&
+    (ui.view === 'duplicates' || ui.view === 'all'),
+  getSelectedIds: () => ui.selectedTabIds,
+  getAnchorId: () => ui.selectionAnchorId,
+  getVisibleTabIds: () => {
+    if (!ui.data) return [];
+    return getVisibleTabIds(ui, getEffectiveGroups(ui.data, ui.keeperOverrides));
+  },
+  applySelection: (nextSelectedIds, anchorTabId) => {
+    if (!ui.data) return;
+    ui.selectedTabIds = nextSelectedIds;
+    ui.selectionAnchorId = anchorTabId;
+    const effectiveGroups = getEffectiveGroups(ui.data, ui.keeperOverrides);
+    syncSelectionInDom(shell, ui, ui.data, effectiveGroups, getVisibleTabIds(ui, effectiveGroups));
+  },
+});
 
 let renderCount = 0;
 

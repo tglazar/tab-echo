@@ -60,6 +60,40 @@ export function toggleTabSelection(
   return { selectedIds: next, anchorTabId: tabId };
 }
 
+export function applyDragSelection(
+  snapshotIds: ReadonlySet<number>,
+  visibleIds: readonly number[],
+  anchorTabId: number,
+  currentTabId: number,
+  targetSelected: boolean
+): Set<number> {
+  const next = new Set(snapshotIds);
+  const anchorIdx = visibleIds.indexOf(anchorTabId);
+  const currentIdx = visibleIds.indexOf(currentTabId);
+
+  if (anchorIdx < 0 || currentIdx < 0) {
+    if (targetSelected) {
+      next.add(anchorTabId);
+    } else {
+      next.delete(anchorTabId);
+    }
+    return next;
+  }
+
+  const start = Math.min(anchorIdx, currentIdx);
+  const end = Math.max(anchorIdx, currentIdx);
+  for (let i = start; i <= end; i += 1) {
+    const id = visibleIds[i]!;
+    if (targetSelected) {
+      next.add(id);
+    } else {
+      next.delete(id);
+    }
+  }
+
+  return next;
+}
+
 export function toggleSelectAllVisible(
   selectedIds: ReadonlySet<number>,
   visibleIds: readonly number[]
