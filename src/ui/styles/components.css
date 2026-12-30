@@ -436,7 +436,6 @@ html.density-compact .tab-row {
 .tab-row:has(.tab-row__main:focus-visible) {
   content-visibility: visible;
   --tab-row-bg: color-mix(in srgb, var(--brand) 12%, var(--surface));
-  box-shadow: inset 3px 0 0 var(--brand);
 }
 
 .tab-row:focus-within {
@@ -458,10 +457,6 @@ html.density-compact .tab-row {
 
 .tab-row--discarded .tab-row__title {
   color: var(--text-muted);
-}
-
-.tab-row--frozen .tab-row__favicon-wrap {
-  border: 1px dotted var(--brand);
 }
 
 .tab-row--selected.tab-row--kbd-focused,
@@ -1120,7 +1115,6 @@ html.density-compact .dup-card__quick-bar {
 
 .command-row--kbd-focused {
   background: var(--brand-soft);
-  box-shadow: inset 3px 0 0 var(--brand);
 }
 
 .command-row__main {
@@ -1344,7 +1338,8 @@ html.density-compact .dup-card__quick-bar {
     opacity: 1;
   }
 
-  .tab-row--kbd-focused {
+  .tab-row--kbd-focused,
+  .command-row--kbd-focused {
     outline: 2px solid Highlight;
     outline-offset: -2px;
   }
