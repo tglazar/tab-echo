@@ -597,10 +597,75 @@ html.density-compact .tab-row {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  align-self: stretch;
   min-inline-size: 24px;
   min-block-size: 24px;
   flex-shrink: 0;
   cursor: pointer;
+  touch-action: none;
+  user-select: none;
+}
+
+.popup-content.is-drag-selecting {
+  user-select: none;
+}
+
+.popup-content.is-drag-selecting .tab-row__select {
+  cursor: grabbing;
+}
+
+.drag-select-band {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-radius: 8px;
+  pointer-events: none;
+  z-index: 2;
+  opacity: 0;
+  box-sizing: border-box;
+  will-change: transform, height, opacity;
+}
+
+.drag-select-band[data-mode='select'] {
+  background: var(--brand-soft);
+  border: 1px solid var(--border-strong);
+}
+
+.drag-select-band[data-mode='deselect'] {
+  background: transparent;
+  border: 1px dashed var(--border-strong);
+}
+
+.drag-select-band[data-visible='true'] {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .drag-select-band {
+    transition:
+      opacity 90ms cubic-bezier(0.22, 1, 0.36, 1),
+      transform 90ms cubic-bezier(0.22, 1, 0.36, 1),
+      height 90ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .drag-select-band[data-visible='true'] {
+    transition:
+      opacity 120ms cubic-bezier(0.22, 1, 0.36, 1),
+      transform 90ms cubic-bezier(0.22, 1, 0.36, 1),
+      height 90ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}
+
+@media (forced-colors: active) {
+  .drag-select-band[data-mode='select'] {
+    background: transparent;
+    border: 1px solid Highlight;
+  }
+
+  .drag-select-band[data-mode='deselect'] {
+    background: transparent;
+    border: 1px dashed GrayText;
+  }
 }
 
 @media (pointer: coarse) {
@@ -1014,6 +1079,7 @@ html.density-compact .dup-card__quick-bar {
 }
 
 .dup-card__list {
+  position: relative;
   display: flex;
   flex-direction: column;
   list-style: none;
@@ -1341,20 +1407,21 @@ html.density-compact .dup-card__quick-bar {
   inline-size: var(--checkbox-icon-size);
   aspect-ratio: 1;
   background-color: var(--brand-text);
-  mask: var(--checkbox-icon) no-repeat center / contain;
-  -webkit-mask: var(--checkbox-icon) no-repeat center / contain;
+  mask: var(--checkbox-icon, var(--icon-check)) no-repeat center / contain;
+  -webkit-mask: var(--checkbox-icon, var(--icon-check)) no-repeat center / contain;
   scale: 0;
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .checkbox-input {
+  /* Animate checking in; unchecking snaps immediately (no ghost icon shrink). */
+  .checkbox-input:is(:checked, :indeterminate) {
     transition:
-      background-color 120ms ease,
-      border-color 120ms ease;
+      background-color 120ms cubic-bezier(0.22, 1, 0.36, 1),
+      border-color 120ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
-  .checkbox-input::before {
-    transition: scale 130ms ease;
+  .checkbox-input:is(:checked, :indeterminate)::before {
+    transition: scale 140ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 }
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test';
 import {
+  applyDragSelection,
   formatSelectedTabs,
   formatTabsAsMarkdown,
   formatTabsAsUrls,
@@ -77,6 +78,27 @@ describe('selection helpers', () => {
 
     // Empty visible list leaves selection unchanged
     expect(Array.from(toggleSelectAllVisible(new Set([99]), []))).toEqual([99]);
+  });
+
+  it('applies drag selection ranges with single direction and restores snapshot on back-off', () => {
+    const visible = [1, 2, 3, 4, 5];
+    const snapshot = new Set([1, 4]);
+
+    // Drag down from unchecked 2 to 4 checks 2, 3, 4 while keeping 1
+    const forward = applyDragSelection(snapshot, visible, 2, 4, true);
+    expect(Array.from(forward).sort((a, b) => a - b)).toEqual([1, 2, 3, 4]);
+
+    // Backing off from 4 to 2 restores row 4 from snapshot and unchecks row 3
+    const backedOff = applyDragSelection(snapshot, visible, 2, 2, true);
+    expect(Array.from(backedOff).sort((a, b) => a - b)).toEqual([1, 2, 4]);
+
+    // Drag up from checked 4 to 2 clears 4, 3, 2 while keeping 1
+    const deselectUp = applyDragSelection(snapshot, visible, 4, 2, false);
+    expect(Array.from(deselectUp).sort((a, b) => a - b)).toEqual([1]);
+
+    // Missing anchor or current row falls back to toggling anchor only
+    const fallback = applyDragSelection(snapshot, visible, 9, 2, true);
+    expect(Array.from(fallback).sort((a, b) => a - b)).toEqual([1, 4, 9]);
   });
 
   it('prunes stale tab IDs and clears anchor if removed', () => {
