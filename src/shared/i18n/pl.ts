@@ -671,6 +671,7 @@ export const PL_MESSAGES: Record<keyof typeof EN_MESSAGES, string> = {
   'options.backup.formatJson': 'JSON (.json)',
   'options.backup.downloadBtn': 'Pobierz plik',
   'options.backup.copyBtn': 'Kopiuj',
+  'options.backup.copiedBtn': 'Skopiowano',
   'options.backup.noDuplicates': 'Brak duplikatów do wyeksportowania',
   'options.backup.noTabs': 'Brak otwartych kart do wyeksportowania',
   'options.backup.sessionsLabel': 'Zapisane sesje',
