@@ -80,6 +80,9 @@ export interface PopupShell {
   savedTabBtn: HTMLButtonElement;
   historyTabBtn: HTMLButtonElement;
   dupTabLabel: HTMLElement;
+  allTabLabel: HTMLElement;
+  savedTabLabel: HTMLElement;
+  historyTabLabel: HTMLElement;
   allTabLabelText: Text;
   allTabSr: HTMLElement;
   savedTabLabelText: Text;
@@ -239,16 +242,32 @@ export function createPopupShell(
   const dupTabLabel = el('span', {
     className: 'view-tab__label',
     text: t('popup.tabDuplicates'),
+    attrs: { 'data-text': t('popup.tabDuplicates') },
   });
   const allTabLabelText = document.createTextNode(t('popup.tabAll'));
   const allTabSr = el('span', { className: 'visually-hidden', text: t('popup.tabAllSr') });
+  const allTabLabel = el(
+    'span',
+    { className: 'view-tab__label', attrs: { 'data-text': t('popup.tabAll') } },
+    [allTabLabelText, allTabSr]
+  );
   const savedTabLabelText = document.createTextNode(t('popup.tabSaved'));
   const savedTabSr = el('span', { className: 'visually-hidden', text: t('popup.tabSavedSr') });
+  const savedTabLabel = el(
+    'span',
+    { className: 'view-tab__label', attrs: { 'data-text': t('popup.tabSaved') } },
+    [savedTabLabelText, savedTabSr]
+  );
   const historyTabLabelText = document.createTextNode(t('popup.tabHistory'));
   const historyTabSr = el('span', {
     className: 'visually-hidden',
     text: t('popup.tabHistorySr'),
   });
+  const historyTabLabel = el(
+    'span',
+    { className: 'view-tab__label', attrs: { 'data-text': t('popup.tabHistory') } },
+    [historyTabLabelText, historyTabSr]
+  );
 
   const dupTabBtn = el(
     'button',
@@ -280,7 +299,7 @@ export function createPopupShell(
         tabindex: '-1',
       },
     },
-    [el('span', { className: 'view-tab__label' }, [allTabLabelText, allTabSr]), allTabCount]
+    [allTabLabel, allTabCount]
   );
 
   const savedTabBtn = el(
@@ -297,7 +316,7 @@ export function createPopupShell(
         tabindex: '-1',
       },
     },
-    [el('span', { className: 'view-tab__label' }, [savedTabLabelText, savedTabSr]), savedTabCount]
+    [savedTabLabel, savedTabCount]
   );
 
   const historyTabBtn = el(
@@ -314,10 +333,7 @@ export function createPopupShell(
         tabindex: '-1',
       },
     },
-    [
-      el('span', { className: 'view-tab__label' }, [historyTabLabelText, historyTabSr]),
-      historyTabCount,
-    ]
+    [historyTabLabel, historyTabCount]
   );
 
   const contentPanel = el('main', {
@@ -473,6 +489,9 @@ export function createPopupShell(
     savedTabBtn,
     historyTabBtn,
     dupTabLabel,
+    allTabLabel,
+    savedTabLabel,
+    historyTabLabel,
     allTabLabelText,
     allTabSr,
     savedTabLabelText,
@@ -511,14 +530,18 @@ export function syncPopupShellLocale(shell: PopupShell): void {
   delete shell.searchFilterChips.dataset.filtersSig;
   shell.tabsBar.setAttribute('aria-label', t('popup.tabListAria'));
   shell.dupTabLabel.textContent = t('popup.tabDuplicates');
+  shell.dupTabLabel.dataset.text = t('popup.tabDuplicates');
   shell.allTabBtn.title = t('popup.tabAllTitle');
   shell.allTabLabelText.nodeValue = t('popup.tabAll');
+  shell.allTabLabel.dataset.text = t('popup.tabAll');
   shell.allTabSr.textContent = t('popup.tabAllSr');
   shell.savedTabBtn.title = t('popup.tabSavedTitle');
   shell.savedTabLabelText.nodeValue = t('popup.tabSaved');
+  shell.savedTabLabel.dataset.text = t('popup.tabSaved');
   shell.savedTabSr.textContent = t('popup.tabSavedSr');
   shell.historyTabBtn.title = t('popup.tabHistoryTitle');
   shell.historyTabLabelText.nodeValue = t('popup.tabHistory');
+  shell.historyTabLabel.dataset.text = t('popup.tabHistory');
   shell.historyTabSr.textContent = t('popup.tabHistorySr');
   shell.scopeSelectLabel.textContent = t('popup.scopeTitle');
   shell.scopeSelect.title = t('popup.scopeTitle');

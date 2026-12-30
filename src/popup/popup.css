@@ -502,21 +502,35 @@ html.is-sidepanel body,
   opacity: 0.56;
 }
 
-/* View tabs (4 tabs fit cleanly on 1 horizontal row at 460px; stack below 390px) */
+/* View tabs (content-proportional padding on 1 row; equal-width stacked below 435px) */
 .view-tabs .segmented-control__item {
-  flex: 1 1 0;
+  flex: 1 1 auto;
   min-width: 0;
   min-block-size: 32px;
-  padding: 0 4px;
-  gap: 4px;
+  padding: 0 8px;
+  gap: 5px;
   font-size: 12px;
 }
 
 .view-tab__label {
+  display: inline-block;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  text-align: center;
+}
+
+.view-tab__label::after {
+  content: attr(data-text) / '';
+  display: block;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  user-select: none;
+  pointer-events: none;
+  font-weight: 600;
+  line-height: 0;
 }
 
 .view-tabs .segmented-control__item[aria-selected='true'] .view-tab__label {
