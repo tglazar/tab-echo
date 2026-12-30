@@ -48,6 +48,7 @@ import { isCommandQuery, type CommandActions, type CommandItem } from './command
 import { buildFilterMenuModel, renderFilterPopover, type FilterMenuCallbacks } from './filter-menu';
 import { renderHistoryView } from './history-view';
 import { renderSavedView } from './saved-view';
+import type { EmptyStateIcon } from './snapshots-view';
 import { createStaleAgePill } from './stale-view';
 import {
   buildDuplicateCountByTabId,
@@ -57,6 +58,8 @@ import {
   getRemainingMatchingTabs,
   getTabSearchQuery,
   getVisibleTabIds,
+  pruneExpandedSnapshots,
+  type SavedSubView,
   type UiState,
 } from './state';
 
@@ -131,6 +134,23 @@ export interface PopupRenderCallbacks extends CommandActions {
   onCommitRenameSession: (sessionId: string, nextTitle: string) => void;
   onCancelRenameSession: () => void;
   onDeleteSavedSession: (sessionId: string) => void;
+  onSwitchSavedSubView: (subView: SavedSubView, focusTabButton?: boolean) => void;
+  onEnableAutoSnapshots: () => void;
+  onOpenAutoSnapshotSettings: () => void;
+  onRequestClearSnapshots: () => void;
+  onCancelClearSnapshots: () => void;
+  onClearAutoSnapshots: () => void;
+  onToggleSnapshotExpand: (snapshotId: string) => void;
+  onRestoreSnapshot: (
+    snapshotId: string,
+    options?: {
+      windowIndex?: number;
+      tabId?: string;
+      target?: 'new-window' | 'current-window';
+    }
+  ) => void;
+  onPromoteSnapshot: (snapshotId: string, windowIndex?: number) => void;
+  onDeleteSnapshot: (snapshotId: string) => void;
   onToggleSkipAlreadyOpen: (enabled: boolean) => void;
   onToggleLazyRestore: (enabled: boolean) => void;
   onToggleWindowCollapse: (windowId: number) => void;
@@ -676,7 +696,7 @@ export function syncSearchDecorations(
 export function getRenderedRows(shell: PopupShell): HTMLElement[] {
   return Array.from(
     shell.contentPanel.querySelectorAll<HTMLElement>(
-      '.tab-row[data-tab-id], .saved-row[data-session-id][data-saved-tab-id], .history-row[data-batch-id][data-record-id], .command-row[data-command-id]'
+      '.tab-row[data-tab-id], .saved-row[data-session-id][data-saved-tab-id], .snapshot-row[data-snapshot-id][data-snapshot-tab-id], .history-row[data-batch-id][data-record-id], .command-row[data-command-id]'
     )
   );
 }
@@ -723,7 +743,7 @@ function renderEmptyState(
   title: string,
   desc: string,
   tone: 'success' | 'neutral' = 'success',
-  icon?: 'sparkles' | 'search' | 'undo' | 'bookmark'
+  icon?: EmptyStateIcon
 ): HTMLElement {
   const iconName = icon ?? (tone === 'success' ? 'sparkles' : 'search');
   return el('div', { className: 'empty-state' }, [
@@ -859,6 +879,10 @@ interface SavedRowFocus {
   tabId?: string;
   sessionId?: string;
   savedTabId?: string;
+  snapshotId?: string;
+  snapshotTabId?: string;
+  snapshotAction?: string;
+  savedSubview?: string;
   batchId?: string;
   recordId?: string;
   historyAction?: string;
@@ -875,6 +899,18 @@ function captureRowFocus(contentPanel: HTMLElement): SavedRowFocus | null {
   const active = document.activeElement;
   if (!(active instanceof HTMLElement) || !contentPanel.contains(active)) {
     return null;
+  }
+  const savedSubview = active.dataset.savedSubview;
+  if (savedSubview) {
+    return { savedSubview, selector: `[data-saved-subview="${CSS.escape(savedSubview)}"]` };
+  }
+  const snapshotAction = active.dataset.snapshotAction;
+  if (snapshotAction) {
+    const snapshotId = active.dataset.snapshotId;
+    const selector = snapshotId
+      ? `[data-snapshot-action="${CSS.escape(snapshotAction)}"][data-snapshot-id="${CSS.escape(snapshotId)}"]`
+      : `[data-snapshot-action="${CSS.escape(snapshotAction)}"]`;
+    return { snapshotAction, snapshotId, selector };
   }
   const allWindowToggle = active.dataset.allWindowToggle;
   if (allWindowToggle) {
@@ -918,7 +954,7 @@ function captureRowFocus(contentPanel: HTMLElement): SavedRowFocus | null {
     return { savedAction, sessionId, selector };
   }
   const row = active.closest<HTMLElement>(
-    '.tab-row[data-tab-id], .saved-row[data-session-id][data-saved-tab-id], .history-row[data-batch-id][data-record-id]'
+    '.tab-row[data-tab-id], .saved-row[data-session-id][data-saved-tab-id], .snapshot-row[data-snapshot-id][data-snapshot-tab-id], .history-row[data-batch-id][data-record-id]'
   );
   if (!row) return null;
 
@@ -926,9 +962,18 @@ function captureRowFocus(contentPanel: HTMLElement): SavedRowFocus | null {
   const tabId = row.dataset.tabId;
   const sessionId = row.dataset.sessionId;
   const savedTabId = row.dataset.savedTabId;
+  const snapshotId = row.dataset.snapshotId;
+  const snapshotTabId = row.dataset.snapshotTabId;
   const batchId = row.dataset.batchId;
   const recordId = row.dataset.recordId;
-  if (!tabId && (!sessionId || !savedTabId) && (!batchId || !recordId)) return null;
+  if (
+    !tabId &&
+    (!sessionId || !savedTabId) &&
+    (!snapshotId || !snapshotTabId) &&
+    (!batchId || !recordId)
+  ) {
+    return null;
+  }
 
   if (active.matches('.tab-row__checkbox')) {
     return {
@@ -990,6 +1035,8 @@ function captureRowFocus(contentPanel: HTMLElement): SavedRowFocus | null {
     tabId,
     sessionId,
     savedTabId,
+    snapshotId,
+    snapshotTabId,
     batchId,
     recordId,
     selector: '.tab-row__main',
@@ -1019,7 +1066,9 @@ function restoreRowFocus(contentPanel: HTMLElement, saved: SavedRowFocus | null)
     saved.allAction ||
     saved.dupAction ||
     saved.historyAction ||
-    saved.savedAction
+    saved.savedAction ||
+    saved.savedSubview ||
+    saved.snapshotAction
   ) {
     const actionBtn = contentPanel.querySelector<HTMLElement>(saved.selector);
     if (!actionBtn || actionBtn.hasAttribute('disabled')) return false;
@@ -1038,6 +1087,11 @@ function restoreRowFocus(contentPanel: HTMLElement, saved: SavedRowFocus | null)
   if (!row && saved.sessionId && saved.savedTabId) {
     row = contentPanel.querySelector<HTMLElement>(
       `.saved-row[data-session-id="${CSS.escape(saved.sessionId)}"][data-saved-tab-id="${CSS.escape(saved.savedTabId)}"]`
+    );
+  }
+  if (!row && saved.snapshotId && saved.snapshotTabId) {
+    row = contentPanel.querySelector<HTMLElement>(
+      `.snapshot-row[data-snapshot-id="${CSS.escape(saved.snapshotId)}"][data-snapshot-tab-id="${CSS.escape(saved.snapshotTabId)}"]`
     );
   }
   if (!row && saved.batchId && saved.recordId) {
@@ -1073,6 +1127,15 @@ function replaceContentNodes(shell: PopupShell, ui: UiState, nodes: Node[]): voi
 
   if (hadContentFocus && !restoreRowFocus(shell.contentPanel, savedFocus)) {
     if (savedFocus?.historyAction) {
+      return;
+    }
+    if (savedFocus?.snapshotAction) {
+      const fallbackSnapshot =
+        shell.contentPanel.querySelector<HTMLElement>('[data-snapshot-action="enable-auto"]') ??
+        shell.contentPanel.querySelector<HTMLElement>('[data-snapshot-action="capture-empty"]') ??
+        shell.contentPanel.querySelector<HTMLElement>('[data-snapshot-action="capture"]') ??
+        shell.searchInput;
+      fallbackSnapshot.focus({ preventScroll: true });
       return;
     }
     if (savedFocus?.savedAction) {
@@ -1239,6 +1302,8 @@ export function renderContent(
   }
 
   if (ui.view === 'saved') {
+    const snapshots = data.autoSnapshots ?? [];
+    pruneExpandedSnapshots(snapshots, ui);
     const currentWindowTabs =
       data.currentWindowId !== WINDOW_ID_NONE
         ? data.allTabs.filter((tab) => tab.windowId === data.currentWindowId)
@@ -1250,6 +1315,8 @@ export function renderContent(
     const savedNodes = renderSavedView({
       ui,
       sessions: data.savedSessions ?? [],
+      snapshots,
+      autoSnapshotSettings: data.settings.autoSnapshot,
       hasQuery,
       canSaveCurrentWindow,
       isIncognitoWindow,
@@ -1257,6 +1324,7 @@ export function renderContent(
       onToggleSkipAlreadyOpen: callbacks.onToggleSkipAlreadyOpen,
       lazyRestoreOnLargeSessions: data.settings.lazyRestoreOnLargeSessions,
       onToggleLazyRestore: callbacks.onToggleLazyRestore,
+      onSwitchSavedSubView: (subView) => callbacks.onSwitchSavedSubView(subView, true),
       onSaveCurrentWindow: () => callbacks.onSaveWindowSession(data.currentWindowId),
       onExportSessions: () => callbacks.onExportSessions('json'),
       onImportSessions: callbacks.onImportSessions,
@@ -1265,6 +1333,16 @@ export function renderContent(
       onCommitRenameSession: callbacks.onCommitRenameSession,
       onCancelRenameSession: callbacks.onCancelRenameSession,
       onDeleteSavedSession: callbacks.onDeleteSavedSession,
+      onEnableAutoSnapshots: callbacks.onEnableAutoSnapshots,
+      onCaptureSnapshot: callbacks.onCaptureSnapshot,
+      onOpenAutoSnapshotSettings: callbacks.onOpenAutoSnapshotSettings,
+      onRequestClearSnapshots: callbacks.onRequestClearSnapshots,
+      onCancelClearSnapshots: callbacks.onCancelClearSnapshots,
+      onClearAutoSnapshots: callbacks.onClearAutoSnapshots,
+      onToggleSnapshotExpand: callbacks.onToggleSnapshotExpand,
+      onRestoreSnapshot: callbacks.onRestoreSnapshot,
+      onPromoteSnapshot: callbacks.onPromoteSnapshot,
+      onDeleteSnapshot: callbacks.onDeleteSnapshot,
       renderEmptyState,
     });
     replaceContentNodes(shell, ui, savedNodes);

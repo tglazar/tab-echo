@@ -29,5 +29,11 @@ describe('pluralizePl', () => {
     expect(countLabelPl(1, CARD_FORMS)).toBe('1 kartę');
     expect(countLabelPl(3, CARD_FORMS)).toBe('3 karty');
     expect(countLabelPl(7, CARD_FORMS)).toBe('7 kart');
+    expect(countLabelPl(1, ['okno', 'okna', 'okien'])).toBe('1 okno');
+    expect(countLabelPl(3, ['okno', 'okna', 'okien'])).toBe('3 okna');
+    expect(countLabelPl(5, ['okno', 'okna', 'okien'])).toBe('5 okien');
+    expect(countLabelPl(1, ['snapshot', 'snapshoty', 'snapshotów'])).toBe('1 snapshot');
+    expect(countLabelPl(4, ['snapshot', 'snapshoty', 'snapshotów'])).toBe('4 snapshoty');
+    expect(countLabelPl(12, ['snapshot', 'snapshoty', 'snapshotów'])).toBe('12 snapshotów');
   });
 });

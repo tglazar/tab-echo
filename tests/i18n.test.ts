@@ -98,6 +98,21 @@ describe('locale detection, interpolation, and pluralization', () => {
     expect(tCount(12, 'duplicate', 'pl')).toBe('12 duplikatów');
     expect(tCount(21, 'duplicate', 'pl')).toBe('21 duplikatów');
     expect(tCount(22, 'duplicate', 'pl')).toBe('22 duplikaty');
+
+    expect(tCount(1, 'window', 'en')).toBe('1 window');
+    expect(tCount(2, 'window', 'en')).toBe('2 windows');
+    expect(tCount(1, 'window', 'pl')).toBe('1 okno');
+    expect(tCount(2, 'window', 'pl')).toBe('2 okna');
+    expect(tCount(5, 'window', 'pl')).toBe('5 okien');
+
+    expect(tCount(1, 'snapshot', 'en')).toBe('1 snapshot');
+    expect(tCount(3, 'snapshot', 'en')).toBe('3 snapshots');
+    expect(tCount(1, 'snapshot', 'pl')).toBe('1 snapshot');
+    expect(tCount(3, 'snapshot', 'pl')).toBe('3 snapshoty');
+    expect(tCount(5, 'snapshot', 'pl')).toBe('5 snapshotów');
+    expect(tCount(1, 'snapshotAcc', 'pl')).toBe('1 snapshot');
+    expect(tCount(2, 'snapshotAcc', 'pl')).toBe('2 snapshoty');
+    expect(tCount(5, 'snapshotAcc', 'pl')).toBe('5 snapshotów');
   });
 
   it('provides localized label getters for all enum modes', () => {

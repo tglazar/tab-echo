@@ -3,17 +3,20 @@ import { buildFilterMenuModel } from '../src/popup/filter-menu';
 import {
   createInitialUiState,
   getEffectiveGroups,
+  getFilteredAutoSnapshots,
   getFilteredGroupResults,
   getFilteredSavedSessions,
   getFilteredTabResults,
   getFilteredUndoBatches,
   getRemainingMatchingTabs,
   getVisibleTabIds,
+  pruneExpandedSnapshots,
   remapKeeperOverrides,
 } from '../src/popup/state';
 import { parseSearchQuery } from '../src/shared/search-query';
 import { DEFAULT_SETTINGS } from '../src/shared/settings';
 import type {
+  AutoSnapshot,
   DuplicateGroup,
   PopupStatePayload,
   SavedSession,
@@ -487,5 +490,131 @@ describe('search filter tokens integration in popup state', () => {
     // No-op when removed ID is not present
     remapKeeperOverrides(overrides, 999, 1000);
     expect(overrides.size).toBe(2);
+  });
+});
+
+describe('crash backup snapshots UI state and filtering', () => {
+  const NOW = 1_700_000_000_000;
+  const DAY_MS = 86_400_000;
+
+  const makeSnapshots = (): AutoSnapshot[] => [
+    {
+      id: 'snap-new',
+      createdAt: NOW - 1 * DAY_MS,
+      reason: 'auto',
+      signature: 'sig-new',
+      windowCount: 2,
+      tabCount: 3,
+      windows: [
+        {
+          tabs: [
+            {
+              id: 'snap-new:w0:0',
+              url: 'https://github.com/tglazar/tab-echo',
+              title: 'TabEcho Repo',
+              pinned: true,
+            },
+          ],
+        },
+        {
+          tabs: [
+            {
+              id: 'snap-new:w1:0',
+              url: 'https://docs.example.com/guide',
+              title: 'API Reference',
+              pinned: false,
+              groupKey: 'g-work',
+            },
+            {
+              id: 'snap-new:w1:1',
+              url: 'https://news.ycombinator.com/',
+              title: 'Hacker News',
+              pinned: false,
+            },
+          ],
+          groups: [{ id: 'g-work', title: 'Backend Docs', color: 'blue', collapsed: false }],
+        },
+      ],
+    },
+    {
+      id: 'snap-old',
+      createdAt: NOW - 10 * DAY_MS,
+      reason: 'manual',
+      signature: 'sig-old',
+      windowCount: 1,
+      tabCount: 1,
+      windows: [
+        {
+          tabs: [
+            {
+              id: 'snap-old:w0:0',
+              url: 'https://wikipedia.org/',
+              title: 'Wikipedia',
+              pinned: false,
+            },
+          ],
+        },
+      ],
+    },
+  ];
+
+  it('defaults savedSubView to sessions and auto-expands only the newest snapshot once', () => {
+    const ui = createInitialUiState();
+    expect(ui.savedSubView).toBe('sessions');
+    expect(ui.confirmClearSnapshots).toBe(false);
+    expect(ui.snapshotsExpandInitialized).toBe(false);
+
+    const snaps = makeSnapshots();
+    pruneExpandedSnapshots(snaps, ui);
+    expect(ui.snapshotsExpandInitialized).toBe(true);
+    expect(Array.from(ui.expandedSnapshotIds)).toEqual(['snap-new']);
+
+    // Collapsing the newest snapshot persists across subsequent prune calls
+    ui.expandedSnapshotIds.delete('snap-new');
+    pruneExpandedSnapshots(snaps, ui);
+    expect(Array.from(ui.expandedSnapshotIds)).toEqual([]);
+
+    // Deleting a snapshot prunes its expanded ID
+    ui.expandedSnapshotIds.add('snap-old');
+    pruneExpandedSnapshots([snaps[0]!], ui);
+    expect(ui.expandedSnapshotIds.has('snap-old')).toBe(false);
+
+    // Clearing all snapshots resets the initialization flag
+    pruneExpandedSnapshots([], ui);
+    expect(ui.snapshotsExpandInitialized).toBe(false);
+    expect(ui.expandedSnapshotIds.size).toBe(0);
+  });
+
+  it('filters snapshots by fuzzy tab text, group title, and filter tokens while preserving original windowIndex', () => {
+    const snaps = makeSnapshots();
+
+    // Matches tab in window index 1 only — original windowIndex must stay 1
+    const byTab = getFilteredAutoSnapshots(snaps, 'hacker', NOW);
+    expect(byTab).toHaveLength(1);
+    expect(byTab[0]!.snapshot.id).toBe('snap-new');
+    expect(byTab[0]!.partialMatch).toBe(true);
+    expect(byTab[0]!.windows).toHaveLength(1);
+    expect(byTab[0]!.windows[0]!.windowIndex).toBe(1);
+    expect(byTab[0]!.windows[0]!.totalTabCount).toBe(2);
+    expect(byTab[0]!.windows[0]!.tabs.map((t) => t.tab.id)).toEqual(['snap-new:w1:1']);
+
+    // Matches group title -> returns tab inside that group
+    const byGroup = getFilteredAutoSnapshots(snaps, 'backend', NOW);
+    expect(byGroup).toHaveLength(1);
+    expect(byGroup[0]!.windows[0]!.windowIndex).toBe(1);
+    expect(byGroup[0]!.windows[0]!.tabs.map((t) => t.tab.id)).toEqual(['snap-new:w1:0']);
+
+    // Search filters (is:pinned, in:group, older:7d, site:)
+    const pinned = getFilteredAutoSnapshots(snaps, 'is:pinned', NOW);
+    expect(pinned.map((m) => m.snapshot.id)).toEqual(['snap-new']);
+    expect(pinned[0]!.windows[0]!.windowIndex).toBe(0);
+
+    const grouped = getFilteredAutoSnapshots(snaps, 'in:group', NOW);
+    expect(grouped).toHaveLength(1);
+    expect(grouped[0]!.windows[0]!.windowIndex).toBe(1);
+    expect(grouped[0]!.windows[0]!.tabs.map((t) => t.tab.id)).toEqual(['snap-new:w1:0']);
+
+    const older = getFilteredAutoSnapshots(snaps, 'older:7d', NOW);
+    expect(older.map((m) => m.snapshot.id)).toEqual(['snap-old']);
   });
 });

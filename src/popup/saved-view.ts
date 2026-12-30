@@ -2,6 +2,8 @@ import { t, tCount } from '../shared/i18n';
 import {
   DEFAULT_LAZY_RESTORE_THRESHOLD,
   MAX_SESSION_TITLE_LEN,
+  type AutoSnapshot,
+  type AutoSnapshotSettings,
   type SavedSession,
   type SavedSessionGroup,
 } from '../shared/types';
@@ -9,9 +11,14 @@ import { createButton } from '../ui/components/button';
 import { createHighlightedText, createIcon, el } from '../ui/components/dom';
 import { createToggleRow } from '../ui/components/toggle-switch';
 import { formatExactDateTime, formatRelativeTime } from '../ui/time';
-import { getFilteredSavedSessions, type UiState } from './state';
+import { renderSnapshotsView, type EmptyStateIcon } from './snapshots-view';
+import { getFilteredSavedSessions, type SavedSubView, type UiState } from './state';
 
-function createGroupChip(group: SavedSessionGroup, tabCount: number, compact = false): HTMLElement {
+export function createGroupChip(
+  group: SavedSessionGroup,
+  tabCount: number,
+  compact = false
+): HTMLElement {
   const name = group.title || t('saved.group.unnamed');
   const colorLabel = t(`saved.group.color.${group.color}`);
   const tabsLabel = tCount(tabCount, 'tabNom');
@@ -59,9 +66,144 @@ function createGroupChip(group: SavedSessionGroup, tabCount: number, compact = f
   );
 }
 
+export interface SavedOptionsStripParams {
+  busy: boolean;
+  skipAlreadyOpenOnRestore: boolean;
+  onToggleSkipAlreadyOpen: (enabled: boolean) => void;
+  lazyRestoreOnLargeSessions: boolean;
+  onToggleLazyRestore: (enabled: boolean) => void;
+}
+
+export function createSavedOptionsStrip(params: SavedOptionsStripParams): HTMLElement {
+  const {
+    busy,
+    skipAlreadyOpenOnRestore,
+    onToggleSkipAlreadyOpen,
+    lazyRestoreOnLargeSessions,
+    onToggleLazyRestore,
+  } = params;
+
+  const skipOpenToggle = createToggleRow({
+    id: 'saved-skip-open-toggle',
+    label: t('saved.skipOpenLabel'),
+    checked: skipAlreadyOpenOnRestore,
+    compact: true,
+    disabled: busy,
+    onChange: onToggleSkipAlreadyOpen,
+  });
+  skipOpenToggle.element.title = t('saved.skipOpenTitle');
+  skipOpenToggle.input.title = t('saved.skipOpenTitle');
+  skipOpenToggle.input.dataset.savedAction = 'toggle-skip-open';
+
+  const lazyLabel = t('saved.lazy.label', { threshold: DEFAULT_LAZY_RESTORE_THRESHOLD });
+  const lazyTitle = t('saved.lazy.title', { threshold: DEFAULT_LAZY_RESTORE_THRESHOLD });
+  const lazyRestoreToggle = createToggleRow({
+    id: 'saved-lazy-restore-toggle',
+    label: lazyLabel,
+    checked: lazyRestoreOnLargeSessions,
+    compact: true,
+    disabled: busy,
+    onChange: onToggleLazyRestore,
+  });
+  lazyRestoreToggle.element.title = lazyTitle;
+  lazyRestoreToggle.input.title = lazyTitle;
+  lazyRestoreToggle.input.dataset.savedAction = 'toggle-lazy-restore';
+
+  return el('div', { className: 'saved-options-strip' }, [
+    skipOpenToggle.element,
+    lazyRestoreToggle.element,
+  ]);
+}
+
+function createSavedSubViewSwitcher(
+  subView: SavedSubView,
+  sessionCount: number,
+  snapshotCount: number,
+  onSwitchSubView: (next: SavedSubView) => void
+): HTMLElement {
+  const isSessions = subView === 'sessions';
+  const sessionsBtn = el(
+    'button',
+    {
+      id: 'saved-subview-sessions',
+      className: 'saved-subview__item',
+      attrs: {
+        type: 'button',
+        role: 'tab',
+        'aria-selected': String(isSessions),
+        'aria-controls': 'saved-subview-panel',
+        tabindex: isSessions ? '0' : '-1',
+        'data-saved-subview': 'sessions',
+      },
+    },
+    [
+      el('span', { className: 'saved-subview__label', text: t('saved.subview.sessions') }),
+      el('span', {
+        className: 'saved-subview__count',
+        text: String(sessionCount),
+        attrs: { 'data-zero': String(sessionCount === 0) },
+      }),
+    ]
+  );
+
+  const snapshotsBtn = el(
+    'button',
+    {
+      id: 'saved-subview-snapshots',
+      className: 'saved-subview__item',
+      attrs: {
+        type: 'button',
+        role: 'tab',
+        'aria-selected': String(!isSessions),
+        'aria-controls': 'saved-subview-panel',
+        tabindex: !isSessions ? '0' : '-1',
+        'data-saved-subview': 'snapshots',
+      },
+    },
+    [
+      el('span', { className: 'saved-subview__label', text: t('saved.subview.snapshots') }),
+      el('span', {
+        className: 'saved-subview__count',
+        text: String(snapshotCount),
+        attrs: { 'data-zero': String(snapshotCount === 0) },
+      }),
+    ]
+  );
+
+  sessionsBtn.addEventListener('click', () => onSwitchSubView('sessions'));
+  snapshotsBtn.addEventListener('click', () => onSwitchSubView('snapshots'));
+
+  const tablist = el(
+    'div',
+    {
+      className: 'saved-subview',
+      attrs: { role: 'tablist', 'aria-label': t('saved.subview.aria') },
+    },
+    [sessionsBtn, snapshotsBtn]
+  );
+
+  tablist.addEventListener('keydown', (event) => {
+    if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+      event.preventDefault();
+      const next: SavedSubView = subView === 'sessions' ? 'snapshots' : 'sessions';
+      onSwitchSubView(next);
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      onSwitchSubView('sessions');
+    } else if (event.key === 'End') {
+      event.preventDefault();
+      onSwitchSubView('snapshots');
+    }
+  });
+
+  return tablist;
+}
+
 export interface RenderSavedViewParams {
   ui: UiState;
   sessions: readonly SavedSession[];
+  snapshots: readonly AutoSnapshot[];
+  autoSnapshotSettings: AutoSnapshotSettings;
   hasQuery: boolean;
   canSaveCurrentWindow: boolean;
   isIncognitoWindow: boolean;
@@ -69,6 +211,7 @@ export interface RenderSavedViewParams {
   onToggleSkipAlreadyOpen: (enabled: boolean) => void;
   lazyRestoreOnLargeSessions: boolean;
   onToggleLazyRestore: (enabled: boolean) => void;
+  onSwitchSavedSubView: (subView: SavedSubView) => void;
   onSaveCurrentWindow: () => void;
   onExportSessions: () => void;
   onImportSessions: () => void;
@@ -80,11 +223,28 @@ export interface RenderSavedViewParams {
   onCommitRenameSession: (sessionId: string, nextTitle: string) => void;
   onCancelRenameSession: () => void;
   onDeleteSavedSession: (sessionId: string) => void;
+  onEnableAutoSnapshots: () => void;
+  onCaptureSnapshot: () => void;
+  onOpenAutoSnapshotSettings: () => void;
+  onRequestClearSnapshots: () => void;
+  onCancelClearSnapshots: () => void;
+  onClearAutoSnapshots: () => void;
+  onToggleSnapshotExpand: (snapshotId: string) => void;
+  onRestoreSnapshot: (
+    snapshotId: string,
+    options?: {
+      windowIndex?: number;
+      tabId?: string;
+      target?: 'new-window' | 'current-window';
+    }
+  ) => void;
+  onPromoteSnapshot: (snapshotId: string, windowIndex?: number) => void;
+  onDeleteSnapshot: (snapshotId: string) => void;
   renderEmptyState: (
     title: string,
     desc: string,
     tone?: 'success' | 'neutral',
-    icon?: 'sparkles' | 'search' | 'undo' | 'bookmark'
+    icon?: EmptyStateIcon
   ) => HTMLElement;
 }
 
@@ -92,6 +252,8 @@ export function renderSavedView(params: RenderSavedViewParams): Node[] {
   const {
     ui,
     sessions,
+    snapshots,
+    autoSnapshotSettings,
     hasQuery,
     canSaveCurrentWindow,
     isIncognitoWindow,
@@ -99,6 +261,7 @@ export function renderSavedView(params: RenderSavedViewParams): Node[] {
     onToggleSkipAlreadyOpen,
     lazyRestoreOnLargeSessions,
     onToggleLazyRestore,
+    onSwitchSavedSubView,
     onSaveCurrentWindow,
     onExportSessions,
     onImportSessions,
@@ -107,8 +270,78 @@ export function renderSavedView(params: RenderSavedViewParams): Node[] {
     onCommitRenameSession,
     onCancelRenameSession,
     onDeleteSavedSession,
+    onEnableAutoSnapshots,
+    onCaptureSnapshot,
+    onOpenAutoSnapshotSettings,
+    onRequestClearSnapshots,
+    onCancelClearSnapshots,
+    onClearAutoSnapshots,
+    onToggleSnapshotExpand,
+    onRestoreSnapshot,
+    onPromoteSnapshot,
+    onDeleteSnapshot,
     renderEmptyState,
   } = params;
+
+  const switcher = createSavedSubViewSwitcher(
+    ui.savedSubView,
+    sessions.length,
+    snapshots.length,
+    onSwitchSavedSubView
+  );
+
+  const optionsStrip = createSavedOptionsStrip({
+    busy: ui.busy,
+    skipAlreadyOpenOnRestore,
+    onToggleSkipAlreadyOpen,
+    lazyRestoreOnLargeSessions,
+    onToggleLazyRestore,
+  });
+
+  if (ui.savedSubView === 'snapshots') {
+    const snapshotNodes = renderSnapshotsView({
+      ui,
+      snapshots,
+      autoSnapshotSettings,
+      hasQuery,
+      optionsStrip,
+      createGroupChip,
+      onEnableAutoSnapshots,
+      onCaptureSnapshot,
+      onOpenAutoSnapshotSettings,
+      onRequestClearSnapshots,
+      onCancelClearSnapshots,
+      onClearAutoSnapshots,
+      onToggleSnapshotExpand,
+      onRestoreSnapshot,
+      onPromoteSnapshot,
+      onDeleteSnapshot,
+      renderEmptyState,
+    });
+    const panel = el(
+      'div',
+      {
+        id: 'saved-subview-panel',
+        className: 'saved-subview__panel',
+        attrs: { role: 'tabpanel', 'aria-labelledby': 'saved-subview-snapshots' },
+      },
+      snapshotNodes as Node[]
+    );
+    return [switcher, panel];
+  }
+
+  const wrapSessionsPanel = (bodyNodes: Node[]): Node[] => [
+    switcher,
+    el(
+      'div',
+      {
+        id: 'saved-subview-panel',
+        className: 'saved-subview__panel',
+        attrs: { role: 'tabpanel', 'aria-labelledby': 'saved-subview-sessions' },
+      },
+      bodyNodes
+    ),
+  ];
 
   if (sessions.length === 0) {
     const empty = renderEmptyState(
@@ -146,19 +379,19 @@ export function renderSavedView(params: RenderSavedViewParams): Node[] {
     importEmptyBtn.dataset.savedAction = 'import-sessions-empty';
 
     empty.append(el('div', { className: 'saved-empty__actions' }, [cta, importEmptyBtn]));
-    return [empty];
+    return wrapSessionsPanel([empty]);
   }
 
   const filtered = getFilteredSavedSessions(sessions, ui.query);
   if (filtered.length === 0) {
-    return [
+    return wrapSessionsPanel([
       renderEmptyState(
         t('saved.emptySearchTitle'),
         t('saved.emptySearchDesc', { query: ui.query.trim() }),
         'neutral',
         'search'
       ),
-    ];
+    ]);
   }
 
   const nodes: Node[] = [];
@@ -213,38 +446,7 @@ export function renderSavedView(params: RenderSavedViewParams): Node[] {
     );
   }
 
-  const skipOpenToggle = createToggleRow({
-    id: 'saved-skip-open-toggle',
-    label: t('saved.skipOpenLabel'),
-    checked: skipAlreadyOpenOnRestore,
-    compact: true,
-    disabled: ui.busy,
-    onChange: onToggleSkipAlreadyOpen,
-  });
-  skipOpenToggle.element.title = t('saved.skipOpenTitle');
-  skipOpenToggle.input.title = t('saved.skipOpenTitle');
-  skipOpenToggle.input.dataset.savedAction = 'toggle-skip-open';
-
-  const lazyLabel = t('saved.lazy.label', { threshold: DEFAULT_LAZY_RESTORE_THRESHOLD });
-  const lazyTitle = t('saved.lazy.title', { threshold: DEFAULT_LAZY_RESTORE_THRESHOLD });
-  const lazyRestoreToggle = createToggleRow({
-    id: 'saved-lazy-restore-toggle',
-    label: lazyLabel,
-    checked: lazyRestoreOnLargeSessions,
-    compact: true,
-    disabled: ui.busy,
-    onChange: onToggleLazyRestore,
-  });
-  lazyRestoreToggle.element.title = lazyTitle;
-  lazyRestoreToggle.input.title = lazyTitle;
-  lazyRestoreToggle.input.dataset.savedAction = 'toggle-lazy-restore';
-
-  nodes.push(
-    el('div', { className: 'saved-options-strip' }, [
-      skipOpenToggle.element,
-      lazyRestoreToggle.element,
-    ])
-  );
+  nodes.push(optionsStrip);
 
   for (const match of filtered) {
     const { session, titleIndices, tabs, partialTabMatch } = match;
@@ -544,5 +746,5 @@ export function renderSavedView(params: RenderSavedViewParams): Node[] {
     );
   }
 
-  return nodes;
+  return wrapSessionsPanel(nodes);
 }
