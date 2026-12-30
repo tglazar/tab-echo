@@ -1,3 +1,4 @@
+import { autoSnapshotToSavedSessions } from './auto-snapshots';
 import { getTabDisplayTitle } from './fuzzy';
 import { t, tCount, type ResolvedLocale } from './i18n';
 import { formatTabMarkdownLine } from './selection';
@@ -21,7 +22,9 @@ import {
 } from './settings';
 import {
   MAX_SAVED_SESSIONS,
+  MAX_SESSION_TITLE_LEN,
   MAX_TABS_PER_SESSION,
+  type AutoSnapshot,
   type AutoSnapshotIntervalMinutes,
   type DedupScope,
   type DensityMode,
@@ -56,7 +59,8 @@ export type ExportFilenamePrefix =
   | 'tabs'
   | 'duplicates'
   | 'selected-tabs'
-  | 'sessions';
+  | 'sessions'
+  | 'snapshot';
 
 export interface SessionsExportEnvelope {
   schema: typeof SESSIONS_EXPORT_SCHEMA;
@@ -627,6 +631,46 @@ export function formatSavedSessionsExport(
     mimeType: 'text/plain;charset=utf-8',
     extension: 'txt',
   };
+}
+
+export interface FormatAutoSnapshotExportOptions {
+  snapshot: AutoSnapshot;
+  format: Extract<SessionExportFormat, 'json' | 'urls'>;
+  label?: string;
+  exportedAt?: Date;
+}
+
+function splitSessionByTabLimit(session: SavedSession): SavedSession[] {
+  if (session.tabs.length <= MAX_TABS_PER_SESSION) {
+    return [session];
+  }
+  const chunkCount = Math.ceil(session.tabs.length / MAX_TABS_PER_SESSION);
+  const chunks: SavedSession[] = [];
+  for (let i = 0; i < chunkCount; i += 1) {
+    const start = i * MAX_TABS_PER_SESSION;
+    const chunkTabs = session.tabs.slice(start, start + MAX_TABS_PER_SESSION);
+    const prunedGroups = pruneUnusedSessionGroups(chunkTabs, session.groups ?? []);
+    const partSuffix = ` [${i + 1}/${chunkCount}]`;
+    const maxBaseLen = Math.max(0, MAX_SESSION_TITLE_LEN - partSuffix.length);
+    const truncatedBase = session.title.slice(0, maxBaseLen).trimEnd();
+    chunks.push({
+      id: `${session.id}-p${i + 1}`,
+      title: truncatedBase ? `${truncatedBase}${partSuffix}` : `Part ${i + 1}`,
+      createdAt: session.createdAt,
+      updatedAt: session.updatedAt,
+      tabs: chunkTabs,
+      ...(prunedGroups ? { groups: prunedGroups } : {}),
+    });
+  }
+  return chunks;
+}
+
+export function formatAutoSnapshotExport(
+  options: FormatAutoSnapshotExportOptions
+): SessionsExportResult {
+  const { snapshot, format, label, exportedAt } = options;
+  const sessions = autoSnapshotToSavedSessions(snapshot, label).flatMap(splitSessionByTabLimit);
+  return formatSavedSessionsExport({ sessions, format, exportedAt });
 }
 
 const MARKDOWN_LINK_RE = /^(?:[-*+]\s+|\d+\.\s+)?\[((?:\\.|[^\]\\])*)\]\((.+)\)$/;

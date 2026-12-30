@@ -7,6 +7,7 @@ import {
   SETTINGS_BACKUP_SCHEMA,
   TABS_EXPORT_SCHEMA,
   buildExportFilename,
+  formatAutoSnapshotExport,
   formatSavedSessionsExport,
   formatTabsExport,
   parseSavedSessionsImport,
@@ -17,6 +18,7 @@ import { DEFAULT_SETTINGS } from '../src/shared/settings';
 import {
   MAX_SAVED_SESSIONS,
   MAX_TABS_PER_SESSION,
+  type AutoSnapshot,
   type DuplicateGroup,
   type SavedSession,
   type TabEchoSettings,
@@ -286,6 +288,9 @@ describe('tabs & duplicates export formatting', () => {
     );
     expect(buildExportFilename('sessions', 'json', localDate)).toBe(
       'tabecho-sessions-2026-12-22.json'
+    );
+    expect(buildExportFilename('snapshot', 'json', localDate)).toBe(
+      'tabecho-snapshot-2026-12-22.json'
     );
   });
 });
@@ -681,5 +686,217 @@ describe('saved sessions export & import', () => {
     if (parsedLegacy.ok) {
       expect(parsedLegacy.sessions[0]!.groups).toBeUndefined();
     }
+  });
+});
+
+describe('auto snapshot export & import compatibility', () => {
+  it('exports a single-window snapshot in JSON and URLs while preserving groups and pinned state', () => {
+    const snapshot: AutoSnapshot = {
+      id: 'snap-single',
+      createdAt: 1_700_000_000_000,
+      reason: 'auto',
+      signature: 'sig-1',
+      windowCount: 1,
+      tabCount: 3,
+      windows: [
+        {
+          groups: [{ id: 'g-work', title: 'Work', color: 'blue', collapsed: true }],
+          tabs: [
+            {
+              id: 't1',
+              url: 'https://github.com/tglazar/tab-echo',
+              title: 'TabEcho',
+              pinned: true,
+            },
+            {
+              id: 't2',
+              url: 'https://developer.chrome.com/docs/extensions',
+              title: 'Chrome Docs',
+              pinned: false,
+              groupKey: 'g-work',
+            },
+            { id: 't3', url: 'https://example.org/', title: 'Example', pinned: false },
+          ],
+        },
+      ],
+    };
+
+    const jsonExport = formatAutoSnapshotExport({
+      snapshot,
+      format: 'json',
+      label: 'Snapshot Backup',
+      exportedAt: new Date('2026-12-30T12:00:00.000Z'),
+    });
+    expect(jsonExport.extension).toBe('json');
+    expect(jsonExport.sessionCount).toBe(1);
+    expect(jsonExport.tabCount).toBe(3);
+
+    const parsed = parseSavedSessionsImport(jsonExport.content);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.skippedLines).toBe(0);
+      expect(parsed.sessions).toHaveLength(1);
+      const session = parsed.sessions[0]!;
+      expect(session.title).toBe('Snapshot Backup');
+      expect(session.createdAt).toBe(snapshot.createdAt);
+      expect(session.groups).toEqual([
+        { id: 'g-work', title: 'Work', color: 'blue', collapsed: true },
+      ]);
+      expect(session.tabs[0]!.pinned).toBe(true);
+      expect(session.tabs[1]!.groupKey).toBe('g-work');
+      expect(session.tabs[2]!.groupKey).toBeUndefined();
+    }
+
+    const urlsExport = formatAutoSnapshotExport({
+      snapshot,
+      format: 'urls',
+    });
+    expect(urlsExport.extension).toBe('txt');
+    expect(urlsExport.tabCount).toBe(3);
+    expect(urlsExport.content).toBe(
+      'https://github.com/tglazar/tab-echo\n' +
+        'https://developer.chrome.com/docs/extensions\n' +
+        'https://example.org/\n'
+    );
+  });
+
+  it('exports a multi-window snapshot as separate sessions compatible with import', () => {
+    const snapshot: AutoSnapshot = {
+      id: 'snap-multi',
+      createdAt: 1_700_000_100_000,
+      reason: 'manual',
+      signature: 'sig-2',
+      windowCount: 2,
+      tabCount: 3,
+      windows: [
+        {
+          groups: [{ id: 'g1', title: 'Alpha', color: 'green', collapsed: false }],
+          tabs: [
+            { id: 'w0t0', url: 'https://a.example/', title: 'A', pinned: false, groupKey: 'g1' },
+            { id: 'w0t1', url: 'https://b.example/', title: 'B', pinned: true },
+          ],
+        },
+        {
+          groups: [{ id: 'g2', title: 'Beta', color: 'purple', collapsed: true }],
+          tabs: [
+            { id: 'w1t0', url: 'https://c.example/', title: 'C', pinned: false, groupKey: 'g2' },
+          ],
+        },
+      ],
+    };
+
+    const jsonExport = formatAutoSnapshotExport({
+      snapshot,
+      format: 'json',
+      label: 'Crash Backup',
+    });
+    expect(jsonExport.sessionCount).toBe(2);
+    expect(jsonExport.tabCount).toBe(3);
+
+    const parsed = parseSavedSessionsImport(jsonExport.content);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.skippedLines).toBe(0);
+      expect(parsed.sessions).toHaveLength(2);
+      const titles = parsed.sessions.map((s) => s.title).sort();
+      expect(titles).toEqual(['Crash Backup (1/2)', 'Crash Backup (2/2)']);
+      const win1 = parsed.sessions.find((s) => s.id === 'snap-multi-w0')!;
+      const win2 = parsed.sessions.find((s) => s.id === 'snap-multi-w1')!;
+      expect(win1.groups).toEqual([{ id: 'g1', title: 'Alpha', color: 'green', collapsed: false }]);
+      expect(win1.tabs[1]!.pinned).toBe(true);
+      expect(win2.groups).toEqual([{ id: 'g2', title: 'Beta', color: 'purple', collapsed: true }]);
+    }
+
+    const urlsExport = formatAutoSnapshotExport({ snapshot, format: 'urls' });
+    expect(urlsExport.content).toBe(
+      'https://a.example/\nhttps://b.example/\n\nhttps://c.example/\n'
+    );
+  });
+
+  it('chunks windows exceeding MAX_TABS_PER_SESSION without losing tabs or breaking groups on re-import', () => {
+    const totalTabs = MAX_TABS_PER_SESSION + 50;
+    const tabs = Array.from({ length: totalTabs }, (_, i) => ({
+      id: `huge-${i}`,
+      url: `https://example.org/page-${i}`,
+      title: `Page ${i}`,
+      pinned: i === 0,
+      ...(i >= 1 && i < 10
+        ? { groupKey: 'g-first-only' }
+        : i >= MAX_TABS_PER_SESSION - 2 && i < MAX_TABS_PER_SESSION + 3
+          ? { groupKey: 'g-shared' }
+          : i >= MAX_TABS_PER_SESSION + 10
+            ? { groupKey: 'g-second-only' }
+            : {}),
+    }));
+
+    const snapshot: AutoSnapshot = {
+      id: 'snap-huge',
+      createdAt: 1_700_000_200_000,
+      reason: 'auto',
+      signature: 'sig-3',
+      windowCount: 1,
+      tabCount: totalTabs,
+      windows: [
+        {
+          groups: [
+            { id: 'g-first-only', title: 'First', color: 'blue', collapsed: false },
+            { id: 'g-shared', title: 'Shared', color: 'orange', collapsed: true },
+            { id: 'g-second-only', title: 'Second', color: 'cyan', collapsed: false },
+          ],
+          tabs,
+        },
+      ],
+    };
+
+    const jsonExport = formatAutoSnapshotExport({
+      snapshot,
+      format: 'json',
+      label: 'Huge Window',
+    });
+    expect(jsonExport.sessionCount).toBe(2);
+    expect(jsonExport.tabCount).toBe(totalTabs);
+
+    const parsed = parseSavedSessionsImport(jsonExport.content);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.skippedLines).toBe(0);
+      expect(parsed.sessions).toHaveLength(2);
+      const part1 = parsed.sessions.find((s) => s.id === 'snap-huge-w0-p1')!;
+      const part2 = parsed.sessions.find((s) => s.id === 'snap-huge-w0-p2')!;
+      expect(part1.title).toBe('Huge Window [1/2]');
+      expect(part2.title).toBe('Huge Window [2/2]');
+      expect(part1.tabs).toHaveLength(MAX_TABS_PER_SESSION);
+      expect(part2.tabs).toHaveLength(50);
+      expect(part1.tabs[0]!.pinned).toBe(true);
+      expect(part1.groups?.map((g) => g.id)).toEqual(['g-first-only', 'g-shared']);
+      expect(part2.groups?.map((g) => g.id)).toEqual(['g-shared', 'g-second-only']);
+      const allReimportedUrls = new Set(parsed.sessions.flatMap((s) => s.tabs.map((t) => t.url)));
+      expect(allReimportedUrls.size).toBe(totalTabs);
+    }
+
+    const urlsExport = formatAutoSnapshotExport({ snapshot, format: 'urls' });
+    expect(urlsExport.tabCount).toBe(totalTabs);
+    expect(
+      urlsExport.content.split('\n').filter((line) => line.startsWith('https://'))
+    ).toHaveLength(totalTabs);
+  });
+
+  it('returns empty result for an empty snapshot', () => {
+    const emptySnapshot: AutoSnapshot = {
+      id: 'snap-empty',
+      createdAt: 1_700_000_300_000,
+      reason: 'manual',
+      signature: 'sig-empty',
+      windowCount: 0,
+      tabCount: 0,
+      windows: [],
+    };
+    expect(formatAutoSnapshotExport({ snapshot: emptySnapshot, format: 'json' })).toEqual({
+      content: '',
+      sessionCount: 0,
+      tabCount: 0,
+      mimeType: 'application/json;charset=utf-8',
+      extension: 'json',
+    });
   });
 });

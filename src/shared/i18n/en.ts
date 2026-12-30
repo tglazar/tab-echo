@@ -924,6 +924,8 @@ export const EN_MESSAGES = {
   'snapshots.restoreCurrentBtnAria': 'Restore snapshot ({time}) into current window',
   'snapshots.promoteBtnTitle': 'Save snapshot as a saved session',
   'snapshots.promoteBtnAria': 'Save snapshot ({time}) as a saved session',
+  'snapshots.exportTitle': 'Export snapshot as JSON (.json)',
+  'snapshots.exportAria': 'Export snapshot ({time}) as JSON',
   'snapshots.deleteTitle': 'Delete snapshot',
   'snapshots.deleteAria': 'Delete snapshot ({time})',
   'snapshots.windowHeading': 'Window {index} ({count})',
@@ -976,7 +978,28 @@ export const EN_MESSAGES = {
   'toast.snapshotReinsertError': 'Could not restore snapshot',
   'toast.snapshotCleared': 'Cleared all snapshots',
   'toast.snapshotClearError': 'Could not clear snapshots',
+  'toast.snapshotExported': 'Exported snapshot ({tabs}, {filename})',
+  'toast.snapshotExportError': 'Could not export snapshot',
   'toast.autoSnapshotsToggled': 'Auto-snapshots: {state}',
+  'options.autoSnapshots.title': 'Automatic local snapshots (Crash backup)',
+  'options.autoSnapshots.desc':
+    'Periodically saves open normal windows locally so you can restore them after a crash or accidental closure.',
+  'options.autoSnapshots.enabledLabel': 'Enable automatic local snapshots',
+  'options.autoSnapshots.enabledDesc':
+    'Saves a snapshot only when your open tabs or groups change. Off by default.',
+  'options.autoSnapshots.intervalLabel': 'Snapshot interval',
+  'options.autoSnapshots.interval15': 'Every 15 minutes',
+  'options.autoSnapshots.interval30': 'Every 30 minutes',
+  'options.autoSnapshots.interval60': 'Every 60 minutes',
+  'options.autoSnapshots.maxSnapshotsLabel': 'Max snapshots kept',
+  'options.autoSnapshots.statusSummary':
+    '{count} / {max} snapshots · ~{size} locally · last: {time}',
+  'options.autoSnapshots.statusEmpty': 'No snapshots saved yet',
+  'options.autoSnapshots.captureNowBtn': 'Take snapshot now',
+  'options.autoSnapshots.clearAllBtn': 'Clear all snapshots',
+  'options.autoSnapshots.clearConfirmBtn': 'Confirm clear',
+  'options.autoSnapshots.privacyNote':
+    '100% local storage (chrome.storage.local). Incognito tabs are never saved, and snapshots are never synced or sent over the network.',
 } as const;
 
 export const EN_PLURALS = {

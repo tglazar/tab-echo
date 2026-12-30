@@ -17,6 +17,7 @@ import {
 import { getSelectionSummary } from '../shared/selection';
 import {
   WINDOW_ID_NONE,
+  type AutoSnapshot,
   type DedupScope,
   type DuplicateGroup,
   type PopupStatePayload,
@@ -150,6 +151,7 @@ export interface PopupRenderCallbacks extends CommandActions {
     }
   ) => void;
   onPromoteSnapshot: (snapshotId: string, windowIndex?: number) => void;
+  onExportSnapshot: (snapshot: AutoSnapshot) => void;
   onDeleteSnapshot: (snapshotId: string) => void;
   onToggleSkipAlreadyOpen: (enabled: boolean) => void;
   onToggleLazyRestore: (enabled: boolean) => void;
@@ -1344,6 +1346,7 @@ export function renderContent(
       onToggleSnapshotExpand: callbacks.onToggleSnapshotExpand,
       onRestoreSnapshot: callbacks.onRestoreSnapshot,
       onPromoteSnapshot: callbacks.onPromoteSnapshot,
+      onExportSnapshot: callbacks.onExportSnapshot,
       onDeleteSnapshot: callbacks.onDeleteSnapshot,
       renderEmptyState,
     });

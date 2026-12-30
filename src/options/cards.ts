@@ -1,3 +1,4 @@
+import { estimateAutoSnapshotsBytes } from '../shared/auto-snapshots';
 import {
   DOMAIN_QUERY_PRESETS,
   getPresetIdForDomain,
@@ -33,6 +34,10 @@ import { clampMinTabs, parseWhitelistInput } from '../shared/settings';
 import {
   DEFAULT_LAZY_RESTORE_THRESHOLD,
   MAX_DOMAIN_QUERY_RULES,
+  type AutoSnapshot,
+  type AutoSnapshotIntervalMinutes,
+  type AutoSnapshotSettings,
+  type CaptureAutoSnapshotResult,
   type DedupScope,
   type DensityMode,
   type DomainQueryPresetId,
@@ -68,6 +73,7 @@ import {
   runSavedSessionsExport,
 } from '../ui/session-io';
 import { applyDensity, applyTheme } from '../ui/theme';
+import { formatExactDateTime, formatRelativeTime } from '../ui/time';
 
 const MATCH_MODE_OPTIONS: Array<{
   value: UrlMatchMode;
@@ -1720,7 +1726,45 @@ export function buildGroupingCard(ctx: CardContext): HTMLElement {
   ]);
 }
 
-export function buildBackupCard(ctx: CardContext): HTMLElement {
+function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  if (bytes < 1024) return `${Math.round(bytes)} B`;
+  const kb = bytes / 1024;
+  if (kb < 1024) return `${kb < 10 ? kb.toFixed(1) : Math.round(kb)} KB`;
+  const mb = kb / 1024;
+  return `${mb.toFixed(mb < 10 ? 2 : 1)} MB`;
+}
+
+function formatSnapshotMeta(windows: number, tabs: number): string {
+  return t('snapshots.meta', {
+    windows: tCount(windows, 'window'),
+    tabs: tCount(tabs, 'tabNom'),
+  });
+}
+
+const SNAPSHOT_INTERVAL_OPTIONS: Array<{
+  value: AutoSnapshotIntervalMinutes;
+  labelKey:
+    | 'options.autoSnapshots.interval15'
+    | 'options.autoSnapshots.interval30'
+    | 'options.autoSnapshots.interval60';
+}> = [
+  { value: 15, labelKey: 'options.autoSnapshots.interval15' },
+  { value: 30, labelKey: 'options.autoSnapshots.interval30' },
+  { value: 60, labelKey: 'options.autoSnapshots.interval60' },
+];
+
+const SNAPSHOT_MAX_OPTIONS = [10, 20, 30, 50] as const;
+
+export function buildBackupCard(
+  ctx: CardContext,
+  initialSnapshots: readonly AutoSnapshot[] = []
+): {
+  card: HTMLElement;
+  syncAutoSnapshotControls: (autoSnapshot: AutoSnapshotSettings) => void;
+  refreshAutoSnapshotsStatus: (snapshots?: readonly AutoSnapshot[]) => void;
+  dispose: () => void;
+} {
   const fileInput = el('input', {
     className: 'visually-hidden',
     attrs: {
@@ -1959,7 +2003,297 @@ export function buildBackupCard(ctx: CardContext): HTMLElement {
   });
   importSessionsBtn.id = 'import-sessions-btn';
 
-  return el('section', { id: 'backup', className: 'options-card' }, [
+  let snapshotsState: readonly AutoSnapshot[] = initialSnapshots;
+  let snapshotActionBusy = false;
+  let clearSnapshotsConfirmTimer: number | undefined;
+  let isConfirmingClearSnapshots = false;
+
+  const autoSnapshotsToggle = createToggleRow({
+    id: 'auto-snapshots-enabled',
+    label: t('options.autoSnapshots.enabledLabel'),
+    description: t('options.autoSnapshots.enabledDesc'),
+    checked: ctx.settings.autoSnapshot.enabled,
+    onChange: (checked) => {
+      void ctx.persistPatch({ autoSnapshot: { enabled: checked } }).catch((err) => {
+        autoSnapshotsToggle.setChecked(!checked);
+        ctx.toast.show(err instanceof Error ? err.message : t('error.saveSettings'), 'error');
+      });
+    },
+  });
+
+  const snapshotIntervalSelect = el(
+    'select',
+    {
+      id: 'auto-snapshots-interval',
+      className: 'field__select',
+      attrs: { name: 'autoSnapshotInterval' },
+    },
+    SNAPSHOT_INTERVAL_OPTIONS.map((opt) =>
+      el('option', {
+        text: t(opt.labelKey),
+        attrs: {
+          value: opt.value,
+          selected: ctx.settings.autoSnapshot.intervalMinutes === opt.value,
+        },
+      })
+    )
+  );
+  snapshotIntervalSelect.addEventListener('change', () => {
+    const previous =
+      ctx.getSettings()?.autoSnapshot.intervalMinutes ?? ctx.settings.autoSnapshot.intervalMinutes;
+    const next = Number(snapshotIntervalSelect.value) as AutoSnapshotIntervalMinutes;
+    void ctx.persistPatch({ autoSnapshot: { intervalMinutes: next } }).catch((err) => {
+      snapshotIntervalSelect.value = String(previous);
+      ctx.toast.show(err instanceof Error ? err.message : t('error.saveSettings'), 'error');
+    });
+  });
+
+  const buildMaxOptionValues = (currentMax: number): number[] => {
+    const values = new Set<number>(SNAPSHOT_MAX_OPTIONS);
+    values.add(currentMax);
+    return Array.from(values).sort((a, b) => a - b);
+  };
+
+  const snapshotMaxSelect = el(
+    'select',
+    {
+      id: 'auto-snapshots-max',
+      className: 'field__select',
+      attrs: { name: 'autoSnapshotMax' },
+    },
+    buildMaxOptionValues(ctx.settings.autoSnapshot.maxSnapshots).map((value) =>
+      el('option', {
+        text: String(value),
+        attrs: {
+          value,
+          selected: ctx.settings.autoSnapshot.maxSnapshots === value,
+        },
+      })
+    )
+  );
+
+  const ensureMaxOptionPresent = (max: number) => {
+    if (!snapshotMaxSelect.querySelector(`option[value="${max}"]`)) {
+      snapshotMaxSelect.replaceChildren(
+        ...buildMaxOptionValues(max).map((value) =>
+          el('option', {
+            text: String(value),
+            attrs: { value, selected: value === max },
+          })
+        )
+      );
+    }
+    snapshotMaxSelect.value = String(max);
+  };
+
+  const snapshotStatusEl = el('p', {
+    id: 'auto-snapshots-status',
+    className: 'auto-snapshots__status',
+    attrs: { role: 'status', 'aria-live': 'polite' },
+  });
+
+  const clearActionsWrap = el('div', { className: 'auto-snapshots__clear-controls' });
+
+  const captureNowBtn = createButton({
+    label: t('options.autoSnapshots.captureNowBtn'),
+    icon: 'bookmark-plus',
+    variant: 'bezeled',
+    size: 'sm',
+    onClick: () => {
+      void handleCaptureSnapshotNow();
+    },
+  });
+  captureNowBtn.id = 'capture-auto-snapshot-btn';
+
+  const resetClearConfirmTimer = () => {
+    if (clearSnapshotsConfirmTimer !== undefined) {
+      window.clearTimeout(clearSnapshotsConfirmTimer);
+      clearSnapshotsConfirmTimer = undefined;
+    }
+  };
+
+  const renderClearActions = () => {
+    const isEmpty = snapshotsState.length === 0;
+    if (!isConfirmingClearSnapshots || isEmpty) {
+      isConfirmingClearSnapshots = false;
+      resetClearConfirmTimer();
+      const clearBtn = createButton({
+        label: t('options.autoSnapshots.clearAllBtn'),
+        icon: 'trash',
+        variant: 'secondary',
+        size: 'sm',
+        disabled: snapshotActionBusy || isEmpty,
+        onClick: () => {
+          if (snapshotsState.length === 0 || snapshotActionBusy) return;
+          isConfirmingClearSnapshots = true;
+          renderClearActions();
+          clearActionsWrap
+            .querySelector<HTMLButtonElement>('[data-clear-action="cancel"]')
+            ?.focus();
+          resetClearConfirmTimer();
+          clearSnapshotsConfirmTimer = window.setTimeout(() => {
+            isConfirmingClearSnapshots = false;
+            clearSnapshotsConfirmTimer = undefined;
+            renderClearActions();
+          }, 5000);
+        },
+      });
+      clearBtn.id = 'clear-auto-snapshots-btn';
+      clearActionsWrap.replaceChildren(clearBtn);
+      return;
+    }
+
+    const cancelBtn = createButton({
+      label: t('common.cancel'),
+      variant: 'ghost',
+      size: 'sm',
+      disabled: snapshotActionBusy,
+      onClick: () => {
+        isConfirmingClearSnapshots = false;
+        resetClearConfirmTimer();
+        renderClearActions();
+        document.getElementById('clear-auto-snapshots-btn')?.focus();
+      },
+    });
+    cancelBtn.dataset.clearAction = 'cancel';
+
+    const confirmBtn = createButton({
+      label: t('options.autoSnapshots.clearConfirmBtn'),
+      variant: 'danger-solid',
+      size: 'sm',
+      disabled: snapshotActionBusy,
+      onClick: () => {
+        void handleClearSnapshotsNow();
+      },
+    });
+    confirmBtn.dataset.clearAction = 'confirm';
+
+    clearActionsWrap.replaceChildren(cancelBtn, confirmBtn);
+  };
+
+  const setSnapshotBusy = (busy: boolean) => {
+    snapshotActionBusy = busy;
+    captureNowBtn.disabled = busy;
+    renderClearActions();
+  };
+
+  const refreshAutoSnapshotsStatus = (nextSnapshots?: readonly AutoSnapshot[]) => {
+    if (nextSnapshots !== undefined) {
+      snapshotsState = nextSnapshots;
+    }
+    const count = snapshotsState.length;
+    if (count === 0) {
+      snapshotStatusEl.textContent = t('options.autoSnapshots.statusEmpty');
+      snapshotStatusEl.removeAttribute('title');
+    } else {
+      const latest = snapshotsState[0]!;
+      const max =
+        ctx.getSettings()?.autoSnapshot.maxSnapshots ?? ctx.settings.autoSnapshot.maxSnapshots;
+      const size = formatBytes(estimateAutoSnapshotsBytes(snapshotsState));
+      const relativeTime = formatRelativeTime(latest.createdAt);
+      snapshotStatusEl.textContent = t('options.autoSnapshots.statusSummary', {
+        count,
+        max,
+        size,
+        time: relativeTime,
+      });
+      snapshotStatusEl.title = formatExactDateTime(latest.createdAt);
+    }
+    renderClearActions();
+  };
+
+  const syncAutoSnapshotControls = (autoSnapshot: AutoSnapshotSettings) => {
+    autoSnapshotsToggle.setChecked(autoSnapshot.enabled);
+    snapshotIntervalSelect.value = String(autoSnapshot.intervalMinutes);
+    ensureMaxOptionPresent(autoSnapshot.maxSnapshots);
+    refreshAutoSnapshotsStatus();
+  };
+
+  snapshotMaxSelect.addEventListener('change', () => {
+    const previous =
+      ctx.getSettings()?.autoSnapshot.maxSnapshots ?? ctx.settings.autoSnapshot.maxSnapshots;
+    const next = Number(snapshotMaxSelect.value);
+    void ctx
+      .persistPatch({ autoSnapshot: { maxSnapshots: next } })
+      .then(() => {
+        refreshAutoSnapshotsStatus();
+      })
+      .catch((err) => {
+        ensureMaxOptionPresent(previous);
+        ctx.toast.show(err instanceof Error ? err.message : t('error.saveSettings'), 'error');
+      });
+  });
+
+  const handleCaptureSnapshotNow = async () => {
+    if (snapshotActionBusy) return;
+    setSnapshotBusy(true);
+    try {
+      const res = await sendExtensionMessage<CaptureAutoSnapshotResult>({
+        type: 'CAPTURE_AUTO_SNAPSHOT',
+      });
+      switch (res.status) {
+        case 'saved': {
+          const meta = res.snapshot
+            ? formatSnapshotMeta(res.snapshot.windowCount, res.snapshot.tabCount)
+            : '';
+          ctx.toast.show(t('toast.snapshotSaved', { meta }), 'success', 2600);
+          break;
+        }
+        case 'refreshed': {
+          const meta = res.snapshot
+            ? formatSnapshotMeta(res.snapshot.windowCount, res.snapshot.tabCount)
+            : '';
+          ctx.toast.show(t('toast.snapshotRefreshed', { meta }), 'success', 2400);
+          break;
+        }
+        case 'unchanged':
+          ctx.toast.show(t('toast.snapshotUnchanged'), 'info', 2200);
+          break;
+        case 'empty':
+          ctx.toast.show(t('toast.snapshotEmpty'), 'info', 2200);
+          break;
+        case 'quota_error':
+          ctx.toast.show(t('toast.snapshotQuotaError'), 'error', 3600);
+          break;
+        case 'skipped_startup_guard':
+          ctx.toast.show(t('toast.snapshotStartupGuard'), 'info', 2800);
+          break;
+        case 'skipped_disabled':
+          ctx.toast.show(t('toast.snapshotCaptureError'), 'info', 2400);
+          break;
+      }
+      try {
+        const fresh = await sendExtensionMessage<AutoSnapshot[]>({ type: 'GET_AUTO_SNAPSHOTS' });
+        refreshAutoSnapshotsStatus(fresh);
+      } catch {
+        // storage.onChanged will still sync if available
+      }
+    } catch (err) {
+      ctx.toast.show(err instanceof Error ? err.message : t('toast.snapshotCaptureError'), 'error');
+    } finally {
+      setSnapshotBusy(false);
+    }
+  };
+
+  const handleClearSnapshotsNow = async () => {
+    if (snapshotActionBusy) return;
+    resetClearConfirmTimer();
+    isConfirmingClearSnapshots = false;
+    setSnapshotBusy(true);
+    try {
+      await sendExtensionMessage<null>({ type: 'CLEAR_AUTO_SNAPSHOTS' });
+      refreshAutoSnapshotsStatus([]);
+      ctx.toast.show(t('toast.snapshotCleared'), 'success', 2000);
+    } catch (err) {
+      ctx.toast.show(err instanceof Error ? err.message : t('toast.snapshotClearError'), 'error');
+    } finally {
+      setSnapshotBusy(false);
+    }
+  };
+
+  refreshAutoSnapshotsStatus(initialSnapshots);
+
+  const card = el('section', { id: 'backup', className: 'options-card' }, [
     el('div', { className: 'options-card__header' }, [
       el('h2', { className: 'options-card__title', text: t('options.backup.title') }),
       el('p', {
@@ -2046,7 +2380,59 @@ export function buildBackupCard(ctx: CardContext): HTMLElement {
         sessionsFileInput,
       ]),
     ]),
+    el('hr', { className: 'divider' }),
+    el('div', { id: 'auto-snapshots', className: 'field auto-snapshots' }, [
+      el('div', { className: 'auto-snapshots__header' }, [
+        el('h3', {
+          className: 'field__label auto-snapshots__title',
+          text: t('options.autoSnapshots.title'),
+        }),
+        el('p', {
+          className: 'field__hint',
+          text: t('options.autoSnapshots.desc'),
+        }),
+      ]),
+      autoSnapshotsToggle.element,
+      el('div', { className: 'auto-snapshots__controls' }, [
+        el('div', { className: 'field export-controls__field' }, [
+          el('label', {
+            className: 'field__label',
+            text: t('options.autoSnapshots.intervalLabel'),
+            attrs: { for: 'auto-snapshots-interval' },
+          }),
+          wrapSelect(snapshotIntervalSelect),
+        ]),
+        el('div', { className: 'field export-controls__field' }, [
+          el('label', {
+            className: 'field__label',
+            text: t('options.autoSnapshots.maxSnapshotsLabel'),
+            attrs: { for: 'auto-snapshots-max' },
+          }),
+          wrapSelect(snapshotMaxSelect),
+        ]),
+      ]),
+      snapshotStatusEl,
+      el('div', { className: 'backup-actions auto-snapshots__actions' }, [
+        captureNowBtn,
+        clearActionsWrap,
+      ]),
+      el('p', { className: 'auto-snapshots__privacy', attrs: { role: 'note' } }, [
+        el(
+          'span',
+          { className: 'auto-snapshots__privacy-icon', attrs: { 'aria-hidden': 'true' } },
+          [createIcon('shield', 14)]
+        ),
+        el('span', { text: t('options.autoSnapshots.privacyNote') }),
+      ]),
+    ]),
   ]);
+
+  return {
+    card,
+    syncAutoSnapshotControls,
+    refreshAutoSnapshotsStatus,
+    dispose: resetClearConfirmTimer,
+  };
 }
 
 export function buildShortcutsCard(): HTMLElement {

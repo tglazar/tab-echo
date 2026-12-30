@@ -941,6 +941,8 @@ export const PL_MESSAGES: Record<keyof typeof EN_MESSAGES, string> = {
   'snapshots.restoreCurrentBtnAria': 'Przywróć snapshot ({time}) do bieżącego okna',
   'snapshots.promoteBtnTitle': 'Zapisz snapshot jako sesję',
   'snapshots.promoteBtnAria': 'Zapisz snapshot ({time}) jako sesję',
+  'snapshots.exportTitle': 'Eksportuj snapshot jako JSON (.json)',
+  'snapshots.exportAria': 'Eksportuj snapshot ({time}) jako JSON',
   'snapshots.deleteTitle': 'Usuń snapshot',
   'snapshots.deleteAria': 'Usuń snapshot ({time})',
   'snapshots.windowHeading': 'Okno {index} ({count})',
@@ -993,7 +995,28 @@ export const PL_MESSAGES: Record<keyof typeof EN_MESSAGES, string> = {
   'toast.snapshotReinsertError': 'Nie udało się przywrócić snapshotu',
   'toast.snapshotCleared': 'Wyczyszczono wszystkie snapshoty',
   'toast.snapshotClearError': 'Nie udało się wyczyścić snapshotów',
+  'toast.snapshotExported': 'Wyeksportowano snapshot ({tabs}, {filename})',
+  'toast.snapshotExportError': 'Nie udało się wyeksportować snapshotu',
   'toast.autoSnapshotsToggled': 'Auto-snapshoty: {state}',
+  'options.autoSnapshots.title': 'Automatyczne lokalne snapshoty (Crash backup)',
+  'options.autoSnapshots.desc':
+    'Cyklicznie zapisuje otwarte normalne okna lokalnie, aby ułatwić ich odzyskanie po awarii lub przypadkowym zamknięciu.',
+  'options.autoSnapshots.enabledLabel': 'Włącz automatyczne lokalne snapshoty',
+  'options.autoSnapshots.enabledDesc':
+    'Zapisuje snapshot tylko wtedy, gdy zmieni się zestaw kart lub grup. Domyślnie wyłączone.',
+  'options.autoSnapshots.intervalLabel': 'Interwał',
+  'options.autoSnapshots.interval15': 'Co 15 minut',
+  'options.autoSnapshots.interval30': 'Co 30 minut',
+  'options.autoSnapshots.interval60': 'Co 60 minut',
+  'options.autoSnapshots.maxSnapshotsLabel': 'Limit przechowywanych snapshotów',
+  'options.autoSnapshots.statusSummary':
+    '{count} / {max} snapshotów · ~{size} lokalnie · ostatni: {time}',
+  'options.autoSnapshots.statusEmpty': 'Brak zapisanych snapshotów',
+  'options.autoSnapshots.captureNowBtn': 'Zrób snapshot teraz',
+  'options.autoSnapshots.clearAllBtn': 'Wyczyść wszystkie snapshoty',
+  'options.autoSnapshots.clearConfirmBtn': 'Potwierdź czyszczenie',
+  'options.autoSnapshots.privacyNote':
+    'Przechowywanie w 100% lokalne (chrome.storage.local). Karty Incognito nigdy nie są zapisywane, a snapshoty nie są synchronizowane ani wysyłane w sieć.',
 };
 
 export const PL_PLURALS: Record<keyof typeof EN_PLURALS, PluralForms> = {

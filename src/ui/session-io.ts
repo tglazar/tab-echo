@@ -1,6 +1,7 @@
 import {
   MAX_IMPORT_FILE_BYTES,
   buildExportFilename,
+  formatAutoSnapshotExport,
   formatSavedSessionsExport,
   parseSavedSessionsImport,
   type SessionExportFormat,
@@ -8,6 +9,7 @@ import {
 import { t, tCount } from '../shared/i18n';
 import {
   MAX_SAVED_SESSIONS,
+  type AutoSnapshot,
   type ImportSavedSessionsResult,
   type SavedSession,
 } from '../shared/types';
@@ -86,6 +88,34 @@ export async function runSavedSessionsExport(options: {
           filename,
         })
       : t('error.downloadExport'),
+    ok ? 'success' : 'error',
+    2600
+  );
+  return ok;
+}
+
+export function downloadAutoSnapshotExport(options: {
+  snapshot: AutoSnapshot;
+  format: Extract<SessionExportFormat, 'json' | 'urls'>;
+  label?: string;
+  toast: ToastController;
+}): boolean {
+  const { snapshot, format, label, toast } = options;
+  const exported = formatAutoSnapshotExport({ snapshot, format, label });
+  if (exported.sessionCount === 0 || exported.tabCount === 0) {
+    toast.show(t('toast.snapshotExportError'), 'error', 2400);
+    return false;
+  }
+
+  const filename = buildExportFilename('snapshot', exported.extension);
+  const ok = downloadTextFile(filename, exported.content, exported.mimeType);
+  toast.show(
+    ok
+      ? t('toast.snapshotExported', {
+          tabs: tCount(exported.tabCount, 'tabNom'),
+          filename,
+        })
+      : t('toast.snapshotExportError'),
     ok ? 'success' : 'error',
     2600
   );

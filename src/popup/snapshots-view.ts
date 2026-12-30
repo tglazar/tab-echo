@@ -30,6 +30,7 @@ export interface RenderSnapshotsViewParams {
     }
   ) => void;
   onPromoteSnapshot: (snapshotId: string, windowIndex?: number) => void;
+  onExportSnapshot: (snapshot: AutoSnapshot) => void;
   onDeleteSnapshot: (snapshotId: string) => void;
   renderEmptyState: (
     title: string,
@@ -56,6 +57,7 @@ export function renderSnapshotsView(params: RenderSnapshotsViewParams): Node[] {
     onToggleSnapshotExpand,
     onRestoreSnapshot,
     onPromoteSnapshot,
+    onExportSnapshot,
     onDeleteSnapshot,
     renderEmptyState,
   } = params;
@@ -337,6 +339,20 @@ export function renderSnapshotsView(params: RenderSnapshotsViewParams): Node[] {
     promoteBtn.dataset.snapshotAction = 'promote';
     promoteBtn.dataset.snapshotId = snapshot.id;
     actions.push(promoteBtn);
+
+    const exportBtn = createButton({
+      icon: 'download',
+      iconSize: 13,
+      variant: 'icon',
+      size: 'xs',
+      disabled: ui.busy,
+      title: t('snapshots.exportTitle'),
+      ariaLabel: t('snapshots.exportAria', { time: relativeTime }),
+      onClick: () => onExportSnapshot(snapshot),
+    });
+    exportBtn.dataset.snapshotAction = 'export';
+    exportBtn.dataset.snapshotId = snapshot.id;
+    actions.push(exportBtn);
 
     const deleteBtn = createButton({
       icon: 'x',
