@@ -16,12 +16,6 @@ import {
 } from '../shared/search-query';
 import { getSelectionSummary } from '../shared/selection';
 import {
-  DEFAULT_STALE_THRESHOLD_DAYS,
-  getStaleCountsByThreshold,
-  getStaleTabs,
-  type StaleThresholdDays,
-} from '../shared/stale-tabs';
-import {
   WINDOW_ID_NONE,
   type DedupScope,
   type DuplicateGroup,
@@ -50,7 +44,7 @@ import { isCommandQuery, type CommandActions, type CommandItem } from './command
 import { buildFilterMenuModel, renderFilterPopover, type FilterMenuCallbacks } from './filter-menu';
 import { renderHistoryView } from './history-view';
 import { renderSavedView } from './saved-view';
-import { buildStalePresetControls, createStaleAgePill, createStaleNudgeChip } from './stale-view';
+import { createStaleAgePill } from './stale-view';
 import {
   buildDuplicateCountByTabId,
   getEffectiveGroups,
@@ -131,7 +125,6 @@ export interface PopupRenderCallbacks extends CommandActions {
   onDeleteSavedSession: (sessionId: string) => void;
   onToggleSkipAlreadyOpen: (enabled: boolean) => void;
   onToggleLazyRestore: (enabled: boolean) => void;
-  onSetStaleThreshold: (days: StaleThresholdDays) => void;
   onToggleWindowCollapse: (windowId: number) => void;
   onToggleGroupCollapse: (groupId: number) => void;
 }
@@ -839,8 +832,6 @@ interface SavedRowFocus {
   recordId?: string;
   historyAction?: string;
   savedAction?: string;
-  staleAction?: string;
-  staleThreshold?: string;
   allAction?: string;
   allWindowToggle?: string;
   allGroupToggle?: string;
@@ -878,17 +869,6 @@ function captureRowFocus(contentPanel: HTMLElement): SavedRowFocus | null {
   const allAction = active.dataset.allAction;
   if (allAction) {
     return { allAction, selector: `[data-all-action="${CSS.escape(allAction)}"]` };
-  }
-  const staleThreshold = active.dataset.staleThreshold;
-  if (staleThreshold) {
-    return {
-      staleThreshold,
-      selector: `[data-stale-threshold="${CSS.escape(staleThreshold)}"]`,
-    };
-  }
-  const staleAction = active.dataset.staleAction;
-  if (staleAction) {
-    return { staleAction, selector: `[data-stale-action="${CSS.escape(staleAction)}"]` };
   }
   const dupAction = active.dataset.dupAction;
   if (dupAction) {
@@ -1006,8 +986,6 @@ function restoreRowFocus(contentPanel: HTMLElement, saved: SavedRowFocus | null)
     saved.allWindowToggle ||
     saved.allGroupToggle ||
     saved.allAction ||
-    saved.staleThreshold ||
-    saved.staleAction ||
     saved.dupAction ||
     saved.historyAction ||
     saved.savedAction
@@ -1130,6 +1108,23 @@ export function renderBulkBar(
     visibleTabCount: visibleIds.length,
     busy: ui.busy,
   });
+  const selectAllToggle = shell.contentPanel.querySelector<HTMLButtonElement>(
+    '.filtered-summary__select-all'
+  );
+  if (selectAllToggle) {
+    const allSelected = summary.allVisibleSelected;
+    selectAllToggle.disabled = ui.busy || visibleIds.length === 0;
+    selectAllToggle.setAttribute('aria-pressed', String(allSelected));
+    const label = allSelected ? t('popup.allDeselectAll') : t('popup.allSelectAll');
+    const labelEl = selectAllToggle.querySelector('span') ?? selectAllToggle;
+    labelEl.textContent = label;
+    selectAllToggle.setAttribute(
+      'aria-label',
+      allSelected
+        ? t('popup.allDeselectAllAria')
+        : t('popup.allSelectAllAria', { count: tCount(visibleIds.length, 'tab') })
+    );
+  }
   document.body.classList.toggle('has-bulk-selection', visible);
   shell.syncBottomChromeOffset();
 
@@ -1473,48 +1468,58 @@ export function renderContent(
   const filteredMatches = getFilteredTabResults(ui, now, parsed);
   const activeOlderFilter = getActivePositiveOlderFilter(parsed.filters);
 
-  if (activeOlderFilter) {
-    const activeDays = getMatchedStaleThresholdDays(activeOlderFilter);
-    const counts = getStaleCountsByThreshold(data.allTabs, now);
-    const visibleTabs = filteredMatches.map((match) => match.tab);
-    const staleNodes: Node[] = buildStalePresetControls({
-      busy: ui.busy,
-      activeDays,
-      olderFilter: activeOlderFilter,
-      counts,
-      visibleTabs,
-      settings: data.settings,
-      onSetThreshold: callbacks.onSetStaleThreshold,
-      onSleepStaleTabs: callbacks.onSleepStaleTabs,
-      onSaveAndCloseStaleTabs: callbacks.onSaveAndCloseStaleTabs,
-      onCloseStaleTabs: callbacks.onCloseStaleTabs,
+  if (filteredMatches.length === 0) {
+    ui.focusedRowIndex = -1;
+    const activeDays = activeOlderFilter ? getMatchedStaleThresholdDays(activeOlderFilter) : null;
+    const isPureThresholdFilter =
+      activeDays !== null && parsed.textQuery.tokens.length === 0 && parsed.filters.length === 1;
+    replaceContentNodes(shell, ui, [
+      isPureThresholdFilter
+        ? renderEmptyState(
+            t('stale.emptyTitle'),
+            t('stale.emptyDesc', { days: activeDays }),
+            'success',
+            'sparkles'
+          )
+        : renderEmptyState(
+            hasQuery ? t('popup.allNoMatchTitle') : t('popup.allEmptyTitle'),
+            hasQuery
+              ? t('popup.allNoMatchDesc', { query: ui.query.trim() })
+              : t('popup.allEmptyDesc'),
+            'neutral'
+          ),
+    ]);
+    renderBulkBar(shell, ui, data, effectiveGroups, []);
+    return;
+  }
+
+  const buildFilteredSummaryLine = (visibleIds: readonly number[]): HTMLElement => {
+    const summary = getSelectionSummary(ui.selectedTabIds, visibleIds, data.allTabs);
+    const selectAllBtn = createButton({
+      label: summary.allVisibleSelected ? t('popup.allDeselectAll') : t('popup.allSelectAll'),
+      variant: 'ghost',
+      size: 'xs',
+      className: 'filtered-summary__select-all',
+      disabled: ui.busy || visibleIds.length === 0,
+      ariaLabel: summary.allVisibleSelected
+        ? t('popup.allDeselectAllAria')
+        : t('popup.allSelectAllAria', { count: tCount(visibleIds.length, 'tab') }),
+      onClick: callbacks.onToggleSelectAllVisible,
     });
+    selectAllBtn.dataset.allAction = 'toggle-select-all';
+    selectAllBtn.setAttribute('aria-pressed', String(summary.allVisibleSelected));
+    return el('div', { className: 'summary-line filtered-summary' }, [
+      el('span', {
+        text: t('popup.allFilteredSummary', { count: tCount(filteredMatches.length, 'tabNom') }),
+      }),
+      selectAllBtn,
+    ]);
+  };
 
-    if (filteredMatches.length === 0) {
-      ui.focusedRowIndex = -1;
-      const isPureThresholdFilter =
-        activeDays !== null && parsed.textQuery.tokens.length === 0 && parsed.filters.length === 1;
-      staleNodes.push(
-        isPureThresholdFilter
-          ? renderEmptyState(
-              t('stale.emptyTitle'),
-              t('stale.emptyDesc', { days: activeDays }),
-              'success',
-              'sparkles'
-            )
-          : renderEmptyState(
-              t('stale.emptySearchTitle'),
-              t('stale.emptySearchDesc', { query: ui.query.trim() }),
-              'neutral',
-              'search'
-            )
-      );
-      replaceContentNodes(shell, ui, staleNodes);
-      renderBulkBar(shell, ui, data, effectiveGroups, []);
-      return;
-    }
-
-    staleNodes.push(
+  if (activeOlderFilter) {
+    const visibleIds = filteredMatches.map((match) => match.tab.id);
+    const staleNodes: Node[] = [
+      buildFilteredSummaryLine(visibleIds),
       el(
         'ul',
         { className: 'tabs-list-card', attrs: { role: 'list' } },
@@ -1535,42 +1540,10 @@ export function renderContent(
             onToggleSelect: callbacks.onToggleSelect,
           })
         )
-      )
-    );
+      ),
+    ];
     replaceContentNodes(shell, ui, staleNodes);
-    renderBulkBar(
-      shell,
-      ui,
-      data,
-      effectiveGroups,
-      filteredMatches.map((match) => match.tab.id)
-    );
-    return;
-  }
-
-  const stale7dCount = getStaleTabs(data.allTabs, DEFAULT_STALE_THRESHOLD_DAYS, now).length;
-  const staleNudgeStrip =
-    stale7dCount > 0
-      ? el('div', { className: 'all-nudge-strip' }, [
-          createStaleNudgeChip(stale7dCount, callbacks.onOpenStalePreset),
-        ])
-      : null;
-
-  if (filteredMatches.length === 0) {
-    ui.focusedRowIndex = -1;
-    const emptyNodes: Node[] = [];
-    if (staleNudgeStrip && hasQuery) {
-      emptyNodes.push(staleNudgeStrip);
-    }
-    emptyNodes.push(
-      renderEmptyState(
-        hasQuery ? t('popup.allNoMatchTitle') : t('popup.allEmptyTitle'),
-        hasQuery ? t('popup.allNoMatchDesc', { query: ui.query.trim() }) : t('popup.allEmptyDesc'),
-        'neutral'
-      )
-    );
-    replaceContentNodes(shell, ui, emptyNodes);
-    renderBulkBar(shell, ui, data, effectiveGroups, []);
+    renderBulkBar(shell, ui, data, effectiveGroups, visibleIds);
     return;
   }
 
@@ -1580,9 +1553,15 @@ export function renderContent(
     data.currentWindowId,
     data.settings
   );
+  const visibleIds = getVisibleAllTabIds(
+    sections,
+    ui.collapsedWindowIds,
+    ui.collapsedTabGroupIds,
+    hasQuery
+  );
   const showWindowHeaders = sections.length > 1;
   const currentWindowActions = buildGroupingActions(ui, data, callbacks);
-  const sectionNodes: Node[] = staleNudgeStrip ? [staleNudgeStrip] : [];
+  const sectionNodes: Node[] = hasQuery ? [buildFilteredSummaryLine(visibleIds)] : [];
 
   const renderBlockList = (blockMatches: typeof filteredMatches): HTMLElement =>
     el(
@@ -1661,13 +1640,7 @@ export function renderContent(
   }
 
   replaceContentNodes(shell, ui, sectionNodes);
-  renderBulkBar(
-    shell,
-    ui,
-    data,
-    effectiveGroups,
-    getVisibleAllTabIds(sections, ui.collapsedWindowIds, ui.collapsedTabGroupIds, hasQuery)
-  );
+  renderBulkBar(shell, ui, data, effectiveGroups, visibleIds);
 }
 
 export function renderPopup(shell: PopupShell, ui: UiState, callbacks: PopupRenderCallbacks): void {

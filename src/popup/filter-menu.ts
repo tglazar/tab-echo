@@ -1,6 +1,10 @@
-import { t, type MessageKey } from '../shared/i18n';
+import { t, tCount, type MessageKey } from '../shared/i18n';
 import { findMatchingFilter, getTopDomains, type ParsedSearchQuery } from '../shared/search-query';
-import { DEFAULT_STALE_THRESHOLD_DAYS, isTabStale } from '../shared/stale-tabs';
+import {
+  STALE_THRESHOLD_DAYS,
+  getStaleCountsByThreshold,
+  type StaleThresholdDays,
+} from '../shared/stale-tabs';
 import type { DuplicateGroup, PopupStatePayload } from '../shared/types';
 import { isValidSplitViewId } from '../shared/utils';
 import { createIcon, el, type IconName } from '../ui/components/dom';
@@ -9,6 +13,13 @@ export interface QuickFilterOption {
   token: string;
   labelKey: MessageKey;
   icon: IconName;
+  count: number;
+  active: boolean;
+}
+
+export interface StaleFilterOption {
+  token: string;
+  days: StaleThresholdDays;
   count: number;
   active: boolean;
 }
@@ -22,6 +33,7 @@ export interface TopDomainFilterOption {
 
 export interface FilterMenuModel {
   quickFilters: QuickFilterOption[];
+  staleFilters: StaleFilterOption[];
   topDomains: TopDomainFilterOption[];
   activeFilterCount: number;
 }
@@ -47,7 +59,6 @@ export function buildFilterMenuModel(
   let frozenCount = 0;
   let groupedCount = 0;
   let splitCount = 0;
-  let staleCount = 0;
 
   for (const tab of data.allTabs) {
     if (tab.pinned) pinnedCount += 1;
@@ -56,9 +67,6 @@ export function buildFilterMenuModel(
     if (tab.frozen) frozenCount += 1;
     if (typeof tab.groupId === 'number' && tab.groupId > -1) groupedCount += 1;
     if (isValidSplitViewId(tab.splitViewId)) splitCount += 1;
-    if (isTabStale(tab, DEFAULT_STALE_THRESHOLD_DAYS, now)) {
-      staleCount += 1;
-    }
   }
 
   const definitions: Array<{
@@ -99,13 +107,23 @@ export function buildFilterMenuModel(
       count: groupedCount,
     },
     { token: 'in:split', labelKey: 'popup.filterOption.split', icon: 'columns', count: splitCount },
-    { token: 'older:7d', labelKey: 'popup.filterOption.stale', icon: 'clock', count: staleCount },
   ];
 
   const quickFilters: QuickFilterOption[] = definitions.map((def) => ({
     ...def,
     active: Boolean(findMatchingFilter(parsed.filters, def.token)),
   }));
+
+  const staleCounts = getStaleCountsByThreshold(data.allTabs, now);
+  const staleFilters: StaleFilterOption[] = STALE_THRESHOLD_DAYS.map((days) => {
+    const token = `older:${days}d`;
+    return {
+      token,
+      days,
+      count: staleCounts[days],
+      active: Boolean(findMatchingFilter(parsed.filters, token)),
+    };
+  });
 
   const topDomains: TopDomainFilterOption[] = getTopDomains(data.allTabs, 3).map((entry) => {
     const token = `site:${entry.domain}`;
@@ -119,6 +137,7 @@ export function buildFilterMenuModel(
 
   return {
     quickFilters,
+    staleFilters,
     topDomains,
     activeFilterCount: parsed.filters.length,
   };
@@ -183,7 +202,46 @@ export function renderFilterPopover(
     })
   );
 
-  const sections: Node[] = [header, grid];
+  const staleHeading = el('div', {
+    className: 'filter-popover__section-title',
+    text: t('popup.filterMenuStaleTitle'),
+  });
+  const staleGrid = el(
+    'div',
+    { className: 'filter-popover__stale-grid' },
+    model.staleFilters.map((item) => {
+      const btn = el(
+        'button',
+        {
+          className:
+            item.count === 0
+              ? 'filter-popover__item filter-popover__item--stale filter-popover__item--empty'
+              : 'filter-popover__item filter-popover__item--stale',
+          title: item.token,
+          attrs: {
+            type: 'button',
+            'aria-pressed': String(item.active),
+            'aria-label': t('stale.thresholdAria', {
+              days: item.days,
+              count: tCount(item.count, 'tabNom'),
+            }),
+            'data-filter-token': item.token,
+          },
+        },
+        [
+          el('span', {
+            className: 'filter-popover__label',
+            text: t('stale.thresholdShort', { days: item.days }),
+          }),
+          el('span', { className: 'filter-popover__count', text: String(item.count) }),
+        ]
+      );
+      btn.addEventListener('click', () => callbacks.onToggleToken(item.token));
+      return btn;
+    })
+  );
+
+  const sections: Node[] = [header, grid, staleHeading, staleGrid];
 
   if (model.topDomains.length > 0) {
     const sitesHeading = el('div', {

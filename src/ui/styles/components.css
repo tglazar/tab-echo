@@ -775,8 +775,8 @@ html.density-compact .tab-row {
     right: 8px;
     top: 50%;
     transform: translateY(-50%);
-    padding-left: 18px;
-    background: linear-gradient(90deg, transparent, var(--tab-row-bg) 16px, var(--tab-row-bg) 100%);
+    padding-left: 28px;
+    background: linear-gradient(90deg, transparent, var(--tab-row-bg) 24px, var(--tab-row-bg) 100%);
     opacity: 0;
     pointer-events: none;
     transition: opacity 120ms ease;
