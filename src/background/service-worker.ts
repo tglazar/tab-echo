@@ -7,6 +7,7 @@ import {
   saveSettings,
 } from '../shared/settings';
 import {
+  AUTO_SNAPSHOT_ALARM,
   type CloseTabResult,
   type ExtensionMessage,
   type ExtensionResponse,
@@ -35,6 +36,15 @@ import {
   switchToTab,
   ungroupAllTabs,
 } from './actions';
+import {
+  captureAutoSnapshot,
+  clearAutoSnapshots,
+  deleteAutoSnapshot,
+  getAutoSnapshots,
+  recordStartupTimestamp,
+  reinsertAutoSnapshot,
+  syncAutoSnapshotAlarm,
+} from './auto-snapshots';
 import {
   BADGE_COLOR_MUTED,
   BADGE_COLOR_SUCCESS,
@@ -88,6 +98,20 @@ async function applySettingsSideEffects(
     prevSettings.language !== nextSettings.language
   ) {
     await registerContextMenus(nextSettings);
+  }
+  if (
+    !prevSettings ||
+    prevSettings.autoSnapshot.enabled !== nextSettings.autoSnapshot.enabled ||
+    prevSettings.autoSnapshot.intervalMinutes !== nextSettings.autoSnapshot.intervalMinutes
+  ) {
+    await syncAutoSnapshotAlarm(nextSettings);
+  }
+  if (prevSettings && !prevSettings.autoSnapshot.enabled && nextSettings.autoSnapshot.enabled) {
+    try {
+      await captureAutoSnapshot({ reason: 'auto' });
+    } catch (err) {
+      console.warn('[TabEcho] Initial auto-snapshot error:', err);
+    }
   }
   await refreshBadge(true);
 }
@@ -285,6 +309,26 @@ async function handleMessage(message: ExtensionMessage): Promise<ExtensionRespon
       });
       return { ok: true, data };
     }
+    case 'CAPTURE_AUTO_SNAPSHOT': {
+      const data = await captureAutoSnapshot({ reason: 'manual' });
+      return { ok: true, data };
+    }
+    case 'GET_AUTO_SNAPSHOTS': {
+      const data = await getAutoSnapshots();
+      return { ok: true, data };
+    }
+    case 'DELETE_AUTO_SNAPSHOT': {
+      const data = await deleteAutoSnapshot(message.snapshotId);
+      return { ok: true, data };
+    }
+    case 'REINSERT_AUTO_SNAPSHOT': {
+      const data = await reinsertAutoSnapshot(message.snapshot);
+      return { ok: true, data };
+    }
+    case 'CLEAR_AUTO_SNAPSHOTS': {
+      await clearAutoSnapshots();
+      return { ok: true, data: null };
+    }
     case 'SWITCH_TO_TAB': {
       await switchToTab(message.tabId, message.windowId);
       return { ok: true, data: null };
@@ -345,6 +389,7 @@ chrome.runtime.onInstalled.addListener(async (details) => {
     const settings = await loadSettings();
     await syncActionSurface(settings);
     await registerContextMenus(settings);
+    await syncAutoSnapshotAlarm(settings);
     await refreshBadge(true);
   } catch (err) {
     console.warn('[TabEcho] onInstalled error:', err);
@@ -352,10 +397,12 @@ chrome.runtime.onInstalled.addListener(async (details) => {
 });
 
 chrome.runtime.onStartup.addListener(() => {
+  void recordStartupTimestamp();
   void loadSettings()
     .then(async (settings) => {
       await syncActionSurface(settings);
       await registerContextMenus(settings);
+      await syncAutoSnapshotAlarm(settings);
     })
     .catch((err) => console.warn('[TabEcho] onStartup error:', err));
   void refreshBadge(true);
@@ -366,6 +413,10 @@ if (chrome.alarms?.onAlarm) {
     if (alarm.name === BADGE_RESET_ALARM) {
       void chrome.storage.session.remove(SESSION_FLASH_KEY).finally(() => {
         void refreshBadge(true);
+      });
+    } else if (alarm.name === AUTO_SNAPSHOT_ALARM) {
+      void captureAutoSnapshot({ reason: 'auto' }).catch((err) => {
+        console.warn('[TabEcho] auto-snapshot alarm error:', err);
       });
     }
   });

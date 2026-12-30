@@ -3,16 +3,21 @@ import {
   normalizeDomainQueryRules,
   stripWwwPrefix,
 } from './domain-rules';
-import type {
-  DedupScope,
-  DensityMode,
-  KeepStrategy,
-  LanguageMode,
-  OpenSurface,
-  TabEchoSettings,
-  TabEchoSettingsPatch,
-  ThemeMode,
-  UrlMatchMode,
+import {
+  DEFAULT_AUTO_SNAPSHOT_INTERVAL_MINUTES,
+  DEFAULT_MAX_AUTO_SNAPSHOTS,
+  MAX_AUTO_SNAPSHOTS_LIMIT,
+  MIN_AUTO_SNAPSHOTS,
+  type AutoSnapshotIntervalMinutes,
+  type DedupScope,
+  type DensityMode,
+  type KeepStrategy,
+  type LanguageMode,
+  type OpenSurface,
+  type TabEchoSettings,
+  type TabEchoSettingsPatch,
+  type ThemeMode,
+  type UrlMatchMode,
 } from './types';
 
 export const STORAGE_KEY = 'tabecho_settings';
@@ -40,6 +45,11 @@ export const DEFAULT_SETTINGS: TabEchoSettings = {
     enabled: false,
     minTabsPerDomain: 2,
     collapseGroups: false,
+  },
+  autoSnapshot: {
+    enabled: false,
+    intervalMinutes: DEFAULT_AUTO_SNAPSHOT_INTERVAL_MINUTES,
+    maxSnapshots: DEFAULT_MAX_AUTO_SNAPSHOTS,
   },
 };
 
@@ -82,9 +92,20 @@ export const VALID_KEEP_STRATEGIES: ReadonlySet<KeepStrategy> = new Set<KeepStra
   'newest',
 ]);
 
+export const VALID_AUTO_SNAPSHOT_INTERVALS: ReadonlySet<AutoSnapshotIntervalMinutes> =
+  new Set<AutoSnapshotIntervalMinutes>([15, 30, 60]);
+
 export function clampMinTabs(value: unknown): number {
   const num = typeof value === 'number' && Number.isFinite(value) ? Math.round(value) : 2;
   return Math.min(Math.max(num, 2), 20);
+}
+
+export function clampMaxAutoSnapshots(value: unknown): number {
+  const num =
+    typeof value === 'number' && Number.isFinite(value)
+      ? Math.round(value)
+      : DEFAULT_MAX_AUTO_SNAPSHOTS;
+  return Math.min(Math.max(num, MIN_AUTO_SNAPSHOTS), MAX_AUTO_SNAPSHOTS_LIMIT);
 }
 
 export function normalizeDomainEntry(raw: string): string | null {
@@ -130,6 +151,7 @@ export function mergeSettings(
       })),
       autoDedup: { ...base.autoDedup },
       domainGrouping: { ...base.domainGrouping },
+      autoSnapshot: { ...base.autoSnapshot },
     };
   }
 
@@ -148,6 +170,10 @@ export function mergeSettings(
   const rawGrouping =
     record.domainGrouping && typeof record.domainGrouping === 'object'
       ? (record.domainGrouping as Record<string, unknown>)
+      : {};
+  const rawAutoSnapshot =
+    record.autoSnapshot && typeof record.autoSnapshot === 'object'
+      ? (record.autoSnapshot as Record<string, unknown>)
       : {};
 
   const whitelist = Array.isArray(record.whitelistDomains)
@@ -236,6 +262,23 @@ export function mergeSettings(
         typeof rawGrouping.collapseGroups === 'boolean'
           ? rawGrouping.collapseGroups
           : base.domainGrouping.collapseGroups,
+    },
+    autoSnapshot: {
+      enabled:
+        typeof rawAutoSnapshot.enabled === 'boolean'
+          ? rawAutoSnapshot.enabled
+          : base.autoSnapshot.enabled,
+      intervalMinutes:
+        typeof rawAutoSnapshot.intervalMinutes === 'number' &&
+        VALID_AUTO_SNAPSHOT_INTERVALS.has(
+          rawAutoSnapshot.intervalMinutes as AutoSnapshotIntervalMinutes
+        )
+          ? (rawAutoSnapshot.intervalMinutes as AutoSnapshotIntervalMinutes)
+          : base.autoSnapshot.intervalMinutes,
+      maxSnapshots:
+        rawAutoSnapshot.maxSnapshots !== undefined
+          ? clampMaxAutoSnapshots(rawAutoSnapshot.maxSnapshots)
+          : base.autoSnapshot.maxSnapshots,
     },
   };
 }

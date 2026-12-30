@@ -1479,4 +1479,28 @@ describe('background actions and concurrency', () => {
     expect(state.tabs.some((t) => t.id === 5)).toBe(false);
     expect(state.tabs.some((t) => t.id === 6)).toBe(true);
   });
+
+  it('includes autoSnapshots in buildPopupState payload', async () => {
+    const { state } = setupMockChrome(DEFAULT_SETTINGS);
+    state.local['tabecho_auto_snapshots_v1'] = [
+      {
+        id: 'snap-bg-1',
+        createdAt: 1234,
+        reason: 'auto',
+        signature: '00000001:00000002',
+        windowCount: 1,
+        tabCount: 1,
+        windows: [
+          {
+            tabs: [{ id: 'snap-bg-1:w0:0', url: 'https://snapshot.example/', pinned: false }],
+          },
+        ],
+      },
+    ];
+    state.tabs = [makeChromeTab({ id: 1, windowId: 1, index: 0, url: 'https://open.example/' })];
+
+    const popupState = await buildPopupState(1);
+    expect(popupState.autoSnapshots).toHaveLength(1);
+    expect(popupState.autoSnapshots?.[0]?.id).toBe('snap-bg-1');
+  });
 });

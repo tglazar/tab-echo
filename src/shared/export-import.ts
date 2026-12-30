@@ -9,6 +9,7 @@ import {
 } from './sessions';
 import {
   DEFAULT_SETTINGS,
+  VALID_AUTO_SNAPSHOT_INTERVALS,
   VALID_DENSITIES,
   VALID_KEEP_STRATEGIES,
   VALID_LANGUAGES,
@@ -21,6 +22,7 @@ import {
 import {
   MAX_SAVED_SESSIONS,
   MAX_TABS_PER_SESSION,
+  type AutoSnapshotIntervalMinutes,
   type DedupScope,
   type DensityMode,
   type DuplicateGroup,
@@ -252,6 +254,31 @@ function hasValidRawSettingsFields(candidate: Record<string, unknown>): boolean 
       'minTabsPerDomain' in candidate.domainGrouping &&
       (typeof candidate.domainGrouping.minTabsPerDomain !== 'number' ||
         !Number.isFinite(candidate.domainGrouping.minTabsPerDomain))
+    ) {
+      return false;
+    }
+  }
+  if ('autoSnapshot' in candidate) {
+    if (!isPlainObject(candidate.autoSnapshot)) return false;
+    if (
+      'enabled' in candidate.autoSnapshot &&
+      typeof candidate.autoSnapshot.enabled !== 'boolean'
+    ) {
+      return false;
+    }
+    if (
+      'intervalMinutes' in candidate.autoSnapshot &&
+      (typeof candidate.autoSnapshot.intervalMinutes !== 'number' ||
+        !VALID_AUTO_SNAPSHOT_INTERVALS.has(
+          candidate.autoSnapshot.intervalMinutes as AutoSnapshotIntervalMinutes
+        ))
+    ) {
+      return false;
+    }
+    if (
+      'maxSnapshots' in candidate.autoSnapshot &&
+      (typeof candidate.autoSnapshot.maxSnapshots !== 'number' ||
+        !Number.isFinite(candidate.autoSnapshot.maxSnapshots))
     ) {
       return false;
     }

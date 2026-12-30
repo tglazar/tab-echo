@@ -36,6 +36,7 @@ import {
   BADGE_COLOR_SUCCESS,
   flashBadgeFeedback,
 } from './badge';
+import { getAutoSnapshots } from './auto-snapshots';
 import { getIgnoredGroupKeys, getIgnoredGroups } from './ignored-groups';
 import { invalidatePopupCache } from './cache';
 import { getSavedSessions, saveTabsAsSession } from './sessions';
@@ -118,9 +119,10 @@ export async function buildPopupState(requestedWindowId?: number): Promise<Popup
         );
 
   const visibleWindowIds = new Set(visibleTabs.map((tab) => tab.windowId));
-  const [undoBatches, savedSessions, ignoredRecords, tabGroups] = await Promise.all([
+  const [undoBatches, savedSessions, autoSnapshots, ignoredRecords, tabGroups] = await Promise.all([
     getUndoBatches(isIncognitoWindow),
     getSavedSessions(),
+    getAutoSnapshots(),
     getIgnoredGroups(isIncognitoWindow),
     queryVisibleTabGroups(visibleWindowIds),
   ]);
@@ -163,6 +165,7 @@ export async function buildPopupState(requestedWindowId?: number): Promise<Popup
     }),
     undoBatches,
     savedSessions,
+    autoSnapshots,
     ignoredGroups,
     tabGroups,
   };
