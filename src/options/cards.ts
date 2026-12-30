@@ -583,15 +583,26 @@ function utf8ByteLength(text: string): number {
 }
 
 export function buildMatchingCard(ctx: CardContext): HTMLElement {
-  const inactiveNote = el('p', {
-    id: 'domain-rules-inactive-note',
-    className: 'domain-rules__note',
-    text: t('options.domainRules.inactiveNote'),
-    attrs: {
-      role: 'note',
-      hidden: isDomainRulesModeActive(ctx.settings.matchMode),
+  const inactiveNote = el(
+    'div',
+    {
+      id: 'domain-rules-inactive-note',
+      className: 'domain-rules__note',
+      attrs: {
+        role: 'note',
+        hidden: isDomainRulesModeActive(ctx.settings.matchMode),
+      },
     },
-  });
+    [
+      el('span', { className: 'domain-rules__note-icon', attrs: { 'aria-hidden': 'true' } }, [
+        createIcon('alert-triangle', 15),
+      ]),
+      el('span', {
+        className: 'domain-rules__note-text',
+        text: t('options.domainRules.inactiveNote'),
+      }),
+    ]
+  );
 
   const rulesBody = el('div', {
     className: 'domain-rules__body',
