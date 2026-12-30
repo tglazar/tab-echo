@@ -660,6 +660,7 @@ export const EN_MESSAGES = {
   'options.backup.formatJson': 'JSON (.json)',
   'options.backup.downloadBtn': 'Download file',
   'options.backup.copyBtn': 'Copy',
+  'options.backup.copiedBtn': 'Copied',
   'options.backup.noDuplicates': 'No duplicates to export',
   'options.backup.noTabs': 'No open tabs to export',
   'options.backup.sessionsLabel': 'Saved sessions',

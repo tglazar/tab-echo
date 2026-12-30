@@ -338,6 +338,7 @@
 
 /* Segmented control */
 .segmented-control {
+  position: relative;
   display: flex;
   align-items: stretch;
   gap: 0;
@@ -346,8 +347,35 @@
   background: var(--segment-track);
 }
 
+.segmented-control__indicator {
+  position: absolute;
+  top: 3px;
+  left: 0;
+  height: calc(100% - 6px);
+  width: 0;
+  border-radius: 7px;
+  background: var(--segment-active);
+  box-shadow: var(--shadow-segment);
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0;
+  will-change: transform, width;
+  transition:
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.segmented-control__indicator[data-ready='true'] {
+  opacity: 1;
+}
+
+.segmented-control__indicator[data-instant='true'] {
+  transition: none;
+}
+
 .segmented-control__item {
   position: relative;
+  z-index: 1;
   flex: 1;
   min-width: 0;
   display: inline-flex;
@@ -398,6 +426,73 @@
   color: var(--text);
   font-weight: 600;
   box-shadow: var(--shadow-segment);
+}
+
+.segmented-control--has-indicator:has(.segmented-control__indicator[data-ready='true'])
+  .segmented-control__item:is([aria-selected='true'], [aria-checked='true']) {
+  background: transparent;
+  box-shadow: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .segmented-control__indicator {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .segmented-control__indicator {
+    display: none;
+  }
+}
+
+/* Text swap button (width-stable vertical cross-fade) */
+.text-swap__labels {
+  display: inline-grid;
+  align-items: center;
+}
+
+.text-swap__layer {
+  grid-area: 1 / 1;
+  white-space: nowrap;
+  text-align: center;
+  transition-property: opacity, transform, filter;
+  transition-duration: 180ms;
+  transition-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.text-swap__labels[data-swap-state='0'] .text-swap__layer--primary {
+  opacity: 1;
+  transform: translateY(0);
+  filter: blur(0);
+}
+
+.text-swap__labels[data-swap-state='0'] .text-swap__layer--secondary {
+  opacity: 0;
+  transform: translateY(-90%);
+  filter: blur(3px);
+  pointer-events: none;
+}
+
+.text-swap__labels[data-swap-state='1'] .text-swap__layer--primary {
+  opacity: 0;
+  transform: translateY(90%);
+  filter: blur(3px);
+  pointer-events: none;
+}
+
+.text-swap__labels[data-swap-state='1'] .text-swap__layer--secondary {
+  opacity: 1;
+  transform: translateY(0);
+  filter: blur(0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .text-swap__layer {
+    transform: none;
+    filter: none;
+    transition: opacity 150ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
 }
 
 /* Tab Row */

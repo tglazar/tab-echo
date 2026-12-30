@@ -31,6 +31,10 @@ import {
 import { createButton } from '../ui/components/button';
 import { createBrandAppIcon, createIcon, el } from '../ui/components/dom';
 import { createDuplicateCard } from '../ui/components/duplicate-card';
+import {
+  attachSegmentedIndicator,
+  type SegmentedIndicatorController,
+} from '../ui/components/tab-indicator';
 import { createTabRow } from '../ui/components/tab-row';
 import { createToggleRow, type ToggleRowController } from '../ui/components/toggle-switch';
 import {
@@ -75,6 +79,7 @@ export interface PopupShell {
   searchFilterChips: HTMLElement;
   onRemoveFilter: (filter: SearchFilterToken, index: number, viaKeyboard: boolean) => void;
   tabsBar: HTMLElement;
+  tabsIndicator: SegmentedIndicatorController;
   dupTabBtn: HTMLButtonElement;
   allTabBtn: HTMLButtonElement;
   savedTabBtn: HTMLButtonElement;
@@ -412,6 +417,7 @@ export function createPopupShell(
     },
     [dupTabBtn, allTabBtn, savedTabBtn, historyTabBtn]
   );
+  const tabsIndicator = attachSegmentedIndicator(tabsBar);
 
   const controlsStrip = el('div', { className: 'popup-controls' }, [
     searchWrap,
@@ -484,6 +490,7 @@ export function createPopupShell(
     searchFilterChips,
     onRemoveFilter,
     tabsBar,
+    tabsIndicator,
     dupTabBtn,
     allTabBtn,
     savedTabBtn,
@@ -563,6 +570,7 @@ export function syncPopupShellLocale(shell: PopupShell): void {
     shell.kbdHintsBar.replaceChildren(...buildKbdHintsContent());
   }
   shell.bulkBar.refreshLocale();
+  shell.tabsIndicator.sync({ instant: true });
 }
 
 function isPopoverOpen(el: HTMLElement): boolean {
@@ -1725,6 +1733,7 @@ export function renderPopup(shell: PopupShell, ui: UiState, callbacks: PopupRend
   shell.savedTabBtn.setAttribute('tabindex', isSavedView ? '0' : '-1');
   shell.historyTabBtn.setAttribute('aria-selected', String(isHistoryView));
   shell.historyTabBtn.setAttribute('tabindex', isHistoryView ? '0' : '-1');
+  shell.tabsIndicator.sync();
   shell.contentPanel.setAttribute(
     'aria-labelledby',
     isDupView

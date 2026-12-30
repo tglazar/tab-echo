@@ -2,6 +2,7 @@ import { getLocale, t, tCount, type ResolvedLocale } from '../../shared/i18n';
 import type { SelectionSummary } from '../../shared/selection';
 import { createButton } from './button';
 import { createIcon, el, type IconName } from './dom';
+import { createTextSwapLabels } from './text-swap';
 
 export interface BulkBarCallbacks {
   onToggleSelectAllVisible: () => void;
@@ -215,15 +216,29 @@ export function createBulkBar(callbacks: BulkBarCallbacks): BulkBarController {
     onClick: callbacks.onGroupSelected,
   });
 
-  const pinParts = createToolbarButton({
-    icon: 'pin',
-    label: t('bulk.pinLabel'),
-    title: t('bulk.pinTitle'),
-    ariaLabel: t('bulk.pinTitle'),
-    className: 'btn--secondary',
-    collapsibleLabel: 'default',
-    onClick: callbacks.onTogglePinSelected,
+  const pinSwap = createTextSwapLabels(t('bulk.pinLabel'), t('bulk.unpinLabel'), {
+    className: 'bulk-bar__btn-label--collapsible',
   });
+  const pinIconWrap = el('span', { className: 'btn__icon', attrs: { 'aria-hidden': 'true' } }, [
+    createIcon('pin', 13),
+  ]);
+  const pinBtn = el(
+    'button',
+    {
+      className: 'btn btn--xs bulk-bar__btn btn--secondary',
+      title: t('bulk.pinTitle'),
+      attrs: {
+        type: 'button',
+        'aria-label': t('bulk.pinTitle'),
+      },
+    },
+    [pinIconWrap, pinSwap.element]
+  );
+  pinBtn.addEventListener('click', () => {
+    if (pinBtn.getAttribute('aria-disabled') === 'true') return;
+    callbacks.onTogglePinSelected();
+  });
+  const pinParts = { button: pinBtn, iconWrap: pinIconWrap, labelEl: pinSwap.element };
 
   const copyUrlsParts = createToolbarButton({
     icon: 'link',
@@ -327,6 +342,7 @@ export function createBulkBar(callbacks: BulkBarCallbacks): BulkBarController {
     copyMdParts.labelEl.textContent = t('bulk.copyMdLabel');
     copyMdParts.button.title = t('bulk.copyMdTitle');
     copyMdParts.button.setAttribute('aria-label', t('bulk.copyMdAria'));
+    pinSwap.setLabels(t('bulk.pinLabel'), t('bulk.unpinLabel'));
     manageGroup.setAttribute('aria-label', t('bulk.manageGroupAria'));
     copyGroup.setAttribute('aria-label', t('bulk.copyGroupAria'));
     toolbar.setAttribute('aria-label', t('bulk.toolbarAria'));
@@ -392,14 +408,13 @@ export function createBulkBar(callbacks: BulkBarCallbacks): BulkBarController {
         summary.groupableCount === 0 ? t('bulk.groupDisabledTitle') : t('bulk.groupTitle');
 
       const nextPinIcon: 'pin' | 'pin-off' = summary.allSelectedPinned ? 'pin-off' : 'pin';
-      const nextPinLabel = summary.allSelectedPinned ? t('bulk.unpinLabel') : t('bulk.pinLabel');
       const nextPinTitle = summary.allSelectedPinned ? t('bulk.unpinTitle') : t('bulk.pinTitle');
 
       if (currentPinIcon !== nextPinIcon) {
         currentPinIcon = nextPinIcon;
         pinParts.iconWrap.replaceChildren(createIcon(nextPinIcon, 13));
       }
-      pinParts.labelEl.textContent = nextPinLabel;
+      pinSwap.setState(summary.allSelectedPinned ? 1 : 0);
       pinParts.button.title = nextPinTitle;
       pinParts.button.setAttribute('aria-label', nextPinTitle);
       setToolbarButtonAriaDisabled(pinParts.button, busy || !hasSelection);

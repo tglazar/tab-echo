@@ -42,7 +42,7 @@ export async function runSavedSessionsExport(options: {
   mode: 'download' | 'copy';
   toast: ToastController;
   sessions?: readonly SavedSession[];
-}): Promise<void> {
+}): Promise<boolean> {
   const { format, mode, toast } = options;
   let sessions: readonly SavedSession[];
   try {
@@ -53,13 +53,13 @@ export async function runSavedSessionsExport(options: {
       }));
   } catch (err) {
     toast.show(err instanceof Error ? err.message : t('error.exportSessions'), 'error');
-    return;
+    return false;
   }
 
   const exported = formatSavedSessionsExport({ sessions, format });
   if (exported.sessionCount === 0) {
     toast.show(t('toast.noSessionsToExport'), 'info', 2200);
-    return;
+    return false;
   }
 
   if (mode === 'copy') {
@@ -74,7 +74,7 @@ export async function runSavedSessionsExport(options: {
       ok ? 'success' : 'error',
       2400
     );
-    return;
+    return ok;
   }
 
   const filename = buildExportFilename('sessions', exported.extension);
@@ -89,6 +89,7 @@ export async function runSavedSessionsExport(options: {
     ok ? 'success' : 'error',
     2600
   );
+  return ok;
 }
 
 export async function importSavedSessionsFromFile(

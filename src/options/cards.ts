@@ -55,6 +55,8 @@ import {
 import { copyTextToClipboard } from '../ui/clipboard';
 import { createButton } from '../ui/components/button';
 import { createIcon, el, type IconName } from '../ui/components/dom';
+import { attachSegmentedIndicator } from '../ui/components/tab-indicator';
+import { createTextSwapLabels } from '../ui/components/text-swap';
 import type { ToastController } from '../ui/components/toast';
 import { createToggleRow } from '../ui/components/toggle-switch';
 import { downloadTextFile } from '../ui/download';
@@ -179,12 +181,15 @@ function createSegmentedRadioGroup<T extends string>(
     },
   });
 
+  const indicator = attachSegmentedIndicator(group);
+
   const sync = (activeValue: T) => {
     for (const [value, btn] of buttons.entries()) {
       const active = value === activeValue;
       btn.setAttribute('aria-checked', String(active));
       btn.setAttribute('tabindex', active ? '0' : '-1');
     }
+    indicator.sync();
   };
 
   for (const opt of config.options) {
@@ -1831,7 +1836,7 @@ export function buildBackupCard(ctx: CardContext): HTMLElement {
     ]
   );
 
-  const runTabsExport = async (mode: 'download' | 'copy') => {
+  const runTabsExport = async (mode: 'download' | 'copy'): Promise<boolean> => {
     const scope = exportScopeSelect.value as 'all' | 'duplicates';
     const format = exportFormatSelect.value as TabExportFormat;
     let windowId: number | undefined;
@@ -1859,7 +1864,7 @@ export function buildBackupCard(ctx: CardContext): HTMLElement {
           'info',
           2200
         );
-        return;
+        return false;
       }
 
       if (mode === 'copy') {
@@ -1871,7 +1876,7 @@ export function buildBackupCard(ctx: CardContext): HTMLElement {
           ok ? 'success' : 'error',
           2200
         );
-        return;
+        return ok;
       }
 
       const prefix = scope === 'duplicates' ? 'duplicates' : 'tabs';
@@ -1884,9 +1889,45 @@ export function buildBackupCard(ctx: CardContext): HTMLElement {
         ok ? 'success' : 'error',
         2600
       );
+      return ok;
     } catch (err) {
       ctx.toast.show(err instanceof Error ? err.message : t('error.fetchTabs'), 'error');
+      return false;
     }
+  };
+
+  const createCopySwapButton = (onCopy: () => Promise<boolean>): HTMLButtonElement => {
+    const iconWrap = el('span', { className: 'btn__icon', attrs: { 'aria-hidden': 'true' } }, [
+      createIcon('copy', 15),
+    ]);
+    const swap = createTextSwapLabels(t('options.backup.copyBtn'), t('options.backup.copiedBtn'));
+    let resetTimer: number | undefined;
+    const btn = el(
+      'button',
+      {
+        className: 'btn btn--secondary btn--sm',
+        attrs: { type: 'button', 'aria-label': t('options.backup.copyBtn') },
+      },
+      [iconWrap, swap.element]
+    );
+    btn.addEventListener('click', () => {
+      void onCopy().then((ok) => {
+        if (!ok) return;
+        if (resetTimer !== undefined) {
+          window.clearTimeout(resetTimer);
+        }
+        iconWrap.replaceChildren(createIcon('check', 15));
+        swap.setState(1);
+        btn.setAttribute('aria-label', t('options.backup.copiedBtn'));
+        resetTimer = window.setTimeout(() => {
+          resetTimer = undefined;
+          iconWrap.replaceChildren(createIcon('copy', 15));
+          swap.setState(0);
+          btn.setAttribute('aria-label', t('options.backup.copyBtn'));
+        }, 1800);
+      });
+    });
+    return btn;
   };
 
   const sessionsFormatSelect = el(
@@ -1963,13 +2004,7 @@ export function buildBackupCard(ctx: CardContext): HTMLElement {
           size: 'sm',
           onClick: () => void runTabsExport('download'),
         }),
-        createButton({
-          label: t('options.backup.copyBtn'),
-          icon: 'copy',
-          variant: 'secondary',
-          size: 'sm',
-          onClick: () => void runTabsExport('copy'),
-        }),
+        createCopySwapButton(() => runTabsExport('copy')),
       ]),
     ]),
     el('hr', { className: 'divider' }),
@@ -2000,18 +2035,13 @@ export function buildBackupCard(ctx: CardContext): HTMLElement {
               toast: ctx.toast,
             }),
         }),
-        createButton({
-          label: t('options.backup.copyBtn'),
-          icon: 'copy',
-          variant: 'secondary',
-          size: 'sm',
-          onClick: () =>
-            void runSavedSessionsExport({
-              format: sessionsFormatSelect.value as SessionExportFormat,
-              mode: 'copy',
-              toast: ctx.toast,
-            }),
-        }),
+        createCopySwapButton(() =>
+          runSavedSessionsExport({
+            format: sessionsFormatSelect.value as SessionExportFormat,
+            mode: 'copy',
+            toast: ctx.toast,
+          })
+        ),
         importSessionsBtn,
         sessionsFileInput,
       ]),
