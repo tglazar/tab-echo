@@ -47,6 +47,11 @@ import {
   type ThemeMode,
   type UrlMatchMode,
 } from '../shared/types';
+import {
+  analyzeUrlNormalization,
+  type UrlNormalizationDetail,
+  type UrlTestVerdict,
+} from '../shared/url-tester';
 import { copyTextToClipboard } from '../ui/clipboard';
 import { createButton } from '../ui/components/button';
 import { createIcon, el, type IconName } from '../ui/components/dom';
@@ -495,7 +500,7 @@ export function buildAppearanceCard(ctx: CardContext): {
     },
   });
 
-  const card = el('section', { className: 'options-card' }, [
+  const card = el('section', { id: 'appearance', className: 'options-card' }, [
     el('div', { className: 'options-card__header' }, [
       el('h2', { className: 'options-card__title', text: t('options.appearance.title') }),
       el('p', {
@@ -592,8 +597,13 @@ export function buildMatchingCard(ctx: CardContext): HTMLElement {
     className: 'domain-rules__body',
   });
 
+  let activeMatchMode: UrlMatchMode = ctx.settings.matchMode;
+  let refreshTester: () => void = () => undefined;
+
   const syncDomainRulesModeState = (mode: UrlMatchMode) => {
+    activeMatchMode = mode;
     inactiveNote.hidden = isDomainRulesModeActive(mode);
+    refreshTester();
   };
 
   const matchRadios = el('div', { className: 'radio-group' });
@@ -689,6 +699,7 @@ export function buildMatchingCard(ctx: CardContext): HTMLElement {
     }
     showFormError(null);
     await ctx.persistPatch({ domainQueryRules: nextRules }, successMsg);
+    refreshTester();
     return true;
   };
 
@@ -916,6 +927,7 @@ export function buildMatchingCard(ctx: CardContext): HTMLElement {
             () => {
               editingPresetId = null;
               renderPresetRows({ restoreEditBtnFor: preset.id });
+              refreshTester();
             },
             (err) => {
               ctx.toast.show(err instanceof Error ? err.message : t('error.saveSettings'), 'error');
@@ -1134,6 +1146,162 @@ export function buildMatchingCard(ctx: CardContext): HTMLElement {
   renderPresetRows();
   renderCustomRows();
 
+  const urlAInput = el('input', {
+    id: 'url-tester-a',
+    className: 'field__input domain-rules__input',
+    attrs: {
+      type: 'text',
+      inputmode: 'url',
+      placeholder: t('options.tester.urlAPlaceholder'),
+      'aria-label': t('options.tester.urlALabel'),
+      spellcheck: 'false',
+      autocomplete: 'off',
+    },
+  });
+
+  const urlBInput = el('input', {
+    id: 'url-tester-b',
+    className: 'field__input domain-rules__input',
+    attrs: {
+      type: 'text',
+      inputmode: 'url',
+      placeholder: t('options.tester.urlBPlaceholder'),
+      'aria-label': t('options.tester.urlBLabel'),
+      spellcheck: 'false',
+      autocomplete: 'off',
+    },
+  });
+
+  const testerResult = el('div', {
+    className: 'url-tester__result',
+    attrs: {
+      role: 'status',
+      'aria-live': 'polite',
+      'aria-label': t('options.tester.resultAria'),
+    },
+  });
+
+  const renderVerdictBadge = (verdict: UrlTestVerdict): HTMLElement => {
+    const config: Record<
+      Exclude<UrlTestVerdict, 'empty'>,
+      { icon: IconName; label: string; mod: string }
+    > = {
+      match: {
+        icon: 'check',
+        label: t('options.tester.verdictMatch'),
+        mod: 'url-tester__verdict--match',
+      },
+      different: {
+        icon: 'x',
+        label: t('options.tester.verdictDifferent'),
+        mod: 'url-tester__verdict--different',
+      },
+      single: {
+        icon: 'link',
+        label: t('options.tester.verdictSingle'),
+        mod: 'url-tester__verdict--single',
+      },
+      ignored: {
+        icon: 'shield',
+        label: t('options.tester.verdictIgnored'),
+        mod: 'url-tester__verdict--ignored',
+      },
+      invalid: {
+        icon: 'x',
+        label: t('options.tester.verdictInvalid'),
+        mod: 'url-tester__verdict--invalid',
+      },
+    };
+    const meta = config[verdict as Exclude<UrlTestVerdict, 'empty'>];
+    return el('div', { className: `url-tester__verdict ${meta.mod}` }, [
+      createIcon(meta.icon, 13),
+      el('span', { text: meta.label }),
+    ]);
+  };
+
+  const renderDetailRow = (label: string, detail: UrlNormalizationDetail): HTMLElement => {
+    const children: HTMLElement[] = [
+      el('span', { className: 'url-tester__row-label', text: label }),
+    ];
+    if (detail.status === 'ok' && detail.normalizedUrl) {
+      children.push(el('p', { className: 'url-tester__output', text: detail.normalizedUrl }));
+      const chips: HTMLElement[] = [];
+      if (detail.matchedRule) {
+        chips.push(
+          el('span', {
+            className: 'url-tester__chip url-tester__chip--rule',
+            text: t('options.tester.matchedRule', { domain: detail.matchedRule.domain }),
+          })
+        );
+      }
+      if (detail.keptParams.length > 0) {
+        chips.push(
+          el('span', {
+            className: 'url-tester__chip url-tester__chip--kept',
+            text: t('options.tester.keptParams', { params: detail.keptParams.join(', ') }),
+          })
+        );
+      }
+      if (detail.strippedParams.length > 0) {
+        chips.push(
+          el('span', {
+            className: 'url-tester__chip url-tester__chip--stripped',
+            text: t('options.tester.strippedParams', {
+              params: detail.strippedParams.join(', '),
+            }),
+          })
+        );
+      }
+      if (chips.length > 0) {
+        children.push(el('div', { className: 'url-tester__chips' }, chips));
+      }
+    } else if (detail.status === 'ignored') {
+      children.push(
+        el('p', {
+          className: 'url-tester__output url-tester__output--muted',
+          text: t('options.tester.statusIgnored'),
+        })
+      );
+    } else if (detail.status === 'invalid') {
+      children.push(
+        el('p', {
+          className: 'url-tester__output url-tester__output--muted',
+          text: t('options.tester.statusInvalid'),
+        })
+      );
+    }
+    return el('div', { className: 'url-tester__row' }, children);
+  };
+
+  refreshTester = () => {
+    const analysis = analyzeUrlNormalization(urlAInput.value, urlBInput.value, {
+      matchMode: activeMatchMode,
+      domainQueryRules: getCurrentRules(),
+    });
+    if (analysis.verdict === 'empty') {
+      testerResult.replaceChildren(
+        el('p', { className: 'url-tester__empty', text: t('options.tester.emptyHint') })
+      );
+      return;
+    }
+
+    const rows: HTMLElement[] = [];
+    if (analysis.urlA.status !== 'empty') {
+      rows.push(renderDetailRow(t('options.tester.urlALabel'), analysis.urlA));
+    }
+    if (analysis.urlB.status !== 'empty') {
+      rows.push(renderDetailRow(t('options.tester.urlBLabel'), analysis.urlB));
+    }
+    testerResult.replaceChildren(
+      renderVerdictBadge(analysis.verdict),
+      el('div', { className: 'url-tester__rows' }, rows)
+    );
+  };
+
+  urlAInput.addEventListener('input', refreshTester);
+  urlBInput.addEventListener('input', refreshTester);
+  refreshTester();
+
   rulesBody.append(
     el('div', { className: 'domain-rules__group' }, [
       el('span', {
@@ -1159,7 +1327,7 @@ export function buildMatchingCard(ctx: CardContext): HTMLElement {
     ])
   );
 
-  return el('section', { className: 'options-card' }, [
+  return el('section', { id: 'matching', className: 'options-card' }, [
     el('div', { className: 'options-card__header' }, [
       el('h2', { className: 'options-card__title', text: t('options.matching.title') }),
       el('p', {
@@ -1189,6 +1357,30 @@ export function buildMatchingCard(ctx: CardContext): HTMLElement {
       el('p', { className: 'field__hint', text: t('options.domainRules.desc') }),
       inactiveNote,
       rulesBody,
+    ]),
+    el('hr', { className: 'divider' }),
+    el('div', { className: 'field url-tester' }, [
+      el('span', { className: 'field__label', text: t('options.tester.title') }),
+      el('p', { className: 'field__hint', text: t('options.tester.desc') }),
+      el('div', { className: 'url-tester__inputs' }, [
+        el('div', { className: 'url-tester__field' }, [
+          el('label', {
+            className: 'url-tester__sublabel',
+            text: t('options.tester.urlALabel'),
+            attrs: { for: 'url-tester-a' },
+          }),
+          urlAInput,
+        ]),
+        el('div', { className: 'url-tester__field' }, [
+          el('label', {
+            className: 'url-tester__sublabel',
+            text: t('options.tester.urlBLabel'),
+            attrs: { for: 'url-tester-b' },
+          }),
+          urlBInput,
+        ]),
+      ]),
+      testerResult,
     ]),
   ]);
 }
@@ -1317,7 +1509,7 @@ export function buildProtectionCard(ctx: CardContext): HTMLElement {
     void saveWhitelistNow(true);
   });
 
-  return el('section', { className: 'options-card' }, [
+  return el('section', { id: 'protection', className: 'options-card' }, [
     el('div', { className: 'options-card__header' }, [
       el('h2', { className: 'options-card__title', text: t('options.protection.title') }),
       el('p', {
@@ -1412,7 +1604,7 @@ export function buildAutomationCard(ctx: CardContext): HTMLElement {
     },
   });
 
-  return el('section', { className: 'options-card' }, [
+  return el('section', { id: 'automation', className: 'options-card' }, [
     el('div', { className: 'options-card__header' }, [
       el('h2', { className: 'options-card__title', text: t('options.automation.title') }),
       el('p', {
@@ -1498,7 +1690,7 @@ export function buildGroupingCard(ctx: CardContext): HTMLElement {
     },
   });
 
-  return el('section', { className: 'options-card' }, [
+  return el('section', { id: 'grouping', className: 'options-card' }, [
     el('div', { className: 'options-card__header' }, [
       el('h2', { className: 'options-card__title', text: t('options.grouping.title') }),
       el('p', {
@@ -1715,7 +1907,7 @@ export function buildBackupCard(ctx: CardContext): HTMLElement {
   });
   importSessionsBtn.id = 'import-sessions-btn';
 
-  return el('section', { className: 'options-card' }, [
+  return el('section', { id: 'backup', className: 'options-card' }, [
     el('div', { className: 'options-card__header' }, [
       el('h2', { className: 'options-card__title', text: t('options.backup.title') }),
       el('p', {
@@ -1817,7 +2009,7 @@ export function buildBackupCard(ctx: CardContext): HTMLElement {
 }
 
 export function buildShortcutsCard(): HTMLElement {
-  return el('section', { className: 'options-card' }, [
+  return el('section', { id: 'shortcuts', className: 'options-card' }, [
     el('div', { className: 'options-card__header' }, [
       el('h2', { className: 'options-card__title', text: t('options.shortcuts.title') }),
       el('p', {

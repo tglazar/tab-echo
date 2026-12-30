@@ -849,6 +849,35 @@ export const PL_MESSAGES: Record<keyof typeof EN_MESSAGES, string> = {
   'stale.nudgeChipTitle': 'Filtruj karty nieaktywne 7+ dni (older:7d)',
   'stale.customSummary': 'Filtr {token}: {count}',
   'stale.customSessionTitle': 'Stare karty ({token})',
+
+  // Options: Live URL normalizer tester & sticky ToC
+  'options.toc.aria': 'Sekcje ustawień',
+  'options.toc.appearance': 'Wygląd',
+  'options.toc.matching': 'Dopasowanie',
+  'options.toc.protection': 'Ochrona',
+  'options.toc.automation': 'Automatyzacja',
+  'options.toc.grouping': 'Grupowanie',
+  'options.toc.backup': 'Kopia i eksport',
+  'options.toc.shortcuts': 'Skróty',
+  'options.tester.title': 'Tester normalizacji URL na żywo',
+  'options.tester.desc':
+    'Wklej jeden lub dwa adresy URL, aby podejrzeć normalizację dla bieżącego trybu i reguł domen. Działa w 100% lokalnie.',
+  'options.tester.urlALabel': 'URL 1',
+  'options.tester.urlAPlaceholder': 'https://www.youtube.com/watch?v=abc123&t=42s&utm_source=share',
+  'options.tester.urlBLabel': 'URL 2 (opcjonalne porównanie)',
+  'options.tester.urlBPlaceholder': 'https://youtube.com/watch?v=abc123#comments',
+  'options.tester.resultAria': 'Podgląd normalizacji URL',
+  'options.tester.matchedRule': 'Reguła: {domain}',
+  'options.tester.keptParams': 'Zachowane: {params}',
+  'options.tester.strippedParams': 'Usunięte: {params}',
+  'options.tester.verdictMatch': 'Duplikat — adresy pasują do siebie',
+  'options.tester.verdictDifferent': 'Różne — traktowane osobno',
+  'options.tester.verdictSingle': 'Podgląd znormalizowanego URL',
+  'options.tester.verdictIgnored': 'Ignorowany adres przeglądarki lub nowej karty',
+  'options.tester.verdictInvalid': 'Nieprawidłowy URL',
+  'options.tester.statusIgnored': 'Ignorowany (nieporównywany)',
+  'options.tester.statusInvalid': 'Nieprawidłowa składnia URL',
+  'options.tester.emptyHint': 'Wpisz adres URL powyżej, aby zobaczyć podgląd normalizacji.',
 };
 
 export const PL_PLURALS: Record<keyof typeof EN_PLURALS, PluralForms> = {
