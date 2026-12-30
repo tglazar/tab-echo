@@ -256,6 +256,7 @@ const callbacks: PopupRenderCallbacks = {
   onCancelRenameSession: () => cancelRenameSession(),
   onDeleteSavedSession: (sessionId) => void handleDeleteSavedSession(sessionId),
   onSwitchSavedSubView: (subView, focusTabButton) => switchSavedSubView(subView, focusTabButton),
+  onViewSavedSessions: () => handleViewSavedSessions(),
   onEnableAutoSnapshots: () => void handleToggleAutoSnapshots(true),
   onCaptureSnapshot: () => void handleCaptureSnapshot(),
   onViewSnapshots: () => handleViewSnapshots(),
@@ -802,7 +803,7 @@ async function handleRestoreSnapshot(
       }),
     (res) => {
       if (res.error) {
-        toast.show(res.error || t('toast.snapshotRestoreError'), 'error', 2800);
+        toast.show(t('toast.snapshotRestoreError'), 'error', 2800);
         return;
       }
       if (res.focusedExisting) {
@@ -883,7 +884,7 @@ async function handlePromoteSnapshot(snapshotId: string, windowIndex?: number): 
       }),
     (res) => {
       if (res.error) {
-        toast.show(res.error || t('toast.snapshotPromoteError'), 'error', 2800);
+        toast.show(t('toast.snapshotPromoteError'), 'error', 2800);
         return;
       }
       if (res.skipped) {
@@ -925,6 +926,7 @@ async function handlePromoteSnapshot(snapshotId: string, windowIndex?: number): 
 }
 
 async function handleDeleteSnapshot(snapshotId: string): Promise<void> {
+  if (ui.busy) return;
   const snapshotsBefore = ui.data?.autoSnapshots ?? [];
   const deletedIdx = snapshotsBefore.findIndex((item) => item.id === snapshotId);
   const neighborId =
@@ -958,12 +960,12 @@ async function handleDeleteSnapshot(snapshotId: string): Promise<void> {
                     toast.show(
                       reinserted
                         ? t('toast.snapshotRestoredDeleted')
-                        : t('toast.snapshotDeleteError'),
+                        : t('toast.snapshotReinsertError'),
                       reinserted ? 'success' : 'error',
                       2000
                     );
                   },
-                  t('toast.snapshotDeleteError')
+                  t('toast.snapshotReinsertError')
                 );
               },
             }
@@ -973,14 +975,17 @@ async function handleDeleteSnapshot(snapshotId: string): Promise<void> {
     t('toast.snapshotDeleteError')
   );
 
-  const nextFocusTarget = neighborId
+  const neighborBtn = neighborId
     ? shell.contentPanel.querySelector<HTMLElement>(
         `[data-snapshot-action="restore"][data-snapshot-id="${CSS.escape(neighborId)}"]`
       )
-    : (shell.contentPanel.querySelector<HTMLElement>('[data-snapshot-action="enable-auto"]') ??
-      shell.contentPanel.querySelector<HTMLElement>('[data-snapshot-action="capture-empty"]') ??
-      shell.searchInput);
-  nextFocusTarget?.focus({ preventScroll: true });
+    : null;
+  const nextFocusTarget =
+    neighborBtn ??
+    shell.contentPanel.querySelector<HTMLElement>('[data-snapshot-action="enable-auto"]') ??
+    shell.contentPanel.querySelector<HTMLElement>('[data-snapshot-action="capture-empty"]') ??
+    shell.searchInput;
+  nextFocusTarget.focus({ preventScroll: true });
 }
 
 async function handleClearAutoSnapshots(): Promise<void> {
@@ -1026,6 +1031,18 @@ function handleOpenAutoSnapshotSettings(): void {
   if (!isSidePanel) {
     window.close();
   }
+}
+
+function handleViewSavedSessions(): void {
+  ui.savedSubView = 'sessions';
+  if (ui.view === 'saved') {
+    resetClearSnapshotsConfirmTimer();
+    ui.confirmClearSnapshots = false;
+    render();
+    flushPendingLiveRefresh();
+    return;
+  }
+  switchView('saved', false);
 }
 
 function handleViewSnapshots(): void {
@@ -1521,6 +1538,8 @@ function handleOpenStalePreset(days: StaleThresholdDays = DEFAULT_STALE_THRESHOL
   ui.editingSessionDraft = '';
   resetClearHistoryConfirmTimer();
   ui.confirmClearHistory = false;
+  resetClearSnapshotsConfirmTimer();
+  ui.confirmClearSnapshots = false;
   render();
   flushPendingLiveRefresh();
 }
@@ -1882,6 +1901,8 @@ function applySearchFilter(filterToken: string): void {
   ui.editingSessionDraft = '';
   resetClearHistoryConfirmTimer();
   ui.confirmClearHistory = false;
+  resetClearSnapshotsConfirmTimer();
+  ui.confirmClearSnapshots = false;
   render();
   flushPendingLiveRefresh();
 }
@@ -1897,6 +1918,10 @@ function handleToggleFilterToken(token: string): void {
   ui.query = nextQuery;
   shell.searchInput.value = nextQuery;
   ui.focusedRowIndex = -1;
+  if (ui.confirmClearSnapshots) {
+    resetClearSnapshotsConfirmTimer();
+    ui.confirmClearSnapshots = false;
+  }
   const parsed = parseSearchQuery(nextQuery);
   syncSearchDecorations(shell, nextQuery, parsed);
   if (ui.data) {

@@ -565,6 +565,7 @@ export function getFilteredAutoSnapshots(
   const parsed = parseSearchQuery(getTabSearchQuery(query));
   const hasFilters = parsed.filters.length > 0;
   const hasTokens = parsed.textQuery.tokens.length > 0;
+  const emptyPreparedQuery = prepareFuzzyQuery('');
   const results: AutoSnapshotMatch[] = [];
 
   for (const snapshot of snapshots) {
@@ -608,11 +609,7 @@ export function getFilteredAutoSnapshots(
         }
 
         if (!hasTokens) {
-          const match = fuzzyMatchTabFields(
-            prepareFuzzyQuery(''),
-            tab,
-            formatDisplayUrl(tab.url, 60)
-          );
+          const match = fuzzyMatchTabFields(emptyPreparedQuery, tab, formatDisplayUrl(tab.url, 60));
           matchedTabs.push({
             tab,
             displayTitle: match?.displayTitle ?? (tab.title || tab.url),
@@ -636,11 +633,7 @@ export function getFilteredAutoSnapshots(
         }
 
         if (!tab.pinned && tab.groupKey && matchedGroupKeys.has(tab.groupKey)) {
-          const base = fuzzyMatchTabFields(
-            prepareFuzzyQuery(''),
-            tab,
-            formatDisplayUrl(tab.url, 60)
-          );
+          const base = fuzzyMatchTabFields(emptyPreparedQuery, tab, formatDisplayUrl(tab.url, 60));
           matchedTabs.push({
             tab,
             displayTitle: base?.displayTitle ?? (tab.title || tab.url),

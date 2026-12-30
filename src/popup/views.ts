@@ -1121,7 +1121,9 @@ function replaceContentNodes(shell: PopupShell, ui: UiState, nodes: Node[]): voi
   shell.contentPanel.replaceChildren(...nodes);
   shell.contentPanel.classList.toggle(
     'popup-content--empty',
-    shell.contentPanel.querySelector(':scope > .empty-state') !== null
+    shell.contentPanel.querySelector(
+      ':scope > .empty-state, :scope > .saved-subview__panel > .empty-state'
+    ) !== null
   );
   updateKeyboardFocusVisual(shell, ui, false);
 

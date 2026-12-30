@@ -113,6 +113,10 @@ describe('locale detection, interpolation, and pluralization', () => {
     expect(tCount(1, 'snapshotAcc', 'pl')).toBe('1 snapshot');
     expect(tCount(2, 'snapshotAcc', 'pl')).toBe('2 snapshoty');
     expect(tCount(5, 'snapshotAcc', 'pl')).toBe('5 snapshotów');
+    expect(t('toast.snapshotReinsertError', undefined, 'en')).toBe('Could not restore snapshot');
+    expect(t('toast.snapshotReinsertError', undefined, 'pl')).toBe(
+      'Nie udało się przywrócić snapshotu'
+    );
   });
 
   it('provides localized label getters for all enum modes', () => {

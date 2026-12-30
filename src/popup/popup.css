@@ -658,10 +658,17 @@ html.is-sidepanel body,
   min-height: 292px;
 }
 
-.popup-content--empty > .empty-state {
+.popup-content--empty > .empty-state,
+.popup-content--empty > .saved-subview__panel > .empty-state {
   flex: 1 0 auto;
   justify-content: flex-start;
   padding: 60px 20px 24px;
+}
+
+.popup-content--empty > .saved-subview__panel {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
 }
 
 .tabs-list-card {
@@ -801,7 +808,8 @@ html.density-compact .dup-card__list .history-row + .history-row::before {
   margin-top: 0;
 }
 
-.saved-summary + .saved-options-strip {
+.saved-summary + .saved-options-strip,
+.snapshot-summary + .saved-options-strip {
   margin-top: -2px;
 }
 
@@ -996,14 +1004,18 @@ html.density-compact .saved-card__groups {
 
 /* Saved sub-view switcher (Sesje | Snapshoty) */
 .saved-subview {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 2px;
   width: 100%;
-  margin: 0 0 10px;
+  margin: 0;
   padding: 2px;
   border-radius: 9px;
   background: var(--segment-track);
+}
+
+.saved-subview + .saved-subview__panel {
+  margin-top: 10px;
 }
 
 .saved-subview__item {
@@ -1111,6 +1123,15 @@ html.density-compact .saved-subview__panel > * + * {
   border-bottom: 0;
 }
 
+.snapshot-card__title {
+  margin: 0;
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  font-size: inherit;
+  font-weight: inherit;
+}
+
 .snapshot-card__toggle {
   flex: 1 1 auto;
   min-width: 0;
@@ -1125,6 +1146,10 @@ html.density-compact .saved-subview__panel > * + * {
   font-family: inherit;
   text-align: left;
   cursor: pointer;
+}
+
+.snapshot-card__toggle:disabled {
+  cursor: default;
 }
 
 .snapshot-card__toggle:hover {
@@ -1255,6 +1280,11 @@ html.density-compact .snapshot-window__header {
   }
 
   .saved-subview__item[aria-selected='true'] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
+  .saved-subview__item:focus-visible {
     outline: 2px solid Highlight;
     outline-offset: -2px;
   }

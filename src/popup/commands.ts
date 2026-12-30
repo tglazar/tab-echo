@@ -73,6 +73,7 @@ export interface CommandActions {
   onToggleLazyRestore: (enabled: boolean) => void;
   onSetScope: (scope: DedupScope) => void;
   onSwitchView: (view: ActiveView) => void;
+  onViewSavedSessions: () => void;
   onCaptureSnapshot: () => void;
   onViewSnapshots: () => void;
   onRestoreLatestSnapshot: () => void;
@@ -182,12 +183,15 @@ export function buildCommands(ctx: CommandContext): CommandItem[] {
   const latestSnapshot = autoSnapshots[0];
   const autoSnapshotEnabled = data.settings.autoSnapshot.enabled;
   const autoSnapshotInterval = data.settings.autoSnapshot.intervalMinutes;
+  const canAssessAllNormalTabs = data.settings.scope === 'all-windows' && !isIncognitoWindow;
   const normalWindowIds = new Set<number>();
   let saveableAllTabsCount = 0;
-  for (const tab of data.allTabs) {
-    if (tab.incognito !== true && !isOptionsPageUrl(tab.url) && isSavableTabUrl(tab.url)) {
-      saveableAllTabsCount += 1;
-      normalWindowIds.add(tab.windowId);
+  if (canAssessAllNormalTabs) {
+    for (const tab of data.allTabs) {
+      if (tab.incognito !== true && !isOptionsPageUrl(tab.url) && isSavableTabUrl(tab.url)) {
+        saveableAllTabsCount += 1;
+        normalWindowIds.add(tab.windowId);
+      }
     }
   }
   const saveableAllWindowsCount = normalWindowIds.size;
@@ -669,18 +673,19 @@ export function buildCommands(ctx: CommandContext): CommandItem[] {
             ? String(savedSessionCount)
             : undefined,
       badgeTone: view === 'saved' && ctx.savedSubView !== 'snapshots' ? 'brand' : undefined,
-      run: () => ctx.onSwitchView('saved'),
+      run: () => ctx.onViewSavedSessions(),
     },
     {
       id: 'take-snapshot',
       label: t('cmd.takeSnapshot.label'),
-      description:
-        saveableAllTabsCount > 0
+      description: canAssessAllNormalTabs
+        ? saveableAllTabsCount > 0
           ? t('cmd.takeSnapshot.desc', {
               tabs: tCount(saveableAllTabsCount, 'tab'),
               windows: tCount(saveableAllWindowsCount, 'window'),
             })
-          : t('cmd.takeSnapshot.empty'),
+          : t('cmd.takeSnapshot.empty')
+        : t('snapshots.captureBtnTitle'),
       keywords: [
         'snapshot',
         'backup',
@@ -696,8 +701,11 @@ export function buildCommands(ctx: CommandContext): CommandItem[] {
         'zapisz',
       ],
       icon: 'shield',
-      badge: saveableAllTabsCount > 0 ? String(saveableAllTabsCount) : undefined,
-      disabled: saveableAllTabsCount === 0 || busy,
+      badge:
+        canAssessAllNormalTabs && saveableAllTabsCount > 0
+          ? String(saveableAllTabsCount)
+          : undefined,
+      disabled: busy || (canAssessAllNormalTabs && saveableAllTabsCount === 0),
       disabledReason: busy ? busyReason : t('cmd.takeSnapshot.empty'),
       run: () => ctx.onCaptureSnapshot(),
     },

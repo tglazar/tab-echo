@@ -384,6 +384,7 @@ describe('older:7d alignment across filter menu, commands, and stale tabs', () =
       onToggleLazyRestore: noop,
       onSetScope: noop,
       onSwitchView: noop,
+      onViewSavedSessions: noop,
       onCaptureSnapshot: noop,
       onViewSnapshots: noop,
       onRestoreLatestSnapshot: noop,

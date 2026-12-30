@@ -104,6 +104,7 @@ function makeContext(overrides?: Partial<CommandContext>): CommandContext {
     onToggleLazyRestore: vi.fn(),
     onSetScope: vi.fn(),
     onSwitchView: vi.fn(),
+    onViewSavedSessions: vi.fn(),
     onCaptureSnapshot: vi.fn(),
     onViewSnapshots: vi.fn(),
     onRestoreLatestSnapshot: vi.fn(),
@@ -464,13 +465,13 @@ describe('command palette selection integration & keyboard guards', () => {
   });
 
   it('wires view-saved, save-close-selected, and save-window-session commands', () => {
-    const onSwitchView = vi.fn();
+    const onViewSavedSessions = vi.fn();
     const onSaveAndCloseSelected = vi.fn();
     const onSaveWindowSession = vi.fn();
 
     const base = makeContext({
       selectedTabIds: new Set([1, 2]),
-      onSwitchView,
+      onViewSavedSessions,
       onSaveAndCloseSelected,
       onSaveWindowSession,
     });
@@ -497,7 +498,7 @@ describe('command palette selection integration & keyboard guards', () => {
     saveSelected?.run();
     saveWindow?.run();
 
-    expect(onSwitchView).toHaveBeenCalledWith('saved');
+    expect(onViewSavedSessions).toHaveBeenCalledOnce();
     expect(onSaveAndCloseSelected).toHaveBeenCalledOnce();
     expect(onSaveWindowSession).toHaveBeenCalledWith(1);
 
@@ -1013,7 +1014,8 @@ describe('command palette selection integration & keyboard guards', () => {
     setLocale('en');
     const emptyById = new Map(buildCommands(emptyCtx).map((c) => [c.id, c]));
     expect(emptyById.get('take-snapshot')?.disabled).toBe(false);
-    expect(emptyById.get('take-snapshot')?.badge).toBe('3');
+    // Outside scope='all-windows', badge is omitted so it doesn't mislead about global normal windows
+    expect(emptyById.get('take-snapshot')?.badge).toBeUndefined();
     expect(emptyById.get('view-snapshots')?.disabled).toBeFalsy();
     expect(emptyById.get('view-snapshots')?.badge).toBeUndefined();
     expect(emptyById.get('restore-latest-snapshot')?.disabled).toBe(true);
@@ -1027,7 +1029,23 @@ describe('command palette selection integration & keyboard guards', () => {
     expect(onViewSnapshots).toHaveBeenCalledTimes(1);
     expect(onToggleAutoSnapshots).toHaveBeenCalledWith(true);
 
-    // Incognito-only tabs disable take-snapshot
+    // In all-windows scope (non-Incognito), badge reflects savable normal tabs and disables when 0
+    const allWinCtx = makeContext({
+      onCaptureSnapshot,
+      onViewSnapshots,
+      onRestoreLatestSnapshot,
+      onToggleAutoSnapshots,
+    });
+    allWinCtx.data.settings.scope = 'all-windows';
+    expect(
+      new Map(buildCommands(allWinCtx).map((c) => [c.id, c])).get('take-snapshot')?.badge
+    ).toBe('3');
+    allWinCtx.data.allTabs = [makeTab({ id: 10, url: 'chrome://newtab/', active: true })];
+    expect(
+      new Map(buildCommands(allWinCtx).map((c) => [c.id, c])).get('take-snapshot')?.disabled
+    ).toBe(true);
+
+    // Incognito window does NOT falsely disable take-snapshot (normal windows can still exist)
     const incCtx = makeContext({
       onCaptureSnapshot,
       onViewSnapshots,
@@ -1039,7 +1057,7 @@ describe('command palette selection integration & keyboard guards', () => {
     ];
     expect(
       new Map(buildCommands(incCtx).map((c) => [c.id, c])).get('take-snapshot')?.disabled
-    ).toBe(true);
+    ).toBe(false);
 
     // Populated snapshots & enabled auto-backup
     const populatedCtx = makeContext({

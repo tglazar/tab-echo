@@ -210,6 +210,7 @@ export function renderSnapshotsView(params: RenderSnapshotsViewParams): Node[] {
         size: 'xs',
         className: 'snapshot-summary__clear-btn',
         disabled: ui.busy,
+        title: t('snapshots.clearAria'),
         ariaLabel: t('snapshots.clearAria'),
         onClick: onRequestClearSnapshots,
       });
@@ -252,8 +253,9 @@ export function renderSnapshotsView(params: RenderSnapshotsViewParams): Node[] {
         title: exactTime,
         attrs: {
           type: 'button',
+          disabled: hasQuery,
           'aria-expanded': String(isExpanded),
-          'aria-controls': bodyId,
+          'aria-controls': isExpanded ? bodyId : undefined,
           'aria-label': isExpanded
             ? t('snapshots.collapseAria', { time: relativeTime, meta: metaText })
             : t('snapshots.expandAria', { time: relativeTime, meta: metaText }),
@@ -285,7 +287,10 @@ export function renderSnapshotsView(params: RenderSnapshotsViewParams): Node[] {
         ]),
       ]
     );
-    toggleBtn.addEventListener('click', () => onToggleSnapshotExpand(snapshot.id));
+    toggleBtn.addEventListener('click', () => {
+      if (hasQuery) return;
+      onToggleSnapshotExpand(snapshot.id);
+    });
 
     const restoreBtn = createButton({
       label: t('snapshots.restoreBtn'),
@@ -349,7 +354,7 @@ export function renderSnapshotsView(params: RenderSnapshotsViewParams): Node[] {
     actions.push(deleteBtn);
 
     const header = el('div', { className: 'dup-card__header snapshot-card__header' }, [
-      toggleBtn,
+      el('h2', { className: 'snapshot-card__title' }, [toggleBtn]),
       el('div', { className: 'dup-card__actions' }, actions),
     ]);
 
@@ -416,7 +421,10 @@ export function renderSnapshotsView(params: RenderSnapshotsViewParams): Node[] {
                 className: 'snapshot-window__title',
                 text: t('snapshots.windowHeading', {
                   index: winNumber,
-                  count: tabs.length,
+                  count:
+                    tabs.length < winMatch.totalTabCount
+                      ? `${tabs.length}/${winMatch.totalTabCount}`
+                      : tabs.length,
                 }),
               }),
               el('div', { className: 'snapshot-window__actions' }, [
