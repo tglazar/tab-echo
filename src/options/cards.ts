@@ -1730,7 +1730,7 @@ function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
   if (bytes < 1024) return `${Math.round(bytes)} B`;
   const kb = bytes / 1024;
-  if (kb < 1024) return `${kb < 10 ? kb.toFixed(1) : Math.round(kb)} KB`;
+  if (kb < 1023.5) return `${kb < 10 ? kb.toFixed(1) : Math.round(kb)} KB`;
   const mb = kb / 1024;
   return `${mb.toFixed(mb < 10 ? 2 : 1)} MB`;
 }
@@ -1758,7 +1758,8 @@ const SNAPSHOT_MAX_OPTIONS = [10, 20, 30, 50] as const;
 
 export function buildBackupCard(
   ctx: CardContext,
-  initialSnapshots: readonly AutoSnapshot[] = []
+  initialSnapshots: readonly AutoSnapshot[] = [],
+  onAutoSnapshotsChanged?: (snapshots: readonly AutoSnapshot[]) => void
 ): {
   card: HTMLElement;
   syncAutoSnapshotControls: (autoSnapshot: AutoSnapshotSettings) => void;
@@ -2007,6 +2008,10 @@ export function buildBackupCard(
   let snapshotActionBusy = false;
   let clearSnapshotsConfirmTimer: number | undefined;
   let isConfirmingClearSnapshots = false;
+  let renderedClearMode: 'idle' | 'confirm' | null = null;
+  let idleClearBtn: HTMLButtonElement | null = null;
+  let confirmCancelBtn: HTMLButtonElement | null = null;
+  let confirmClearBtn: HTMLButtonElement | null = null;
 
   const autoSnapshotsToggle = createToggleRow({
     id: 'auto-snapshots-enabled',
@@ -2114,9 +2119,26 @@ export function buildBackupCard(
 
   const renderClearActions = () => {
     const isEmpty = snapshotsState.length === 0;
-    if (!isConfirmingClearSnapshots || isEmpty) {
+    if (isEmpty && isConfirmingClearSnapshots) {
       isConfirmingClearSnapshots = false;
       resetClearConfirmTimer();
+    }
+
+    const nextMode: 'idle' | 'confirm' = isConfirmingClearSnapshots ? 'confirm' : 'idle';
+    if (renderedClearMode === nextMode) {
+      if (nextMode === 'idle' && idleClearBtn) {
+        idleClearBtn.disabled = snapshotActionBusy || isEmpty;
+      } else if (nextMode === 'confirm') {
+        if (confirmCancelBtn) confirmCancelBtn.disabled = snapshotActionBusy;
+        if (confirmClearBtn) confirmClearBtn.disabled = snapshotActionBusy;
+      }
+      return;
+    }
+
+    renderedClearMode = nextMode;
+    if (nextMode === 'idle') {
+      confirmCancelBtn = null;
+      confirmClearBtn = null;
       const clearBtn = createButton({
         label: t('options.autoSnapshots.clearAllBtn'),
         icon: 'trash',
@@ -2127,22 +2149,26 @@ export function buildBackupCard(
           if (snapshotsState.length === 0 || snapshotActionBusy) return;
           isConfirmingClearSnapshots = true;
           renderClearActions();
-          clearActionsWrap
-            .querySelector<HTMLButtonElement>('[data-clear-action="cancel"]')
-            ?.focus();
+          confirmCancelBtn?.focus();
           resetClearConfirmTimer();
           clearSnapshotsConfirmTimer = window.setTimeout(() => {
+            const hadFocusInside = clearActionsWrap.contains(document.activeElement);
             isConfirmingClearSnapshots = false;
             clearSnapshotsConfirmTimer = undefined;
             renderClearActions();
+            if (hadFocusInside) {
+              idleClearBtn?.focus({ preventScroll: true });
+            }
           }, 5000);
         },
       });
       clearBtn.id = 'clear-auto-snapshots-btn';
+      idleClearBtn = clearBtn;
       clearActionsWrap.replaceChildren(clearBtn);
       return;
     }
 
+    idleClearBtn = null;
     const cancelBtn = createButton({
       label: t('common.cancel'),
       variant: 'ghost',
@@ -2152,7 +2178,7 @@ export function buildBackupCard(
         isConfirmingClearSnapshots = false;
         resetClearConfirmTimer();
         renderClearActions();
-        document.getElementById('clear-auto-snapshots-btn')?.focus();
+        idleClearBtn?.focus({ preventScroll: true });
       },
     });
     cancelBtn.dataset.clearAction = 'cancel';
@@ -2168,6 +2194,8 @@ export function buildBackupCard(
     });
     confirmBtn.dataset.clearAction = 'confirm';
 
+    confirmCancelBtn = cancelBtn;
+    confirmClearBtn = confirmBtn;
     clearActionsWrap.replaceChildren(cancelBtn, confirmBtn);
   };
 
@@ -2183,21 +2211,32 @@ export function buildBackupCard(
     }
     const count = snapshotsState.length;
     if (count === 0) {
-      snapshotStatusEl.textContent = t('options.autoSnapshots.statusEmpty');
-      snapshotStatusEl.removeAttribute('title');
+      const nextText = t('options.autoSnapshots.statusEmpty');
+      if (snapshotStatusEl.textContent !== nextText) {
+        snapshotStatusEl.textContent = nextText;
+      }
+      if (snapshotStatusEl.hasAttribute('title')) {
+        snapshotStatusEl.removeAttribute('title');
+      }
     } else {
       const latest = snapshotsState[0]!;
       const max =
         ctx.getSettings()?.autoSnapshot.maxSnapshots ?? ctx.settings.autoSnapshot.maxSnapshots;
       const size = formatBytes(estimateAutoSnapshotsBytes(snapshotsState));
       const relativeTime = formatRelativeTime(latest.createdAt);
-      snapshotStatusEl.textContent = t('options.autoSnapshots.statusSummary', {
+      const nextText = t('options.autoSnapshots.statusSummary', {
         count,
         max,
         size,
         time: relativeTime,
       });
-      snapshotStatusEl.title = formatExactDateTime(latest.createdAt);
+      if (snapshotStatusEl.textContent !== nextText) {
+        snapshotStatusEl.textContent = nextText;
+      }
+      const nextTitle = formatExactDateTime(latest.createdAt);
+      if (snapshotStatusEl.title !== nextTitle) {
+        snapshotStatusEl.title = nextTitle;
+      }
     }
     renderClearActions();
   };
@@ -2264,6 +2303,7 @@ export function buildBackupCard(
       }
       try {
         const fresh = await sendExtensionMessage<AutoSnapshot[]>({ type: 'GET_AUTO_SNAPSHOTS' });
+        onAutoSnapshotsChanged?.(fresh);
         refreshAutoSnapshotsStatus(fresh);
       } catch {
         // storage.onChanged will still sync if available
@@ -2280,14 +2320,20 @@ export function buildBackupCard(
     resetClearConfirmTimer();
     isConfirmingClearSnapshots = false;
     setSnapshotBusy(true);
+    let cleared = false;
     try {
       await sendExtensionMessage<null>({ type: 'CLEAR_AUTO_SNAPSHOTS' });
+      onAutoSnapshotsChanged?.([]);
       refreshAutoSnapshotsStatus([]);
+      cleared = true;
       ctx.toast.show(t('toast.snapshotCleared'), 'success', 2000);
     } catch (err) {
       ctx.toast.show(err instanceof Error ? err.message : t('toast.snapshotClearError'), 'error');
     } finally {
       setSnapshotBusy(false);
+      if (cleared) {
+        captureNowBtn.focus({ preventScroll: true });
+      }
     }
   };
 

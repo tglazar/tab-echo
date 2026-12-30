@@ -1,4 +1,4 @@
-import { autoSnapshotToSavedSessions } from './auto-snapshots';
+import { autoSnapshotToSavedSessions, splitSavedSessionByMaxTabs } from './auto-snapshots';
 import { getTabDisplayTitle } from './fuzzy';
 import { t, tCount, type ResolvedLocale } from './i18n';
 import { formatTabMarkdownLine } from './selection';
@@ -22,7 +22,6 @@ import {
 } from './settings';
 import {
   MAX_SAVED_SESSIONS,
-  MAX_SESSION_TITLE_LEN,
   MAX_TABS_PER_SESSION,
   type AutoSnapshot,
   type AutoSnapshotIntervalMinutes,
@@ -640,36 +639,11 @@ export interface FormatAutoSnapshotExportOptions {
   exportedAt?: Date;
 }
 
-function splitSessionByTabLimit(session: SavedSession): SavedSession[] {
-  if (session.tabs.length <= MAX_TABS_PER_SESSION) {
-    return [session];
-  }
-  const chunkCount = Math.ceil(session.tabs.length / MAX_TABS_PER_SESSION);
-  const chunks: SavedSession[] = [];
-  for (let i = 0; i < chunkCount; i += 1) {
-    const start = i * MAX_TABS_PER_SESSION;
-    const chunkTabs = session.tabs.slice(start, start + MAX_TABS_PER_SESSION);
-    const prunedGroups = pruneUnusedSessionGroups(chunkTabs, session.groups ?? []);
-    const partSuffix = ` [${i + 1}/${chunkCount}]`;
-    const maxBaseLen = Math.max(0, MAX_SESSION_TITLE_LEN - partSuffix.length);
-    const truncatedBase = session.title.slice(0, maxBaseLen).trimEnd();
-    chunks.push({
-      id: `${session.id}-p${i + 1}`,
-      title: truncatedBase ? `${truncatedBase}${partSuffix}` : `Part ${i + 1}`,
-      createdAt: session.createdAt,
-      updatedAt: session.updatedAt,
-      tabs: chunkTabs,
-      ...(prunedGroups ? { groups: prunedGroups } : {}),
-    });
-  }
-  return chunks;
-}
-
 export function formatAutoSnapshotExport(
   options: FormatAutoSnapshotExportOptions
 ): SessionsExportResult {
   const { snapshot, format, label, exportedAt } = options;
-  const sessions = autoSnapshotToSavedSessions(snapshot, label).flatMap(splitSessionByTabLimit);
+  const sessions = autoSnapshotToSavedSessions(snapshot, label).flatMap(splitSavedSessionByMaxTabs);
   return formatSavedSessionsExport({ sessions, format, exportedAt });
 }
 

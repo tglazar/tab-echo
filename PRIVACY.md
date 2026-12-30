@@ -9,7 +9,7 @@ TabEcho is an open-source Chrome extension designed to detect, highlight, and cl
 To perform its core features, TabEcho reads the following information **strictly locally** inside your browser:
 
 - **Open tab metadata** (tab URLs, titles, window IDs, tab group IDs, pinned state, and audio playback state) — used solely in real time to detect duplicate tabs, highlight them, protect pinned/audible tabs, and optionally group tabs by domain.
-- **User preferences** (selected language, theme, density, URL matching mode, duplicate scope, keep strategy, whitelisted domains, auto-dedup settings, domain grouping settings, and popup/Side Panel preference).
+- **User preferences** (selected language, theme, density, URL matching mode, duplicate scope, keep strategy, whitelisted domains, auto-dedup settings, domain grouping settings, auto-snapshot settings (enabled state, interval, and snapshot limit), and popup/Side Panel preference).
 - **Temporary undo history** (URLs, titles, window IDs, positions, and group IDs of tabs closed by TabEcho) — kept temporarily so you can restore accidentally closed tabs individually or in batches.
 - **Saved sessions** (URLs, titles, and pinned state of tabs you explicitly save) — stored strictly locally when you use **Save & close** or **Save window**. Incognito tabs are never saved to disk.
 - **Automatic local snapshots (optional crash backup)** (URLs, titles, pinned state, and tab group metadata of open normal windows) — off by default (opt-in). When enabled or triggered manually, snapshots are captured strictly locally to help you recover after a browser crash or accidental window closure. Incognito tabs are never recorded.

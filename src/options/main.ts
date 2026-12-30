@@ -53,6 +53,7 @@ let currentAutoSnapshots: readonly AutoSnapshot[] = [];
 let whitelistDebounceTimer: number | undefined;
 let resetConfirmTimer: number | undefined;
 let deepLinkHighlightTimer: number | undefined;
+let deepLinkedSection: HTMLElement | null = null;
 let syncThemeControls: ((mode: ThemeMode) => void) | null = null;
 let syncDensityControls: ((mode: DensityMode) => void) | null = null;
 let syncLanguageControls: ((mode: LanguageMode) => void) | null = null;
@@ -198,6 +199,14 @@ function renderOptions(settings: TabEchoSettings, options?: RenderOptionsArgs): 
     window.clearTimeout(resetConfirmTimer);
     resetConfirmTimer = undefined;
   }
+  if (deepLinkHighlightTimer !== undefined) {
+    window.clearTimeout(deepLinkHighlightTimer);
+    deepLinkHighlightTimer = undefined;
+  }
+  if (deepLinkedSection) {
+    deepLinkedSection.classList.remove('is-deep-linked');
+    deepLinkedSection = null;
+  }
   if (disposeBackupCard) {
     disposeBackupCard();
     disposeBackupCard = null;
@@ -323,7 +332,9 @@ function renderOptions(settings: TabEchoSettings, options?: RenderOptionsArgs): 
   syncThemeControls = appearance.syncThemeControls;
   syncDensityControls = appearance.syncDensityControls;
 
-  const backup = buildBackupCard(ctx, currentAutoSnapshots);
+  const backup = buildBackupCard(ctx, currentAutoSnapshots, (snapshots) => {
+    currentAutoSnapshots = snapshots;
+  });
   syncAutoSnapshotControls = backup.syncAutoSnapshotControls;
   refreshAutoSnapshotsStatus = (nextSnapshots) => {
     if (nextSnapshots !== undefined) {
@@ -400,11 +411,19 @@ if (chrome.storage?.onChanged) {
       const merged = mergeSettings(
         changes[STORAGE_KEY].newValue as TabEchoSettingsPatch | undefined
       );
+      const prev = currentSettingsState?.autoSnapshot;
+      const next = merged.autoSnapshot;
+      const autoSnapshotChanged =
+        !prev ||
+        prev.enabled !== next.enabled ||
+        prev.intervalMinutes !== next.intervalMinutes ||
+        prev.maxSnapshots !== next.maxSnapshots;
       if (currentSettingsState) {
-        currentSettingsState.autoSnapshot = merged.autoSnapshot;
+        currentSettingsState.autoSnapshot = next;
       }
-      syncAutoSnapshotControls?.(merged.autoSnapshot);
-      refreshAutoSnapshotsStatus?.();
+      if (autoSnapshotChanged) {
+        syncAutoSnapshotControls?.(next);
+      }
     }
   });
 }
@@ -418,6 +437,10 @@ window.addEventListener('pagehide', () => {
     window.clearTimeout(deepLinkHighlightTimer);
     deepLinkHighlightTimer = undefined;
   }
+  if (deepLinkedSection) {
+    deepLinkedSection.classList.remove('is-deep-linked');
+    deepLinkedSection = null;
+  }
 });
 
 function highlightDeepLinkedSection(section: HTMLElement): void {
@@ -425,11 +448,18 @@ function highlightDeepLinkedSection(section: HTMLElement): void {
     window.clearTimeout(deepLinkHighlightTimer);
     deepLinkHighlightTimer = undefined;
   }
+  if (deepLinkedSection && deepLinkedSection !== section) {
+    deepLinkedSection.classList.remove('is-deep-linked');
+  }
+  deepLinkedSection = section;
   section.classList.remove('is-deep-linked');
   section.getBoundingClientRect();
   section.classList.add('is-deep-linked');
   deepLinkHighlightTimer = window.setTimeout(() => {
     section.classList.remove('is-deep-linked');
+    if (deepLinkedSection === section) {
+      deepLinkedSection = null;
+    }
     deepLinkHighlightTimer = undefined;
   }, 2200);
 }

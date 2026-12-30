@@ -17,6 +17,7 @@ import {
 import { DEFAULT_SETTINGS } from '../src/shared/settings';
 import {
   MAX_SAVED_SESSIONS,
+  MAX_SESSION_TITLE_LEN,
   MAX_TABS_PER_SESSION,
   type AutoSnapshot,
   type DuplicateGroup,
@@ -861,10 +862,10 @@ describe('auto snapshot export & import compatibility', () => {
     if (parsed.ok) {
       expect(parsed.skippedLines).toBe(0);
       expect(parsed.sessions).toHaveLength(2);
-      const part1 = parsed.sessions.find((s) => s.id === 'snap-huge-w0-p1')!;
-      const part2 = parsed.sessions.find((s) => s.id === 'snap-huge-w0-p2')!;
-      expect(part1.title).toBe('Huge Window [1/2]');
-      expect(part2.title).toBe('Huge Window [2/2]');
+      const part1 = parsed.sessions.find((s) => s.id === 'snap-huge-w0-p0')!;
+      const part2 = parsed.sessions.find((s) => s.id === 'snap-huge-w0-p1')!;
+      expect(part1.title).toBe('Huge Window (p1/2)');
+      expect(part2.title).toBe('Huge Window (p2/2)');
       expect(part1.tabs).toHaveLength(MAX_TABS_PER_SESSION);
       expect(part2.tabs).toHaveLength(50);
       expect(part1.tabs[0]!.pinned).toBe(true);
@@ -879,9 +880,72 @@ describe('auto snapshot export & import compatibility', () => {
     expect(
       urlsExport.content.split('\n').filter((line) => line.startsWith('https://'))
     ).toHaveLength(totalTabs);
+
+    const parsedUrls = parseSavedSessionsImport(urlsExport.content);
+    expect(parsedUrls.ok).toBe(true);
+    if (parsedUrls.ok) {
+      expect(parsedUrls.skippedLines).toBe(0);
+      expect(parsedUrls.sessions).toHaveLength(2);
+      expect(parsedUrls.sessions[0]!.tabs).toHaveLength(MAX_TABS_PER_SESSION);
+      expect(parsedUrls.sessions[1]!.tabs).toHaveLength(50);
+      const allUrlReimported = new Set(
+        parsedUrls.sessions.flatMap((s) => s.tabs.map((t) => t.url))
+      );
+      expect(allUrlReimported.size).toBe(totalTabs);
+    }
   });
 
-  it('returns empty result for an empty snapshot', () => {
+  it('preserves window suffix and MAX_SESSION_TITLE_LEN on multi-window chunked exports with long labels', () => {
+    const totalTabs = MAX_TABS_PER_SESSION + 5;
+    const snapshot: AutoSnapshot = {
+      id: 'snap-long-multi',
+      createdAt: 1_700_000_250_000,
+      reason: 'manual',
+      signature: 'sig-long-multi',
+      windowCount: 2,
+      tabCount: totalTabs + 1,
+      windows: [
+        {
+          tabs: Array.from({ length: totalTabs }, (_, i) => ({
+            id: `lm-${i}`,
+            url: `https://long.example/${i}`,
+            title: `Tab ${i}`,
+            pinned: false,
+          })),
+        },
+        {
+          tabs: [{ id: 'lm-w1-0', url: 'https://second.example/', title: 'Second', pinned: false }],
+        },
+      ],
+    };
+
+    const longLabel = 'Very Long Snapshot Label '.repeat(5).trim();
+    expect(longLabel.length).toBeGreaterThan(MAX_SESSION_TITLE_LEN);
+
+    const exported = formatAutoSnapshotExport({
+      snapshot,
+      format: 'json',
+      label: longLabel,
+    });
+    expect(exported.sessionCount).toBe(3);
+
+    const parsed = parseSavedSessionsImport(exported.content);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.skippedLines).toBe(0);
+      const p0 = parsed.sessions.find((s) => s.id === 'snap-long-multi-w0-p0')!;
+      const p1 = parsed.sessions.find((s) => s.id === 'snap-long-multi-w0-p1')!;
+      const w1 = parsed.sessions.find((s) => s.id === 'snap-long-multi-w1')!;
+      expect(p0.title.length).toBeLessThanOrEqual(MAX_SESSION_TITLE_LEN);
+      expect(p1.title.length).toBeLessThanOrEqual(MAX_SESSION_TITLE_LEN);
+      expect(w1.title.length).toBeLessThanOrEqual(MAX_SESSION_TITLE_LEN);
+      expect(p0.title.endsWith(' (1/2) (p1/2)')).toBe(true);
+      expect(p1.title.endsWith(' (1/2) (p2/2)')).toBe(true);
+      expect(w1.title.endsWith(' (2/2)')).toBe(true);
+    }
+  });
+
+  it('returns empty result for an empty snapshot in JSON and URLs formats', () => {
     const emptySnapshot: AutoSnapshot = {
       id: 'snap-empty',
       createdAt: 1_700_000_300_000,
@@ -897,6 +961,13 @@ describe('auto snapshot export & import compatibility', () => {
       tabCount: 0,
       mimeType: 'application/json;charset=utf-8',
       extension: 'json',
+    });
+    expect(formatAutoSnapshotExport({ snapshot: emptySnapshot, format: 'urls' })).toEqual({
+      content: '',
+      sessionCount: 0,
+      tabCount: 0,
+      mimeType: 'text/plain;charset=utf-8',
+      extension: 'txt',
     });
   });
 });
