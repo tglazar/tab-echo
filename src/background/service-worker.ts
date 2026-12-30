@@ -43,8 +43,10 @@ import {
   deleteAutoSnapshot,
   getAutoSnapshots,
   invalidateAutoSnapshotsCache,
+  promoteSnapshotToSavedSession,
   recordStartupTimestamp,
   reinsertAutoSnapshot,
+  restoreAutoSnapshot,
   syncAutoSnapshotAlarm,
 } from './auto-snapshots';
 import {
@@ -330,6 +332,25 @@ async function handleMessage(message: ExtensionMessage): Promise<ExtensionRespon
     case 'CLEAR_AUTO_SNAPSHOTS': {
       await clearAutoSnapshots();
       return { ok: true, data: null };
+    }
+    case 'RESTORE_AUTO_SNAPSHOT': {
+      const data = await restoreAutoSnapshot({
+        snapshotId: message.snapshotId,
+        windowIndex: message.windowIndex,
+        tabId: message.tabId,
+        target: message.target,
+        skipAlreadyOpen: message.skipAlreadyOpen,
+        lazyRestore: message.lazyRestore,
+      });
+      return { ok: true, data };
+    }
+    case 'PROMOTE_AUTO_SNAPSHOT': {
+      const data = await promoteSnapshotToSavedSession({
+        snapshotId: message.snapshotId,
+        windowIndex: message.windowIndex,
+        title: message.title,
+      });
+      return { ok: true, data };
     }
     case 'SWITCH_TO_TAB': {
       await switchToTab(message.tabId, message.windowId);
