@@ -5,6 +5,7 @@ import {
   promoteSnapshotToSavedSession,
   restoreAutoSnapshot,
 } from '../src/background/auto-snapshots';
+import { resolveNormalTargetWindowId } from '../src/background/restore-tabs';
 import { getSavedSessions, LOCAL_SAVED_SESSIONS_KEY } from '../src/background/sessions';
 import { isRecentlyRestoredTab } from '../src/background/undo';
 import { computeAutoSnapshotSignature } from '../src/shared/auto-snapshots';
@@ -42,6 +43,7 @@ interface MockState {
   groupUpdateCalls: Array<{ groupId: number; props: chrome.tabGroups.UpdateProperties }>;
   discardedIds: number[];
   focusedWindows: number[];
+  removedWindowIds: number[];
   updatedTabs: Array<{ id: number; props: chrome.tabs.UpdateProperties }>;
   removedTabIds: number[];
   events: string[];
@@ -106,6 +108,7 @@ function setupMockChrome(overrides?: Partial<TabEchoSettings>) {
     groupUpdateCalls: [],
     discardedIds: [],
     focusedWindows: [],
+    removedWindowIds: [],
     updatedTabs: [],
     removedTabIds: [],
     events: [],
@@ -184,6 +187,9 @@ function setupMockChrome(overrides?: Partial<TabEchoSettings>) {
       update: vi.fn(async (windowId: number, info: chrome.windows.UpdateInfo) => {
         if (info.focused) state.focusedWindows.push(windowId);
         return { id: windowId };
+      }),
+      remove: vi.fn(async (windowId: number) => {
+        state.removedWindowIds.push(windowId);
       }),
       onFocusChanged: { addListener: vi.fn() },
     },
@@ -333,6 +339,7 @@ describe('auto-snapshots multi-window restore and promote', () => {
       discardedCount: 2,
       focusedExisting: false,
       windowsCreated: 2,
+      lazyRestored: true,
     });
     expect(state.createdWindows).toEqual([
       { id: 100, url: 'https://w1-a.example/', focused: true },
@@ -486,6 +493,7 @@ describe('auto-snapshots multi-window restore and promote', () => {
       discardedCount: 48,
       focusedExisting: false,
       windowsCreated: 2,
+      lazyRestored: true,
     });
     expect(state.discardedIds).toHaveLength(48);
   });
@@ -685,8 +693,8 @@ describe('auto-snapshots multi-window restore and promote', () => {
     expect(part2!.groups).toEqual([
       { id: 'g-second', title: 'Part Two Group', color: 'purple', collapsed: false },
     ]);
-    expect(part1!.title.endsWith(' (1/2)')).toBe(true);
-    expect(part2!.title.endsWith(' (2/2)')).toBe(true);
+    expect(part1!.title.endsWith(' (p1/2)')).toBe(true);
+    expect(part2!.title.endsWith(' (p2/2)')).toBe(true);
     expect(part1!.title.length).toBeLessThanOrEqual(MAX_SESSION_TITLE_LEN);
     expect(part2!.title.length).toBeLessThanOrEqual(MAX_SESSION_TITLE_LEN);
 
@@ -747,6 +755,274 @@ describe('auto-snapshots multi-window restore and promote', () => {
       createdCount: 0,
       truncatedTabCount: 2,
     });
+  });
+
+  it('does not count already-saved duplicate tabs in truncatedTabCount during multi-window promote', async () => {
+    const { state } = setupMockChrome();
+    const existingDuplicate: SavedSession = {
+      id: 'snap-mixed-w0',
+      title: 'Already promoted window 1',
+      createdAt: 90_000,
+      updatedAt: 90_000,
+      tabs: [
+        { id: 'd0', url: 'https://dup-0.example/', pinned: false },
+        { id: 'd1', url: 'https://dup-1.example/', pinned: false },
+        { id: 'd2', url: 'https://dup-2.example/', pinned: false },
+      ],
+    };
+    const filler: SavedSession[] = Array.from({ length: MAX_SAVED_SESSIONS - 1 }, (_, i) => ({
+      id: `filler-${i}`,
+      title: `Filler ${i}`,
+      createdAt: 50_000 + i,
+      updatedAt: 50_000 + i,
+      tabs: [{ id: `filler-${i}:0`, url: `https://filler-${i}.example/`, pinned: false }],
+    }));
+    state.local[LOCAL_SAVED_SESSIONS_KEY] = [existingDuplicate, ...filler];
+
+    // Window 0 (3 tabs) is ALREADY in SavedSessions; Window 1 (2 tabs) is new and evicted by cap
+    const snap = makeSnapshot(
+      'snap-mixed',
+      [
+        { tabs: existingDuplicate.tabs },
+        {
+          tabs: [
+            { id: 'e0', url: 'https://evicted-0.example/', pinned: false },
+            { id: 'e1', url: 'https://evicted-1.example/', pinned: false },
+          ],
+        },
+      ],
+      100
+    );
+    state.local[LOCAL_AUTO_SNAPSHOTS_KEY] = [snap];
+
+    const res = await promoteSnapshotToSavedSession({ snapshotId: snap.id });
+    expect(res).toEqual({
+      createdSessions: [],
+      createdCount: 0,
+      truncatedTabCount: 2,
+    });
+  });
+
+  it('survives double windows.create failure and cleans up empty fallback windows without breaking groups or discard', async () => {
+    const { state, mockChrome } = setupMockChrome();
+    const snapshot = makeSnapshot('snap-double-fail', [
+      {
+        tabs: [{ id: 'fail-0', url: 'https://fail-win.example/', pinned: false }],
+      },
+      {
+        tabs: [{ id: 'empty-fb', url: 'https://empty-fb.example/', pinned: false }],
+      },
+      {
+        groups: [{ id: 'g-ok', title: 'Survived', color: 'green', collapsed: true }],
+        tabs: [
+          { id: 'ok-0', url: 'https://ok-0.example/', pinned: false, groupKey: 'g-ok' },
+          { id: 'ok-1', url: 'https://ok-1.example/', pinned: false, groupKey: 'g-ok' },
+        ],
+      },
+    ]);
+    state.local[LOCAL_AUTO_SNAPSHOTS_KEY] = [snapshot];
+
+    mockChrome.windows.create
+      // Window 1: both primary and fallback throw
+      .mockRejectedValueOnce(new Error('primary 1 failed'))
+      .mockRejectedValueOnce(new Error('fallback 1 failed'))
+      // Window 2: primary throws, fallback opens, tab creation throws -> empty window removed
+      .mockRejectedValueOnce(new Error('primary 2 failed'))
+      .mockResolvedValueOnce({
+        id: 222,
+        focused: true,
+        incognito: false,
+        tabs: [{ id: 901, windowId: 222, url: undefined, active: true }],
+      })
+      // Window 3: succeeds cleanly (should be focused: true because windowsCreated === 0!)
+      .mockResolvedValueOnce({
+        id: 333,
+        focused: true,
+        incognito: false,
+        tabs: [{ id: 902, windowId: 333, url: 'https://ok-0.example/', active: true }],
+      });
+
+    mockChrome.tabs.create.mockRejectedValueOnce(new Error('tab create failed in empty fallback'));
+
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const res = await restoreAutoSnapshot({
+        snapshotId: snapshot.id,
+        lazyRestore: true,
+      });
+
+      expect(res).toEqual({
+        restoredCount: 2,
+        skippedCount: 0,
+        discardedCount: 1,
+        focusedExisting: false,
+        windowsCreated: 1,
+        lazyRestored: true,
+      });
+      expect(state.removedWindowIds).toEqual([222]);
+      expect(state.groupCalls).toEqual([{ tabIds: [902, 500], windowId: 333 }]);
+      expect(state.discardedIds).toEqual([500]);
+      // Third window received focused: true because windowsCreated was still 0
+      expect(mockChrome.windows.create.mock.calls[4]?.[0]).toMatchObject({ focused: true });
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('returns allAlreadyOpen: true without invalidating popup cache when all tabs are already open', async () => {
+    const { state, mockChrome } = setupMockChrome();
+    const snapshot = makeSnapshot('snap-all-open', [
+      {
+        tabs: [
+          { id: 'ao-0', url: 'https://ao-0.example/', pinned: false },
+          { id: 'ao-1', url: 'https://ao-1.example/', pinned: false },
+        ],
+      },
+    ]);
+    state.local[LOCAL_AUTO_SNAPSHOTS_KEY] = [snapshot];
+    state.local[POPUP_CACHE_KEY] = { cached: true };
+    state.openTabs = [
+      makeChromeTab({ id: 1, windowId: 1, url: 'https://ao-0.example/' }),
+      makeChromeTab({ id: 2, windowId: 1, url: 'https://ao-1.example/' }),
+    ];
+
+    const res = await restoreAutoSnapshot({
+      snapshotId: snapshot.id,
+      skipAlreadyOpen: true,
+    });
+
+    expect(res).toEqual({
+      restoredCount: 0,
+      skippedCount: 2,
+      discardedCount: 0,
+      focusedExisting: false,
+      windowsCreated: 0,
+      allAlreadyOpen: true,
+    });
+    expect(mockChrome.storage.local.remove).not.toHaveBeenCalled();
+    expect(state.local[POPUP_CACHE_KEY]).toEqual({ cached: true });
+  });
+
+  it('falls back to normal window and focuses it when current-window receives an Incognito windowId', async () => {
+    const { state } = setupMockChrome();
+    state.windows = [
+      { id: 1, focused: false, alwaysOnTop: false, incognito: false, type: 'normal' },
+      { id: 2, focused: true, alwaysOnTop: false, incognito: true, type: 'normal' },
+    ];
+    const snapshot = makeSnapshot('snap-inc-fallback', [
+      {
+        tabs: [
+          { id: 'if-0', url: 'https://norm-0.example/', pinned: false },
+          { id: 'if-1', url: 'https://norm-1.example/', pinned: false },
+        ],
+      },
+    ]);
+    state.local[LOCAL_AUTO_SNAPSHOTS_KEY] = [snapshot];
+
+    const res = await restoreAutoSnapshot({
+      snapshotId: snapshot.id,
+      windowIndex: 0,
+      target: 'current-window',
+      windowId: 2,
+    });
+
+    expect(res).toEqual({
+      restoredCount: 2,
+      skippedCount: 0,
+      discardedCount: 0,
+      focusedExisting: false,
+      windowsCreated: 0,
+    });
+    expect(state.createdTabs.map((t) => t.windowId)).toEqual([1, 1]);
+    expect(state.focusedWindows).toEqual([1]);
+  });
+
+  it('activates the next tab and keeps its group expanded when the first tab fails under activateFirst', async () => {
+    const { state, mockChrome } = setupMockChrome();
+    const snapshot = makeSnapshot('snap-activate-next', [
+      {
+        groups: [{ id: 'g-col', title: 'Collapsed Group', color: 'orange', collapsed: true }],
+        tabs: [
+          { id: 'an-0', url: 'https://fails-first.example/', pinned: false, groupKey: 'g-col' },
+          { id: 'an-1', url: 'https://succeeds-second.example/', pinned: false, groupKey: 'g-col' },
+        ],
+      },
+    ]);
+    state.local[LOCAL_AUTO_SNAPSHOTS_KEY] = [snapshot];
+
+    mockChrome.windows.create
+      .mockRejectedValueOnce(new Error('primary failed'))
+      .mockResolvedValueOnce({
+        id: 400,
+        focused: true,
+        incognito: false,
+        tabs: [{ id: 950, windowId: 400, url: undefined, active: true }],
+      });
+    mockChrome.tabs.create.mockRejectedValueOnce(new Error('first tab failed'));
+
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const res = await restoreAutoSnapshot({ snapshotId: snapshot.id });
+      expect(res.restoredCount).toBe(1);
+      expect(state.createdTabs[0]).toMatchObject({
+        windowId: 400,
+        url: 'https://succeeds-second.example/',
+        active: true,
+      });
+      // Group contains the activated second tab so collapsed MUST be forced false
+      expect(state.groupUpdateCalls).toEqual([
+        { groupId: 700, props: { color: 'orange', collapsed: false, title: 'Collapsed Group' } },
+      ]);
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('resolveNormalTargetWindowId ignores popup and devtools windows', async () => {
+    const { state } = setupMockChrome();
+    state.windows = [
+      { id: 10, focused: true, alwaysOnTop: false, incognito: false, type: 'popup' },
+      { id: 20, focused: false, alwaysOnTop: false, incognito: false, type: 'devtools' },
+      { id: 30, focused: false, alwaysOnTop: false, incognito: true, type: 'normal' },
+      { id: 40, focused: false, alwaysOnTop: false, incognito: false, type: 'normal' },
+    ];
+
+    expect(await resolveNormalTargetWindowId(10)).toBe(40);
+    expect(await resolveNormalTargetWindowId(20)).toBe(40);
+    expect(await resolveNormalTargetWindowId()).toBe(40);
+  });
+
+  it('restores a single tab into new-window and keeps its collapsed group expanded', async () => {
+    const { state } = setupMockChrome();
+    const snapshot = makeSnapshot('snap-single-new-win', [
+      {
+        groups: [{ id: 'g-one', title: 'Single', color: 'pink', collapsed: true }],
+        tabs: [{ id: 's-0', url: 'https://single-tab.example/', pinned: false, groupKey: 'g-one' }],
+      },
+    ]);
+    state.local[LOCAL_AUTO_SNAPSHOTS_KEY] = [snapshot];
+
+    const res = await restoreAutoSnapshot({
+      snapshotId: snapshot.id,
+      tabId: 's-0',
+      target: 'new-window',
+      skipAlreadyOpen: false,
+    });
+
+    expect(res).toEqual({
+      restoredCount: 1,
+      skippedCount: 0,
+      discardedCount: 0,
+      focusedExisting: false,
+      windowsCreated: 1,
+    });
+    expect(state.createdWindows).toEqual([
+      { id: 100, url: 'https://single-tab.example/', focused: true },
+    ]);
+    expect(state.groupCalls).toEqual([{ tabIds: [500], windowId: 100 }]);
+    expect(state.groupUpdateCalls).toEqual([
+      { groupId: 700, props: { color: 'pink', collapsed: false, title: 'Single' } },
+    ]);
   });
 
   it('routes RESTORE_AUTO_SNAPSHOT and PROMOTE_AUTO_SNAPSHOT in service-worker.ts', async () => {

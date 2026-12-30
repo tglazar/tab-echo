@@ -475,6 +475,12 @@ export async function importSavedSessions(
     const keptIds = new Set(merged.map((session) => session.id));
     const imported = candidates.filter((session) => keptIds.has(session.id));
     const truncatedSessionCount = candidates.length - imported.length;
+    const truncatedTabCount =
+      truncatedSessionCount > 0
+        ? candidates
+            .filter((session) => !keptIds.has(session.id))
+            .reduce((sum, session) => sum + session.tabs.length, 0)
+        : 0;
 
     if (imported.length > 0) {
       await chrome.storage.local.set({ [LOCAL_SAVED_SESSIONS_KEY]: merged });
@@ -486,6 +492,7 @@ export async function importSavedSessions(
       importedTabCount: imported.reduce((sum, session) => sum + session.tabs.length, 0),
       skippedDuplicateCount,
       truncatedSessionCount,
+      ...(truncatedTabCount > 0 ? { truncatedTabCount } : {}),
     };
   });
 }

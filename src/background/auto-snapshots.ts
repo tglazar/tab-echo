@@ -488,6 +488,7 @@ export interface RestoreAutoSnapshotParams {
   windowIndex?: number;
   tabId?: string;
   target?: 'new-window' | 'current-window';
+  windowId?: number;
   skipAlreadyOpen?: boolean;
   lazyRestore?: boolean;
 }
@@ -546,7 +547,9 @@ export async function restoreAutoSnapshot(
     }
 
     const openInNewWindow = params.target === 'new-window';
-    preferredWindowId = openInNewWindow ? undefined : await resolveNormalTargetWindowId();
+    preferredWindowId = openInNewWindow
+      ? undefined
+      : await resolveNormalTargetWindowId(params.windowId);
     const groups =
       !matchedTab.pinned && matchedTab.groupKey
         ? matchedWindow.groups?.filter((group) => group.id === matchedTab.groupKey)
@@ -568,7 +571,9 @@ export async function restoreAutoSnapshot(
     }
 
     const openInNewWindow = params.target !== 'current-window';
-    preferredWindowId = openInNewWindow ? undefined : await resolveNormalTargetWindowId();
+    preferredWindowId = openInNewWindow
+      ? undefined
+      : await resolveNormalTargetWindowId(params.windowId);
 
     // Pass snapshot tabs directly without converting through SavedSession (preserves up to 500 tabs).
     plans = [
@@ -601,6 +606,19 @@ export async function restoreAutoSnapshot(
     logPrefix: 'restoreAutoSnapshot',
   });
 
+  if (
+    result.restoredCount > 0 &&
+    preferredWindowId !== undefined &&
+    params.windowId !== undefined &&
+    preferredWindowId !== params.windowId
+  ) {
+    try {
+      await chrome.windows.update?.(preferredWindowId, { focused: true });
+    } catch {
+      // Ignore window focus errors
+    }
+  }
+
   if (result.restoredCount > 0) {
     await refreshBadge(true);
   }
@@ -611,11 +629,22 @@ export async function restoreAutoSnapshot(
     discardedCount: result.discardedCount,
     focusedExisting: result.focusedExisting,
     windowsCreated: result.windowsCreated,
+    ...(result.allAlreadyOpen ? { allAlreadyOpen: true } : {}),
+    ...(result.lazyRestored ? { lazyRestored: true } : {}),
   };
 }
 
 function appendTitlePartSuffix(baseTitle: string, suffix: string): string {
   const normalized = normalizeSessionTitle(baseTitle);
+  const windowSuffixMatch = normalized.match(/\s\(\d+\/\d+\)$/);
+  if (windowSuffixMatch) {
+    const winSuffix = windowSuffixMatch[0];
+    const stem = normalized.slice(0, -winSuffix.length).trimEnd();
+    const combinedSuffix = `${winSuffix}${suffix}`;
+    const maxStemLen = Math.max(0, MAX_SESSION_TITLE_LEN - combinedSuffix.length);
+    const truncatedStem = stem.slice(0, maxStemLen).trimEnd();
+    return truncatedStem ? `${truncatedStem}${combinedSuffix}` : combinedSuffix.trim();
+  }
   const maxBaseLen = Math.max(0, MAX_SESSION_TITLE_LEN - suffix.length);
   const truncatedBase = normalized.slice(0, maxBaseLen).trimEnd();
   return truncatedBase ? `${truncatedBase}${suffix}` : suffix.trim();
@@ -635,7 +664,7 @@ function splitSavedSessionByMaxTabs(session: SavedSession): SavedSession[] {
     const chunkGroups = session.groups
       ? pruneUnusedSessionGroups(chunkTabs, session.groups)
       : undefined;
-    const suffix = ` (${i + 1}/${partCount})`;
+    const suffix = ` (p${i + 1}/${partCount})`;
 
     parts.push({
       id: `${session.id}-p${i}`,
@@ -701,12 +730,7 @@ export async function promoteSnapshotToSavedSession(
   const imported = await importSavedSessions(candidates, { preserveIds: true });
   const keptIds = new Set(imported.importedSessionIds);
   const createdSessions = candidates.filter((session) => keptIds.has(session.id));
-  const truncatedTabCount =
-    imported.truncatedSessionCount > 0
-      ? candidates
-          .filter((session) => !keptIds.has(session.id))
-          .reduce((sum, session) => sum + session.tabs.length, 0)
-      : 0;
+  const truncatedTabCount = imported.truncatedTabCount ?? 0;
   const skipped =
     imported.importedCount === 0 &&
     imported.skippedDuplicateCount > 0 &&

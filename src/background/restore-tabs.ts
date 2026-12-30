@@ -69,7 +69,11 @@ export async function resolveNormalTargetWindowId(
   const windows = await chrome.windows.getAll({ populate: false });
   const nonIncognitoById = new Map<number, chrome.windows.Window>();
   for (const win of windows) {
-    if (win.id !== undefined && !win.incognito) {
+    if (
+      win.id !== undefined &&
+      !win.incognito &&
+      (win.type === undefined || win.type === 'normal')
+    ) {
       nonIncognitoById.set(win.id, win);
     }
   }
@@ -268,9 +272,10 @@ export async function executeRestorePlan(
       items: readonly SavedSessionTab[],
       activateFirst = false
     ) => {
+      let hasActivated = false;
       for (let i = 0; i < items.length; i += 1) {
         const item = items[i]!;
-        const requestedActive = activateFirst && i === 0;
+        const requestedActive = activateFirst && !hasActivated;
         try {
           const created = await chrome.tabs.create({
             url: item.url,
@@ -278,6 +283,9 @@ export async function executeRestorePlan(
             pinned: item.pinned,
             active: requestedActive,
           });
+          if (requestedActive) {
+            hasActivated = true;
+          }
           if (created?.id !== undefined) {
             markRestoredTab(created.id, item.url);
             recordCreated(
@@ -317,6 +325,7 @@ export async function executeRestorePlan(
             groupMetaByKey,
           };
           createdBuckets.push(bucket);
+          restoredCount += 1;
         }
         if (firstTab?.id !== undefined) {
           markRestoredTab(firstTab.id, first.url);
@@ -331,16 +340,20 @@ export async function executeRestorePlan(
             recordCreated(bucket, firstTab.id, first.url, first.pinned, true, first.groupKey);
           }
         }
-        restoredCount += 1;
         if (bucket && plan.tabs.length > 1) {
           await createInWindow(bucket, plan.tabs.slice(1));
         }
       } catch (err) {
         console.warn(`[TabEcho] ${logPrefix} window.create fallback:`, err);
-        const fallbackWin = await chrome.windows.create({ focused });
+        let fallbackWin: chrome.windows.Window | undefined;
+        try {
+          fallbackWin = await chrome.windows.create({ focused });
+        } catch (fallbackErr) {
+          console.warn(`[TabEcho] ${logPrefix} window.create fallback failed:`, fallbackErr);
+          return;
+        }
         const starterTabId = fallbackWin?.tabs?.[0]?.id;
         if (fallbackWin?.id === undefined) return;
-        windowsCreated += 1;
         const bucket: CreatedWindowBucket = {
           windowId: fallbackWin.id,
           entries: [],
@@ -349,11 +362,21 @@ export async function executeRestorePlan(
         createdBuckets.push(bucket);
         const countBefore = restoredCount;
         await createInWindow(bucket, plan.tabs, true);
-        if (restoredCount > countBefore && starterTabId !== undefined) {
+        if (restoredCount > countBefore) {
+          windowsCreated += 1;
+          if (starterTabId !== undefined) {
+            try {
+              await chrome.tabs.remove(starterTabId);
+            } catch {
+              // Starter tab may already be closed
+            }
+          }
+        } else {
+          createdBuckets.pop();
           try {
-            await chrome.tabs.remove(starterTabId);
+            await chrome.windows.remove?.(fallbackWin.id);
           } catch {
-            // Starter tab may already be closed
+            // Ignore cleanup errors for empty fallback window
           }
         }
       }
@@ -368,7 +391,7 @@ export async function executeRestorePlan(
       }
 
       if (plan.openInNewWindow || plan.targetWindowId === undefined) {
-        await openNewNormalWindow(plan, groupMetaByKey, i === 0);
+        await openNewNormalWindow(plan, groupMetaByKey, windowsCreated === 0);
       } else {
         const bucket: CreatedWindowBucket = {
           windowId: plan.targetWindowId,

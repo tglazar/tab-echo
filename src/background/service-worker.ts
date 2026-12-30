@@ -339,6 +339,7 @@ async function handleMessage(message: ExtensionMessage): Promise<ExtensionRespon
         windowIndex: message.windowIndex,
         tabId: message.tabId,
         target: message.target,
+        windowId: message.windowId,
         skipAlreadyOpen: message.skipAlreadyOpen,
         lazyRestore: message.lazyRestore,
       });

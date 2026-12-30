@@ -891,6 +891,7 @@ describe('saved sessions persistence & restore', () => {
       importedTabCount: 1,
       skippedDuplicateCount: 0,
       truncatedSessionCount: 1,
+      truncatedTabCount: 1,
     });
     expect(await getSavedSessions()).toHaveLength(MAX_SAVED_SESSIONS);
   });

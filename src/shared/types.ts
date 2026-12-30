@@ -117,6 +117,8 @@ export interface RestoreAutoSnapshotResult {
   discardedCount: number;
   focusedExisting: boolean;
   windowsCreated: number;
+  allAlreadyOpen?: boolean;
+  lazyRestored?: boolean;
   error?: string;
 }
 
@@ -265,6 +267,7 @@ export interface ImportSavedSessionsResult {
   importedTabCount: number;
   skippedDuplicateCount: number;
   truncatedSessionCount: number;
+  truncatedTabCount?: number;
 }
 
 export interface IgnoredDuplicateGroupRecord {
@@ -426,6 +429,7 @@ export type ExtensionMessage =
       windowIndex?: number;
       tabId?: string;
       target?: 'new-window' | 'current-window';
+      windowId?: number;
       skipAlreadyOpen?: boolean;
       lazyRestore?: boolean;
     }
