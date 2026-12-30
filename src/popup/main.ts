@@ -56,6 +56,7 @@ import {
   type ThemeMode,
   type UngroupAllResult,
 } from '../shared/types';
+import { copyTextToClipboard } from '../ui/clipboard';
 import { createToastController } from '../ui/components/toast';
 import { downloadTextFile } from '../ui/download';
 import {
@@ -245,6 +246,8 @@ const callbacks: PopupRenderCallbacks = {
   onIgnoreGroup: (group) => void handleIgnoreGroup(group),
   onSwitchTab: (tab) => void handleSwitchTab(tab),
   onCloseTab: (tab) => void handleCloseTab(tab),
+  onDiscardTab: (tab) => void handleDiscardTab(tab),
+  onCopyTabUrl: (tab) => void handleCopyTabUrl(tab),
   onMakeKeeper: (targetGroup, tab) => {
     ui.keeperOverrides.set(targetGroup.key, tab.id);
     render();
@@ -1009,6 +1012,28 @@ async function handleCloseTab(tab: TabSnapshot): Promise<void> {
       });
     }
   );
+}
+
+async function handleDiscardTab(tab: TabSnapshot): Promise<void> {
+  await runAction(
+    () => sendExtensionMessage<DiscardTabsResult>({ type: 'DISCARD_TABS', tabIds: [tab.id] }),
+    (res) => {
+      if (res.discardedCount > 0) {
+        toast.show(t('toast.sleptTab'), 'success', 2000);
+      } else if (res.skippedActiveCount > 0) {
+        toast.show(t('toast.cannotDiscardActive'), 'info', 2000);
+      } else if (res.skippedAlreadyDiscardedCount > 0) {
+        toast.show(t('toast.alreadyDiscarded'), 'info', 2000);
+      } else {
+        toast.show(t('toast.couldNotDiscardTabs'), 'info', 2000);
+      }
+    }
+  );
+}
+
+async function handleCopyTabUrl(tab: TabSnapshot): Promise<void> {
+  const ok = await copyTextToClipboard(tab.url);
+  toast.show(ok ? t('toast.copiedUrl') : t('error.copyClipboard'), ok ? 'success' : 'error', 1800);
 }
 
 async function handleGroupByDomain(windowId?: number): Promise<void> {

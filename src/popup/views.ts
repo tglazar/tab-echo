@@ -107,6 +107,8 @@ export interface PopupRenderCallbacks extends CommandActions {
   onIgnoreGroup: (group: DuplicateGroup) => void;
   onSwitchTab: (tab: TabSnapshot) => void;
   onCloseTab: (tab: TabSnapshot) => void;
+  onDiscardTab: (tab: TabSnapshot) => void;
+  onCopyTabUrl: (tab: TabSnapshot) => void;
   onMakeKeeper: (group: DuplicateGroup, tab: TabSnapshot) => void;
   onToggleSelect: (tab: TabSnapshot, rangeSelect: boolean) => void;
   onExecuteCommand: (command: CommandItem) => void;
@@ -862,6 +864,28 @@ function captureRowFocus(contentPanel: HTMLElement): SavedRowFocus | null {
       selector: '.tab-row__checkbox',
     };
   }
+  if (active.matches('.tab-row__action-sleep')) {
+    return {
+      rowId,
+      tabId,
+      sessionId,
+      savedTabId,
+      batchId,
+      recordId,
+      selector: '.tab-row__action-sleep',
+    };
+  }
+  if (active.matches('.tab-row__action-copy')) {
+    return {
+      rowId,
+      tabId,
+      sessionId,
+      savedTabId,
+      batchId,
+      recordId,
+      selector: '.tab-row__action-copy',
+    };
+  }
   if (active.matches('.tab-row__action-keep')) {
     return {
       rowId,
@@ -1265,6 +1289,8 @@ export function renderContent(
             onCloseDomain: callbacks.onCloseDomain,
             onSwitchTab: callbacks.onSwitchTab,
             onCloseTab: callbacks.onCloseTab,
+            onDiscardTab: callbacks.onDiscardTab,
+            onCopyTabUrl: callbacks.onCopyTabUrl,
             onMakeKeeper: callbacks.onMakeKeeper,
             onToggleSelect: callbacks.onToggleSelect,
           })
@@ -1326,6 +1352,8 @@ export function renderContent(
                 urlMatchIndices: match.urlIndices,
                 onSwitch: callbacks.onSwitchTab,
                 onClose: callbacks.onCloseTab,
+                onDiscard: callbacks.onDiscardTab,
+                onCopyUrl: callbacks.onCopyTabUrl,
                 onToggleSelect: callbacks.onToggleSelect,
               })
             )
@@ -1419,6 +1447,8 @@ export function renderContent(
             urlMatchIndices: hasQuery ? match.urlIndices : undefined,
             onSwitch: callbacks.onSwitchTab,
             onClose: callbacks.onCloseTab,
+            onDiscard: callbacks.onDiscardTab,
+            onCopyUrl: callbacks.onCopyTabUrl,
             onToggleSelect: callbacks.onToggleSelect,
           })
         )
@@ -1490,6 +1520,8 @@ export function renderContent(
               urlMatchIndices: hasQuery ? match.urlIndices : undefined,
               onSwitch: callbacks.onSwitchTab,
               onClose: callbacks.onCloseTab,
+              onDiscard: callbacks.onDiscardTab,
+              onCopyUrl: callbacks.onCopyTabUrl,
               onToggleSelect: callbacks.onToggleSelect,
             })
           )
@@ -1535,6 +1567,8 @@ export function renderContent(
           urlMatchIndices: hasQuery ? match.urlIndices : undefined,
           onSwitch: callbacks.onSwitchTab,
           onClose: callbacks.onCloseTab,
+          onDiscard: callbacks.onDiscardTab,
+          onCopyUrl: callbacks.onCopyTabUrl,
           onToggleSelect: callbacks.onToggleSelect,
         })
       )
