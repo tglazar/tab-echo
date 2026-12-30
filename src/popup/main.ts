@@ -16,6 +16,7 @@ import {
 } from '../shared/i18n';
 import {
   appendFilterToken,
+  findMatchingFilter,
   parseSearchQuery,
   removeAllFilterTokens,
   removeFilterToken,
@@ -240,7 +241,6 @@ const callbacks: PopupRenderCallbacks = {
   onSaveAndCloseStaleTabs: (tabIds, thresholdDays, customTitle) =>
     void handleSaveAndCloseStaleTabs(tabIds, thresholdDays, customTitle),
   onCloseStaleTabs: (tabIds) => void handleCloseStaleTabs(tabIds),
-  onSetStaleThreshold: (days) => handleSetStaleThreshold(days),
   onToggleWindowCollapse: (windowId) => {
     if (ui.collapsedWindowIds.has(windowId)) ui.collapsedWindowIds.delete(windowId);
     else ui.collapsedWindowIds.add(windowId);
@@ -1114,23 +1114,7 @@ function handleOpenStalePreset(days: StaleThresholdDays = DEFAULT_STALE_THRESHOL
   resetClearHistoryConfirmTimer();
   ui.confirmClearHistory = false;
   render();
-  shell.contentPanel
-    .querySelector<HTMLElement>(`[data-stale-threshold="${days}"]`)
-    ?.focus({ preventScroll: true });
   flushPendingLiveRefresh();
-}
-
-function handleSetStaleThreshold(days: StaleThresholdDays): void {
-  const nextQuery = replacePositiveOlderFilter(ui.query, `older:${days}d`);
-  if (nextQuery === ui.query) return;
-  ui.prePaletteQuery = null;
-  ui.query = nextQuery;
-  shell.searchInput.value = nextQuery;
-  ui.focusedRowIndex = -1;
-  render();
-  shell.contentPanel
-    .querySelector<HTMLElement>(`[data-stale-threshold="${days}"]`)
-    ?.focus({ preventScroll: true });
 }
 
 async function handleSleepStaleTabs(tabIds: number[]): Promise<void> {
@@ -1495,7 +1479,12 @@ function applySearchFilter(filterToken: string): void {
 }
 
 function handleToggleFilterToken(token: string): void {
-  const { query: nextQuery } = toggleFilterToken(ui.query, token);
+  const parsedBefore = parseSearchQuery(ui.query);
+  const existingExact = findMatchingFilter(parsedBefore.filters, token);
+  const nextQuery =
+    !existingExact && /^older:\d+d$/i.test(token)
+      ? replacePositiveOlderFilter(ui.query, token)
+      : toggleFilterToken(ui.query, token).query;
   ui.prePaletteQuery = null;
   ui.query = nextQuery;
   shell.searchInput.value = nextQuery;

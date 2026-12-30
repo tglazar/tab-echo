@@ -355,8 +355,14 @@ describe('older:7d alignment across filter menu, commands, and stale tabs', () =
     expect(staleCount).toBe(1);
 
     const filterModel = buildFilterMenuModel(data, [], parseSearchQuery(''), now);
-    const olderFilter = filterModel.quickFilters.find((item) => item.token === 'older:7d');
+    const olderFilter = filterModel.staleFilters.find((item) => item.token === 'older:7d');
     expect(olderFilter?.count).toBe(staleCount);
+    expect(filterModel.staleFilters.map((item) => item.token)).toEqual([
+      'older:3d',
+      'older:7d',
+      'older:30d',
+    ]);
+    expect(filterModel.quickFilters.some((item) => item.token.startsWith('older:'))).toBe(false);
 
     const noop = () => undefined;
     const ctx: CommandContext = {

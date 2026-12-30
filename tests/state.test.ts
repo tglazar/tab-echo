@@ -391,6 +391,7 @@ describe('search filter tokens integration in popup state', () => {
       NOW
     );
     const byToken = new Map(model.quickFilters.map((f) => [f.token, f]));
+    const staleByToken = new Map(model.staleFilters.map((f) => [f.token, f]));
     expect(byToken.get('is:dup')?.count).toBe(2);
     expect(byToken.get('is:pinned')?.count).toBe(1);
     expect(byToken.get('is:audible')?.count).toBe(1);
@@ -399,7 +400,10 @@ describe('search filter tokens integration in popup state', () => {
     expect(byToken.get('in:group')?.count).toBe(1);
     expect(byToken.get('in:split')?.count).toBe(1);
     expect(byToken.get('in:split')?.active).toBe(true);
-    expect(byToken.get('older:7d')?.count).toBe(1);
+    expect(byToken.has('older:7d')).toBe(false);
+    expect(staleByToken.get('older:7d')?.count).toBe(1);
+    expect(staleByToken.get('older:3d')?.count).toBe(1);
+    expect(staleByToken.get('older:30d')?.count).toBe(0);
     expect(model.topDomains).toEqual([
       { token: 'site:github.com', domain: 'github.com', count: 2, active: true },
     ]);
