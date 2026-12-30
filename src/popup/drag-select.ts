@@ -65,6 +65,123 @@ export function attachDragSelect(
   let suppressNextClick = false;
   let scrollRafId: number | undefined;
   let suppressResetTimer: number | undefined;
+  const activeBands = new Map<HTMLElement, HTMLElement>();
+  const fadeOutTimers = new Set<number>();
+
+  const removeBand = (list: HTMLElement, immediate: boolean) => {
+    const band = activeBands.get(list);
+    if (!band) return;
+    activeBands.delete(list);
+    if (immediate) {
+      band.remove();
+      return;
+    }
+    delete band.dataset.visible;
+    const timer = window.setTimeout(() => {
+      fadeOutTimers.delete(timer);
+      band.remove();
+    }, 110);
+    fadeOutTimers.add(timer);
+  };
+
+  const clearAllBands = (immediate: boolean) => {
+    for (const list of Array.from(activeBands.keys())) {
+      removeBand(list, immediate);
+    }
+  };
+
+  const syncBands = () => {
+    if (!drag || !drag.hasMovedToOtherRow || drag.anchorTabId === drag.currentTabId) {
+      clearAllBands(false);
+      return;
+    }
+
+    const visibleIds = deps.getVisibleTabIds();
+    const anchorIdx = visibleIds.indexOf(drag.anchorTabId);
+    const currentIdx = visibleIds.indexOf(drag.currentTabId);
+    if (anchorIdx < 0 || currentIdx < 0) {
+      clearAllBands(true);
+      return;
+    }
+
+    const start = Math.min(anchorIdx, currentIdx);
+    const end = Math.max(anchorIdx, currentIdx);
+    const rangeIds = new Set(visibleIds.slice(start, end + 1));
+    const grouped = new Map<HTMLElement, HTMLElement[]>();
+
+    for (const row of Array.from(
+      contentPanel.querySelectorAll<HTMLElement>('.tab-row[data-tab-id]')
+    )) {
+      const id = Number(row.dataset.tabId);
+      if (!rangeIds.has(id)) continue;
+      const list = row.closest<HTMLElement>('.tabs-list-card, .dup-card__list');
+      if (!list) continue;
+      const bucket = grouped.get(list);
+      if (bucket) {
+        bucket.push(row);
+      } else {
+        grouped.set(list, [row]);
+      }
+    }
+
+    for (const list of Array.from(activeBands.keys())) {
+      if (!grouped.has(list)) {
+        removeBand(list, false);
+      }
+    }
+
+    const mode = drag.targetSelected ? 'select' : 'deselect';
+
+    for (const [list, rows] of grouped.entries()) {
+      const firstRow = rows[0]!;
+      const lastRow = rows[rows.length - 1]!;
+      const firstSelect = firstRow.querySelector<HTMLElement>('.tab-row__select') ?? firstRow;
+      const lastSelect = lastRow.querySelector<HTMLElement>('.tab-row__select') ?? lastRow;
+
+      const listRect = list.getBoundingClientRect();
+      const firstRect = firstSelect.getBoundingClientRect();
+      const lastRect = lastSelect.getBoundingClientRect();
+      if (listRect.width <= 0 || firstRect.height <= 0) continue;
+
+      const top = firstRect.top - listRect.top + 4;
+      const bottom = lastRect.bottom - listRect.top - 4;
+      const height = Math.max(16, bottom - top);
+      const left = firstRect.left - listRect.left - 1;
+      const width = Math.max(24, firstRect.width + 2);
+
+      let band = activeBands.get(list);
+      const isNew = !band;
+      if (!band && typeof document !== 'undefined') {
+        band = document.createElement('div');
+        band.className = 'drag-select-band';
+        band.setAttribute('role', 'presentation');
+        band.setAttribute('aria-hidden', 'true');
+        list.append(band);
+        activeBands.set(list, band);
+      }
+      if (!band) continue;
+
+      band.dataset.mode = mode;
+      band.style.transform = `translate(${left.toFixed(1)}px, ${top.toFixed(1)}px)`;
+      band.style.width = `${width.toFixed(1)}px`;
+      band.style.height = `${height.toFixed(1)}px`;
+
+      if (isNew) {
+        if (typeof requestAnimationFrame === 'function') {
+          const targetBand = band;
+          requestAnimationFrame(() => {
+            if (activeBands.get(list) === targetBand) {
+              targetBand.dataset.visible = 'true';
+            }
+          });
+        } else {
+          band.dataset.visible = 'true';
+        }
+      } else {
+        band.dataset.visible = 'true';
+      }
+    }
+  };
 
   const stopAutoScroll = () => {
     if (scrollRafId !== undefined) {
@@ -85,6 +202,7 @@ export function attachDragSelect(
 
   const releaseVisualAndCapture = (pointerId: number) => {
     stopAutoScroll();
+    clearAllBands(false);
     contentPanel.classList.remove('is-drag-selecting');
     delete contentPanel.dataset.dragSelecting;
     try {
@@ -114,6 +232,7 @@ export function attachDragSelect(
       drag.targetSelected
     );
     deps.applySelection(next, drag.anchorTabId);
+    syncBands();
   };
 
   const updateRangeAtY = (clientY: number) => {
@@ -305,6 +424,11 @@ export function attachDragSelect(
         window.clearTimeout(suppressResetTimer);
         suppressResetTimer = undefined;
       }
+      for (const timer of fadeOutTimers) {
+        window.clearTimeout(timer);
+      }
+      fadeOutTimers.clear();
+      clearAllBands(true);
       contentPanel.removeEventListener('pointerdown', onPointerDown);
       contentPanel.removeEventListener('pointermove', onPointerMove);
       contentPanel.removeEventListener('pointerup', onPointerUp);

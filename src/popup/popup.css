@@ -665,6 +665,7 @@ html.is-sidepanel body,
 }
 
 .tabs-list-card {
+  position: relative;
   display: flex;
   flex-direction: column;
   list-style: none;
