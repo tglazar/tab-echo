@@ -64,6 +64,7 @@ import {
   subscribeExternalLanguageChanges,
 } from '../ui/locale';
 import { sendExtensionMessage } from '../ui/messaging';
+import { runViewTransition } from '../ui/view-transition';
 import {
   createSessionsFileInput,
   importSavedSessionsFromFile,
@@ -1616,10 +1617,12 @@ function switchView(next: ActiveView, focusTabButton = false): void {
   ui.editingSessionDraft = '';
   resetClearHistoryConfirmTimer();
   ui.confirmClearHistory = false;
-  render();
-  if (focusTabButton) {
-    focusTarget.focus();
-  }
+  runViewTransition(() => {
+    render();
+    if (focusTabButton) {
+      focusTarget.focus();
+    }
+  });
   flushPendingLiveRefresh();
 }
 
