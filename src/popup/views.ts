@@ -39,6 +39,12 @@ import { createBrandAppIcon, createIcon, el } from '../ui/components/dom';
 import { createDuplicateCard } from '../ui/components/duplicate-card';
 import { createTabRow } from '../ui/components/tab-row';
 import { createToggleRow, type ToggleRowController } from '../ui/components/toggle-switch';
+import {
+  buildAllViewSections,
+  createCollapsibleGroupHeader,
+  createCollapsibleWindowHeader,
+  getVisibleAllTabIds,
+} from './all-groups';
 import { renderCommandPalette, setComboboxAria } from './command-palette';
 import { isCommandQuery, type CommandActions, type CommandItem } from './commands';
 import { buildFilterMenuModel, renderFilterPopover, type FilterMenuCallbacks } from './filter-menu';
@@ -53,7 +59,6 @@ import {
   getRemainingMatchingTabs,
   getTabSearchQuery,
   getVisibleTabIds,
-  groupMatchesByWindow,
   type UiState,
 } from './state';
 
@@ -93,6 +98,7 @@ export interface PopupShell {
   historyTabCount: HTMLElement;
   contentPanel: HTMLElement;
   bulkBar: BulkBarController;
+  kbdHintsBar: HTMLElement | null;
   scopeSelect: HTMLSelectElement;
   scopeSelectLabel: HTMLLabelElement;
   scopeSelectWrap: HTMLElement;
@@ -126,6 +132,23 @@ export interface PopupRenderCallbacks extends CommandActions {
   onToggleSkipAlreadyOpen: (enabled: boolean) => void;
   onToggleLazyRestore: (enabled: boolean) => void;
   onSetStaleThreshold: (days: StaleThresholdDays) => void;
+  onToggleWindowCollapse: (windowId: number) => void;
+  onToggleGroupCollapse: (groupId: number) => void;
+}
+
+function buildKbdHintsContent(): HTMLElement[] {
+  const isMac = /mac/i.test(navigator.userAgent);
+  const item = (key: string, label: string) =>
+    el('span', { className: 'kbd-hints-bar__item' }, [
+      el('kbd', { className: 'kbd-hints-bar__key', text: key }),
+      el('span', { text: label }),
+    ]);
+  return [
+    item('↵', t('popup.kbdHints.switch')),
+    item('Space', t('popup.kbdHints.select')),
+    item(isMac ? '⌘K' : 'Ctrl+K', t('popup.kbdHints.search')),
+    item('>', t('popup.kbdHints.commands')),
+  ];
 }
 
 export function createPopupShell(
@@ -398,18 +421,30 @@ export function createPopupShell(
   });
 
   const bulkBar = createBulkBar(bulkBarCallbacks);
+  const kbdHintsBar = isSidePanel
+    ? el(
+        'div',
+        { className: 'kbd-hints-bar', attrs: { 'aria-hidden': 'true' } },
+        buildKbdHintsContent()
+      )
+    : null;
 
   const footer = el('footer', { className: 'popup-footer' }, [
     scopeSelectWrap,
     el('div', { className: 'popup-footer__right' }, [autoDedupToggle.element, settingsBtn]),
   ]);
 
-  root.append(header, controlsStrip, contentPanel, bulkBar.element, footer);
+  if (kbdHintsBar) {
+    root.append(header, controlsStrip, contentPanel, bulkBar.element, kbdHintsBar, footer);
+  } else {
+    root.append(header, controlsStrip, contentPanel, bulkBar.element, footer);
+  }
 
   const syncBottomChromeOffset = () => {
     const bulkHeight = bulkBar.element.hidden ? 0 : bulkBar.element.offsetHeight;
+    const hintsHeight = kbdHintsBar ? kbdHintsBar.offsetHeight : 0;
     const footerHeight = footer.offsetHeight || 46;
-    const offset = Math.ceil(footerHeight + bulkHeight + 10);
+    const offset = Math.ceil(footerHeight + hintsHeight + bulkHeight + 10);
     document.documentElement.style.setProperty('--toast-bottom-offset', `${offset}px`);
   };
 
@@ -417,6 +452,9 @@ export function createPopupShell(
     const resizeObserver = new ResizeObserver(syncBottomChromeOffset);
     resizeObserver.observe(footer);
     resizeObserver.observe(bulkBar.element);
+    if (kbdHintsBar) {
+      resizeObserver.observe(kbdHintsBar);
+    }
   }
   syncBottomChromeOffset();
 
@@ -454,6 +492,7 @@ export function createPopupShell(
     historyTabCount,
     contentPanel,
     bulkBar,
+    kbdHintsBar,
     scopeSelect,
     scopeSelectLabel,
     scopeSelectWrap,
@@ -504,6 +543,9 @@ export function syncPopupShellLocale(shell: PopupShell): void {
   }
   shell.settingsBtn.title = t('popup.openOptions');
   shell.settingsBtn.setAttribute('aria-label', t('popup.openOptions'));
+  if (shell.kbdHintsBar) {
+    shell.kbdHintsBar.replaceChildren(...buildKbdHintsContent());
+  }
   shell.bulkBar.refreshLocale();
 }
 
@@ -800,6 +842,9 @@ interface SavedRowFocus {
   staleAction?: string;
   staleThreshold?: string;
   allAction?: string;
+  allWindowToggle?: string;
+  allGroupToggle?: string;
+  allGroupSleep?: string;
   dupAction?: string;
   selector: string;
 }
@@ -808,6 +853,27 @@ function captureRowFocus(contentPanel: HTMLElement): SavedRowFocus | null {
   const active = document.activeElement;
   if (!(active instanceof HTMLElement) || !contentPanel.contains(active)) {
     return null;
+  }
+  const allWindowToggle = active.dataset.allWindowToggle;
+  if (allWindowToggle) {
+    return {
+      allWindowToggle,
+      selector: `[data-all-window-toggle="${CSS.escape(allWindowToggle)}"]`,
+    };
+  }
+  const allGroupToggle = active.dataset.allGroupToggle;
+  if (allGroupToggle) {
+    return {
+      allGroupToggle,
+      selector: `[data-all-group-toggle="${CSS.escape(allGroupToggle)}"]`,
+    };
+  }
+  const allGroupSleep = active.dataset.allGroupSleep;
+  if (allGroupSleep) {
+    return {
+      allGroupSleep,
+      selector: `[data-all-group-sleep="${CSS.escape(allGroupSleep)}"]`,
+    };
   }
   const allAction = active.dataset.allAction;
   if (allAction) {
@@ -921,7 +987,24 @@ function captureRowFocus(contentPanel: HTMLElement): SavedRowFocus | null {
 
 function restoreRowFocus(contentPanel: HTMLElement, saved: SavedRowFocus | null): boolean {
   if (!saved) return false;
+  if (saved.allGroupSleep) {
+    const sleepBtn = contentPanel.querySelector<HTMLElement>(saved.selector);
+    if (sleepBtn && !sleepBtn.hasAttribute('disabled')) {
+      sleepBtn.focus({ preventScroll: true });
+      return true;
+    }
+    const fallbackToggle = contentPanel.querySelector<HTMLElement>(
+      `[data-all-group-toggle="${CSS.escape(saved.allGroupSleep)}"]`
+    );
+    if (fallbackToggle && !fallbackToggle.hasAttribute('disabled')) {
+      fallbackToggle.focus({ preventScroll: true });
+      return true;
+    }
+    return false;
+  }
   if (
+    saved.allWindowToggle ||
+    saved.allGroupToggle ||
     saved.allAction ||
     saved.staleThreshold ||
     saved.staleAction ||
@@ -1491,77 +1574,25 @@ export function renderContent(
     return;
   }
 
-  const distinctWindowIds = Array.from(new Set(filteredMatches.map((m) => m.tab.windowId)));
-  if (data.settings.scope === 'all-windows' && distinctWindowIds.length > 1) {
-    const windowSections = groupMatchesByWindow(filteredMatches, data.currentWindowId);
-    const sectionNodes: Node[] = staleNudgeStrip ? [staleNudgeStrip] : [];
-    for (const { windowId: winId, matches: winMatches } of windowSections) {
-      const isCurrentWindow = winId === data.currentWindowId;
-      const baseLabel = windowLabels.get(winId) ?? t('window.generic');
-      const heading = isCurrentWindow
-        ? t('window.currentHeading', { count: winMatches.length })
-        : `${baseLabel} (${winMatches.length})`;
-      sectionNodes.push(
-        buildWindowSectionHeader(
-          heading,
-          isCurrentWindow ? buildGroupingActions(ui, data, callbacks) : null
-        )
-      );
-      sectionNodes.push(
-        el(
-          'ul',
-          { className: 'tabs-list-card', attrs: { role: 'list' } },
-          winMatches.map((match) =>
-            createTabRow({
-              tab: match.tab,
-              duplicateCount: dupCountMap.get(match.tab.id),
-              selected: ui.selectedTabIds.has(match.tab.id),
-              titleMatchIndices: hasQuery ? match.titleIndices : undefined,
-              urlMatchIndices: hasQuery ? match.urlIndices : undefined,
-              onSwitch: callbacks.onSwitchTab,
-              onClose: callbacks.onCloseTab,
-              onDiscard: callbacks.onDiscardTab,
-              onCopyUrl: callbacks.onCopyTabUrl,
-              onToggleSelect: callbacks.onToggleSelect,
-            })
-          )
-        )
-      );
-    }
-
-    replaceContentNodes(shell, ui, sectionNodes);
-    renderBulkBar(
-      shell,
-      ui,
-      data,
-      effectiveGroups,
-      windowSections.flatMap((entry) => entry.matches.map((match) => match.tab.id))
-    );
-    return;
-  }
-
+  const sections = buildAllViewSections(
+    filteredMatches,
+    data.tabGroups,
+    data.currentWindowId,
+    data.settings
+  );
+  const showWindowHeaders = sections.length > 1;
   const currentWindowActions = buildGroupingActions(ui, data, callbacks);
-  const listNodes: Node[] = staleNudgeStrip ? [staleNudgeStrip] : [];
-  if (currentWindowActions) {
-    const currentCount = filteredMatches.filter(
-      (match) => match.tab.windowId === data.currentWindowId
-    ).length;
-    listNodes.push(
-      buildWindowSectionHeader(
-        t('window.currentHeading', { count: currentCount }),
-        currentWindowActions
-      )
-    );
-  }
-  listNodes.push(
+  const sectionNodes: Node[] = staleNudgeStrip ? [staleNudgeStrip] : [];
+
+  const renderBlockList = (blockMatches: typeof filteredMatches): HTMLElement =>
     el(
       'ul',
       { className: 'tabs-list-card', attrs: { role: 'list' } },
-      filteredMatches.map((match) =>
+      blockMatches.map((match) =>
         createTabRow({
           tab: match.tab,
+          isProtected: isProtectedTab(match.tab, data.settings),
           duplicateCount: dupCountMap.get(match.tab.id),
-          windowLabel: showWindowBadge ? windowLabels.get(match.tab.windowId) : undefined,
           selected: ui.selectedTabIds.has(match.tab.id),
           titleMatchIndices: hasQuery ? match.titleIndices : undefined,
           urlMatchIndices: hasQuery ? match.urlIndices : undefined,
@@ -1572,15 +1603,70 @@ export function renderContent(
           onToggleSelect: callbacks.onToggleSelect,
         })
       )
-    )
-  );
-  replaceContentNodes(shell, ui, listNodes);
+    );
+
+  for (const section of sections) {
+    const isCurrentWindow = section.windowId === data.currentWindowId;
+    const isWindowCollapsed =
+      showWindowHeaders && !hasQuery && ui.collapsedWindowIds.has(section.windowId);
+
+    if (showWindowHeaders) {
+      const winLabel = isCurrentWindow
+        ? t('window.current')
+        : (windowLabels.get(section.windowId) ?? t('window.generic'));
+      sectionNodes.push(
+        createCollapsibleWindowHeader({
+          windowId: section.windowId,
+          label: winLabel,
+          count: section.matches.length,
+          collapsed: isWindowCollapsed,
+          actions: isCurrentWindow ? currentWindowActions : null,
+          onToggle: callbacks.onToggleWindowCollapse,
+        })
+      );
+    } else if (currentWindowActions) {
+      sectionNodes.push(
+        buildWindowSectionHeader(
+          t('window.currentHeading', { count: section.matches.length }),
+          currentWindowActions
+        )
+      );
+    }
+
+    if (isWindowCollapsed) continue;
+
+    for (const block of section.blocks) {
+      if (block.kind === 'group') {
+        const isGroupCollapsed = !hasQuery && ui.collapsedTabGroupIds.has(block.group.id);
+        sectionNodes.push(
+          createCollapsibleGroupHeader({
+            group: block.group,
+            count: block.matches.length,
+            collapsed: isGroupCollapsed,
+            sleepableIds: block.sleepableIds,
+            busy: ui.busy,
+            onToggle: callbacks.onToggleGroupCollapse,
+            onSleepGroup: callbacks.onSleepStaleTabs,
+          })
+        );
+        if (!isGroupCollapsed) {
+          const list = renderBlockList(block.matches);
+          list.classList.add('tabs-list-card--grouped', `tabs-list-card--${block.group.color}`);
+          sectionNodes.push(list);
+        }
+      } else {
+        sectionNodes.push(renderBlockList(block.matches));
+      }
+    }
+  }
+
+  replaceContentNodes(shell, ui, sectionNodes);
   renderBulkBar(
     shell,
     ui,
     data,
     effectiveGroups,
-    filteredMatches.map((match) => match.tab.id)
+    getVisibleAllTabIds(sections, ui.collapsedWindowIds, ui.collapsedTabGroupIds, hasQuery)
   );
 }
 

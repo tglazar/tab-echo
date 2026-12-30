@@ -241,6 +241,16 @@ const callbacks: PopupRenderCallbacks = {
     void handleSaveAndCloseStaleTabs(tabIds, thresholdDays, customTitle),
   onCloseStaleTabs: (tabIds) => void handleCloseStaleTabs(tabIds),
   onSetStaleThreshold: (days) => handleSetStaleThreshold(days),
+  onToggleWindowCollapse: (windowId) => {
+    if (ui.collapsedWindowIds.has(windowId)) ui.collapsedWindowIds.delete(windowId);
+    else ui.collapsedWindowIds.add(windowId);
+    render();
+  },
+  onToggleGroupCollapse: (groupId) => {
+    if (ui.collapsedTabGroupIds.has(groupId)) ui.collapsedTabGroupIds.delete(groupId);
+    else ui.collapsedTabGroupIds.add(groupId);
+    render();
+  },
   onHighlightGroup: (group, currentWindowId) => void handleHighlightGroup(group, currentWindowId),
   onCloseGroup: (group) => void handleCloseGroup(group),
   onIgnoreGroup: (group) => void handleIgnoreGroup(group),
@@ -1788,6 +1798,12 @@ if (chrome.tabs) {
   chrome.tabs.onMoved.addListener(scheduleLiveRefresh);
   chrome.tabs.onAttached.addListener(scheduleLiveRefresh);
   chrome.tabs.onDetached.addListener(scheduleLiveRefresh);
+}
+
+if (chrome.tabGroups) {
+  chrome.tabGroups.onCreated?.addListener(scheduleLiveRefresh);
+  chrome.tabGroups.onUpdated?.addListener(scheduleLiveRefresh);
+  chrome.tabGroups.onRemoved?.addListener(scheduleLiveRefresh);
 }
 
 if (chrome.storage?.onChanged) {

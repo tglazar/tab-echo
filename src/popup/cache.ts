@@ -1,6 +1,45 @@
+import { GROUP_COLORS } from '../shared/domain-grouping';
 import { mergeSettings } from '../shared/settings';
-import { POPUP_CACHE_KEY, type PopupStatePayload, type TabSnapshot } from '../shared/types';
+import {
+  POPUP_CACHE_KEY,
+  type PopupStatePayload,
+  type TabGroupColor,
+  type TabGroupSnapshot,
+  type TabSnapshot,
+} from '../shared/types';
 import { isPlainObject } from '../shared/utils';
+
+const VALID_GROUP_COLORS = new Set<string>(GROUP_COLORS);
+
+function sanitizeTabGroups(
+  raw: unknown,
+  allowedWindowIds: ReadonlySet<number>
+): TabGroupSnapshot[] {
+  if (!Array.isArray(raw)) return [];
+  const result: TabGroupSnapshot[] = [];
+  for (const item of raw) {
+    if (
+      !isPlainObject(item) ||
+      typeof item.id !== 'number' ||
+      typeof item.windowId !== 'number' ||
+      !allowedWindowIds.has(item.windowId)
+    ) {
+      continue;
+    }
+    const color: TabGroupColor =
+      typeof item.color === 'string' && VALID_GROUP_COLORS.has(item.color)
+        ? (item.color as TabGroupColor)
+        : 'grey';
+    result.push({
+      id: item.id,
+      windowId: item.windowId,
+      title: typeof item.title === 'string' ? item.title.trim() : '',
+      color,
+      collapsed: Boolean(item.collapsed),
+    });
+  }
+  return result;
+}
 
 export { POPUP_CACHE_KEY };
 export const POPUP_CACHE_TTL_MS = 5 * 60 * 1000;
@@ -78,6 +117,7 @@ function sanitizePayloadForCache(payload: PopupStatePayload): CachedPopupPayload
     ignoredGroups: _ignoredGroups,
     ...rest
   } = payload;
+  const allowedWindowIds = new Set(rest.allTabs.map((tab) => tab.windowId));
   return {
     ...rest,
     allTabs: rest.allTabs.map(sanitizeTabForCache),
@@ -85,6 +125,7 @@ function sanitizePayloadForCache(payload: PopupStatePayload): CachedPopupPayload
       ...group,
       tabs: group.tabs.map(sanitizeTabForCache),
     })),
+    tabGroups: sanitizeTabGroups(rest.tabGroups, allowedWindowIds),
   };
 }
 
@@ -99,9 +140,11 @@ export function readValidCachedPayload(
   if (now - entry.cachedAt > POPUP_CACHE_TTL_MS || entry.cachedAt > now + 60_000) {
     return null;
   }
+  const allowedWindowIds = new Set(entry.payload.allTabs.map((tab) => tab.windowId));
   return {
     ...entry.payload,
     settings: mergeSettings(entry.payload.settings),
+    tabGroups: sanitizeTabGroups(entry.payload.tabGroups, allowedWindowIds),
     undoBatches: undefined,
     savedSessions: undefined,
     ignoredGroups: undefined,

@@ -28,6 +28,7 @@ import type {
   UndoBatch,
 } from '../shared/types';
 import { formatDisplayUrl } from '../shared/url-normalizer';
+import { buildAllViewSections, getVisibleAllTabIds } from './all-groups';
 import { isCommandQuery, type CommandItem } from './commands';
 
 export type ActiveView = 'duplicates' | 'all' | 'saved' | 'history';
@@ -74,6 +75,8 @@ export interface UiState {
   confirmClearHistory: boolean;
   editingSessionId: string | null;
   editingSessionDraft: string;
+  collapsedWindowIds: Set<number>;
+  collapsedTabGroupIds: Set<number>;
 }
 
 export function createInitialUiState(): UiState {
@@ -91,6 +94,8 @@ export function createInitialUiState(): UiState {
     confirmClearHistory: false,
     editingSessionId: null,
     editingSessionDraft: '',
+    collapsedWindowIds: new Set(),
+    collapsedTabGroupIds: new Set(),
   };
 }
 
@@ -540,11 +545,11 @@ export function getVisibleTabIds(
   if (getActivePositiveOlderFilter(parsed.filters)) {
     return matches.map((match) => match.tab.id);
   }
-  const distinctWindowIds = new Set(matches.map((m) => m.tab.windowId));
-  if (data.settings.scope === 'all-windows' && distinctWindowIds.size > 1) {
-    return groupMatchesByWindow(matches, data.currentWindowId).flatMap((entry) =>
-      entry.matches.map((match) => match.tab.id)
-    );
-  }
-  return matches.map((match) => match.tab.id);
+  const sections = buildAllViewSections(
+    matches,
+    data.tabGroups,
+    data.currentWindowId,
+    data.settings
+  );
+  return getVisibleAllTabIds(sections, ui.collapsedWindowIds, ui.collapsedTabGroupIds, hasQuery);
 }

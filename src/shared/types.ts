@@ -122,6 +122,14 @@ export interface TabSnapshot {
   lastAccessed?: number;
 }
 
+export interface TabGroupSnapshot {
+  id: number;
+  windowId: number;
+  title: string;
+  color: TabGroupColor;
+  collapsed: boolean;
+}
+
 export interface DuplicateGroup {
   key: string;
   displayUrl: string;
@@ -213,6 +221,7 @@ export interface PopupStatePayload {
   undoBatches?: UndoBatch[];
   savedSessions?: SavedSession[];
   ignoredGroups?: IgnoredDuplicateGroupRecord[];
+  tabGroups?: TabGroupSnapshot[];
 }
 
 export interface ClosedTabRecord {
