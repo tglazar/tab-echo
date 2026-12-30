@@ -4,6 +4,16 @@ export const SESSION_UNDO_KEY = 'tabecho_undo_batches';
 export const SESSION_IGNORED_GROUPS_KEY = 'tabecho_ignored_groups_v1';
 export const MAX_IGNORED_GROUPS = 100;
 export const LOCAL_SAVED_SESSIONS_KEY = 'tabecho_saved_sessions_v1';
+export const LOCAL_AUTO_SNAPSHOTS_KEY = 'tabecho_auto_snapshots_v1';
+export const SESSION_STARTUP_AT_KEY = 'tabecho_startup_at_v1';
+export const AUTO_SNAPSHOT_ALARM = 'tabecho_auto_snapshot';
+export const DEFAULT_AUTO_SNAPSHOT_INTERVAL_MINUTES = 30;
+export const DEFAULT_MAX_AUTO_SNAPSHOTS = 20;
+export const MIN_AUTO_SNAPSHOTS = 5;
+export const MAX_AUTO_SNAPSHOTS_LIMIT = 50;
+export const MAX_WINDOWS_PER_SNAPSHOT = 30;
+export const MAX_TABS_PER_SNAPSHOT = 500;
+export const MAX_AUTO_SNAPSHOTS_BYTES = 2 * 1024 * 1024;
 export const MAX_SESSION_TITLE_LEN = 80;
 export const MAX_GROUP_TITLE_LEN = 64;
 export const MAX_TABS_PER_SESSION = 200;
@@ -58,6 +68,49 @@ export interface DomainGroupingSettings {
   collapseGroups: boolean;
 }
 
+export type AutoSnapshotIntervalMinutes = 15 | 30 | 60;
+
+export type AutoSnapshotReason = 'auto' | 'manual';
+
+export interface AutoSnapshotSettings {
+  enabled: boolean;
+  intervalMinutes: AutoSnapshotIntervalMinutes;
+  maxSnapshots: number;
+}
+
+export interface AutoSnapshotWindow {
+  tabs: SavedSessionTab[];
+  groups?: SavedSessionGroup[];
+}
+
+export interface AutoSnapshot {
+  id: string;
+  createdAt: number;
+  reason: AutoSnapshotReason;
+  signature: string;
+  windowCount: number;
+  tabCount: number;
+  windows: AutoSnapshotWindow[];
+}
+
+export type CaptureAutoSnapshotStatus =
+  | 'saved'
+  | 'refreshed'
+  | 'unchanged'
+  | 'empty'
+  | 'skipped_disabled'
+  | 'skipped_startup_guard'
+  | 'quota_error';
+
+export interface CaptureAutoSnapshotResult {
+  status: CaptureAutoSnapshotStatus;
+  snapshot?: AutoSnapshot;
+}
+
+export interface DeleteAutoSnapshotResult {
+  deleted?: AutoSnapshot;
+}
+
 export type ThemeMode = 'system' | 'light' | 'dark';
 
 export type LanguageMode = 'system' | 'en' | 'pl';
@@ -83,6 +136,7 @@ export interface TabEchoSettings {
   domainQueryRules: DomainQueryRule[];
   autoDedup: AutoDedupSettings;
   domainGrouping: DomainGroupingSettings;
+  autoSnapshot: AutoSnapshotSettings;
 }
 
 export interface TabEchoSettingsPatch {
@@ -102,6 +156,7 @@ export interface TabEchoSettingsPatch {
   domainQueryRules?: DomainQueryRule[];
   autoDedup?: Partial<AutoDedupSettings>;
   domainGrouping?: Partial<DomainGroupingSettings>;
+  autoSnapshot?: Partial<AutoSnapshotSettings>;
 }
 
 export interface TabSnapshot {
@@ -220,6 +275,7 @@ export interface PopupStatePayload {
   allTabs: TabSnapshot[];
   undoBatches?: UndoBatch[];
   savedSessions?: SavedSession[];
+  autoSnapshots?: AutoSnapshot[];
   ignoredGroups?: IgnoredDuplicateGroupRecord[];
   tabGroups?: TabGroupSnapshot[];
 }
@@ -342,6 +398,11 @@ export type ExtensionMessage =
   | { type: 'REINSERT_SAVED_SESSION'; session: SavedSession }
   | { type: 'GET_SAVED_SESSIONS' }
   | { type: 'IMPORT_SAVED_SESSIONS'; sessions: SavedSession[]; preserveIds?: boolean }
+  | { type: 'CAPTURE_AUTO_SNAPSHOT' }
+  | { type: 'GET_AUTO_SNAPSHOTS' }
+  | { type: 'DELETE_AUTO_SNAPSHOT'; snapshotId: string }
+  | { type: 'REINSERT_AUTO_SNAPSHOT'; snapshot: AutoSnapshot }
+  | { type: 'CLEAR_AUTO_SNAPSHOTS' }
   | { type: 'GET_EXPORT_DATA'; scope: 'all' | 'duplicates'; windowId?: number }
   | { type: 'SWITCH_TO_TAB'; tabId: number; windowId: number }
   | { type: 'GROUP_BY_DOMAIN'; windowId?: number }

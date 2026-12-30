@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test';
 import {
   DEFAULT_SETTINGS,
+  clampMaxAutoSnapshots,
   clampMinTabs,
   mergeSettings,
   parseWhitelistInput,
@@ -13,6 +14,14 @@ describe('settings helpers', () => {
     expect(clampMinTabs(5)).toBe(5);
     expect(clampMinTabs(99)).toBe(20);
     expect(clampMinTabs(Number.NaN)).toBe(2);
+  });
+
+  it('clamps maxSnapshots between 5 and 50', () => {
+    expect(clampMaxAutoSnapshots(0)).toBe(5);
+    expect(clampMaxAutoSnapshots(4)).toBe(5);
+    expect(clampMaxAutoSnapshots(20)).toBe(20);
+    expect(clampMaxAutoSnapshots(99)).toBe(50);
+    expect(clampMaxAutoSnapshots(Number.NaN)).toBe(20);
   });
 
   it('merges partial and malformed settings safely', () => {
@@ -93,6 +102,34 @@ describe('settings helpers', () => {
     expect(
       mergeSettings({ lazyRestoreOnLargeSessions: 'yes' as never }).lazyRestoreOnLargeSessions
     ).toBe(true);
+
+    expect(DEFAULT_SETTINGS.autoSnapshot).toEqual({
+      enabled: false,
+      intervalMinutes: 30,
+      maxSnapshots: 20,
+    });
+    expect(
+      mergeSettings({
+        autoSnapshot: { enabled: true, intervalMinutes: 60, maxSnapshots: 80 },
+      }).autoSnapshot
+    ).toEqual({
+      enabled: true,
+      intervalMinutes: 60,
+      maxSnapshots: 50,
+    });
+    expect(
+      mergeSettings({
+        autoSnapshot: {
+          enabled: 'yes' as never,
+          intervalMinutes: 45 as never,
+          maxSnapshots: 1,
+        },
+      }).autoSnapshot
+    ).toEqual({
+      enabled: false,
+      intervalMinutes: 30,
+      maxSnapshots: 5,
+    });
   });
 
   it('parses whitelist input separated by newlines, commas, or spaces', () => {

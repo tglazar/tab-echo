@@ -61,6 +61,21 @@ function makePayload(windowId: number, overrides?: Partial<PopupStatePayload>): 
         tabs: [{ id: 'session-1:0', url: 'https://saved.example/', pinned: false }],
       },
     ],
+    autoSnapshots: [
+      {
+        id: 'snap-1',
+        createdAt: 1_000_000,
+        reason: 'auto',
+        signature: '00000001:00000002',
+        windowCount: 1,
+        tabCount: 1,
+        windows: [
+          {
+            tabs: [{ id: 'snap-1:w0:0', url: 'https://snapshot.example/', pinned: false }],
+          },
+        ],
+      },
+    ],
     ignoredGroups: [
       {
         key: 'w:1|https://ignored.example/',
@@ -78,11 +93,12 @@ describe('popup zero-latency cache', () => {
     vi.unstubAllGlobals();
   });
 
-  it('stores and reads valid cached payloads while stripping undoBatches, savedSessions, and ignoredGroups', () => {
+  it('stores and reads valid cached payloads while stripping undoBatches, savedSessions, autoSnapshots, and ignoredGroups', () => {
     const now = 1_000_000;
     const map = buildNextCacheMap(undefined, 1, makePayload(1), now);
     expect(map['1']?.payload).not.toHaveProperty('undoBatches');
     expect(map['1']?.payload).not.toHaveProperty('savedSessions');
+    expect(map['1']?.payload).not.toHaveProperty('autoSnapshots');
     expect(map['1']?.payload).not.toHaveProperty('ignoredGroups');
     const cached = readValidCachedPayload(map, 1, now + 5_000);
 
@@ -90,6 +106,7 @@ describe('popup zero-latency cache', () => {
     expect(cached?.currentWindowId).toBe(1);
     expect(cached?.undoBatches).toBeUndefined();
     expect(cached?.savedSessions).toBeUndefined();
+    expect(cached?.autoSnapshots).toBeUndefined();
     expect(cached?.ignoredGroups).toBeUndefined();
   });
 

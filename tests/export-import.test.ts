@@ -54,6 +54,11 @@ describe('settings backup serialization & parsing', () => {
         minTabsPerDomain: 3,
         collapseGroups: true,
       },
+      autoSnapshot: {
+        enabled: true,
+        intervalMinutes: 15,
+        maxSnapshots: 35,
+      },
     };
     const json = serializeSettingsBackup(custom, new Date('2026-12-22T09:00:00.000Z'));
     const envelope = JSON.parse(json) as { schema: string; version: number; exportedAt: string };
@@ -78,6 +83,7 @@ describe('settings backup serialization & parsing', () => {
       expect(parsed.settings.whitelistDomains).toEqual(['example.org']);
       expect(parsed.settings.domainGrouping.minTabsPerDomain).toBe(20);
       expect(parsed.settings.scope).toBe(DEFAULT_SETTINGS.scope);
+      expect(parsed.settings.autoSnapshot).toEqual(DEFAULT_SETTINGS.autoSnapshot);
     }
   });
 
@@ -123,6 +129,30 @@ describe('settings backup serialization & parsing', () => {
     expect(parseSettingsBackup(JSON.stringify({ lazyRestoreOnLargeSessions: 'nope' })).ok).toBe(
       false
     );
+    expect(parseSettingsBackup(JSON.stringify({ autoSnapshot: 'nope' })).ok).toBe(false);
+    expect(parseSettingsBackup(JSON.stringify({ autoSnapshot: { enabled: 'yes' } })).ok).toBe(
+      false
+    );
+    expect(parseSettingsBackup(JSON.stringify({ autoSnapshot: { intervalMinutes: 45 } })).ok).toBe(
+      false
+    );
+    expect(parseSettingsBackup(JSON.stringify({ autoSnapshot: { maxSnapshots: '20' } })).ok).toBe(
+      false
+    );
+    expect(parseSettingsBackup(JSON.stringify({ autoSnapshot: { maxSnapshots: null } })).ok).toBe(
+      false
+    );
+    expect(
+      parseSettingsBackup(
+        JSON.stringify({ autoSnapshot: { enabled: true, intervalMinutes: 60, maxSnapshots: 99 } })
+      )
+    ).toEqual({
+      ok: true,
+      settings: {
+        ...DEFAULT_SETTINGS,
+        autoSnapshot: { enabled: true, intervalMinutes: 60, maxSnapshots: 50 },
+      },
+    });
     expect(parseSettingsBackup(' '.repeat(MAX_IMPORT_FILE_BYTES + 1)).ok).toBe(false);
     expect(parseSettingsBackup('', 'en')).toEqual({ ok: false, error: 'Backup file is empty' });
     expect(parseSettingsBackup('', 'pl')).toEqual({

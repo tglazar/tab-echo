@@ -48,7 +48,7 @@ export const MAX_CACHED_DATA_FAVICON_LEN = 2048;
 
 type CachedPopupPayload = Omit<
   PopupStatePayload,
-  'undoBatches' | 'savedSessions' | 'ignoredGroups'
+  'undoBatches' | 'savedSessions' | 'ignoredGroups' | 'autoSnapshots'
 >;
 
 interface CachedPopupEntry {
@@ -115,6 +115,7 @@ function sanitizePayloadForCache(payload: PopupStatePayload): CachedPopupPayload
     undoBatches: _ignoredBatches,
     savedSessions: _ignoredSessions,
     ignoredGroups: _ignoredGroups,
+    autoSnapshots: _ignoredAutoSnapshots,
     ...rest
   } = payload;
   const allowedWindowIds = new Set(rest.allTabs.map((tab) => tab.windowId));
@@ -148,6 +149,7 @@ export function readValidCachedPayload(
     undoBatches: undefined,
     savedSessions: undefined,
     ignoredGroups: undefined,
+    autoSnapshots: undefined,
   };
 }
 
