@@ -10,6 +10,7 @@ import {
   clearAutoSnapshots,
   deleteAutoSnapshot,
   getAutoSnapshots,
+  invalidateAutoSnapshotsCache,
   recordStartupTimestamp,
   reinsertAutoSnapshot,
   syncAutoSnapshotAlarm,
@@ -26,6 +27,7 @@ import {
 } from '../src/shared/auto-snapshots';
 import { DEFAULT_SETTINGS, STORAGE_KEY } from '../src/shared/settings';
 import {
+  MAX_SESSION_TITLE_LEN,
   POPUP_CACHE_KEY,
   type AutoSnapshot,
   type AutoSnapshotWindow,
@@ -243,6 +245,27 @@ describe('auto-snapshots shared helpers', () => {
     expect(sigUrlChanged).not.toBe(sig1);
   });
 
+  it('distinguishes merging vs splitting two identical untitled grey groups via window-local ordinal', () => {
+    const split: AutoSnapshotWindow = {
+      groups: [
+        { id: 'g-a', color: 'grey', collapsed: false },
+        { id: 'g-b', color: 'grey', collapsed: false },
+      ],
+      tabs: [
+        { id: 't1', url: 'https://a.example/', pinned: false, groupKey: 'g-a' },
+        { id: 't2', url: 'https://b.example/', pinned: false, groupKey: 'g-b' },
+      ],
+    };
+    const merged: AutoSnapshotWindow = {
+      groups: [{ id: 'g-merged', color: 'grey', collapsed: false }],
+      tabs: [
+        { id: 't1', url: 'https://a.example/', pinned: false, groupKey: 'g-merged' },
+        { id: 't2', url: 'https://b.example/', pinned: false, groupKey: 'g-merged' },
+      ],
+    };
+    expect(computeAutoSnapshotSignature([split])).not.toBe(computeAutoSnapshotSignature([merged]));
+  });
+
   it('defensively normalizes snapshots, strips favIconUrl and unsafe URLs, enforces caps, and recomputes metadata', () => {
     const raw = [
       {
@@ -399,7 +422,7 @@ describe('auto-snapshots shared helpers', () => {
     const sessions = autoSnapshotToSavedSessions(snapshot, 'Crash backup');
     expect(sessions).toHaveLength(2);
     expect(sessions[0]).toEqual({
-      id: 'snap-snap-42-w0',
+      id: 'snap-42-w0',
       title: 'Crash backup (1/2)',
       createdAt: 5000,
       updatedAt: 5000,
@@ -408,12 +431,21 @@ describe('auto-snapshots shared helpers', () => {
     });
     expect(sessions[1]?.title).toBe('Crash backup (2/2)');
     expect(autoSnapshotWindowToSavedSession(snapshot, 99)).toBeNull();
+
+    // Uses windows.length rather than stale windowCount and caps title length including suffix
+    const longLabel = 'A'.repeat(MAX_SESSION_TITLE_LEN + 20);
+    const staleCountSnap: AutoSnapshot = { ...snapshot, windowCount: 99 };
+    const converted = autoSnapshotWindowToSavedSession(staleCountSnap, 0, longLabel);
+    expect(converted?.id).toBe('snap-42-w0');
+    expect(converted?.title.endsWith(' (1/2)')).toBe(true);
+    expect(converted!.title.length).toBeLessThanOrEqual(MAX_SESSION_TITLE_LEN);
   });
 });
 
 describe('background auto-snapshots', () => {
   beforeEach(() => {
     vi.useRealTimers();
+    invalidateAutoSnapshotsCache();
   });
 
   afterEach(() => {
@@ -496,6 +528,7 @@ describe('background auto-snapshots', () => {
     state.tabs = [makeChromeTab({ id: 1, windowId: 1, index: 0, url: 'https://a.example/' })];
 
     expect(await captureAutoSnapshot({ reason: 'auto' })).toEqual({ status: 'skipped_disabled' });
+    expect(mockChrome.alarms.clear).toHaveBeenCalledWith(AUTO_SNAPSHOT_ALARM);
 
     // Manual capture works even when autoSnapshot.enabled is false, and survives missing tabGroups
     vi.stubGlobal('chrome', { ...mockChrome, tabGroups: undefined });
@@ -525,18 +558,100 @@ describe('background auto-snapshots', () => {
     expect(second.snapshot?.id).toBe(first.snapshot?.id);
     expect(mockChrome.storage.local.set).toHaveBeenCalledTimes(1);
 
-    // Manual snapshot with identical signature refreshes createdAt & reason on latest entry
+    // Manual snapshot with identical signature refreshes createdAt, reason, and fresh tab titles on latest entry
+    state.tabs[0]!.title = 'Final Loaded Title';
     const third = await captureAutoSnapshot({ reason: 'manual', now: 5000 });
     expect(third.status).toBe('refreshed');
     expect(third.snapshot?.id).toBe(first.snapshot?.id);
     expect(third.snapshot?.createdAt).toBe(5000);
     expect(third.snapshot?.reason).toBe('manual');
+    expect(third.snapshot?.windows[0]?.tabs[0]?.title).toBe('Final Loaded Title');
     expect(mockChrome.storage.local.set).toHaveBeenCalledTimes(2);
 
     const stored = await getAutoSnapshots();
     expect(stored).toHaveLength(1);
     expect(stored[0]?.createdAt).toBe(5000);
     expect(stored[0]?.reason).toBe('manual');
+    expect(stored[0]?.windows[0]?.tabs[0]?.title).toBe('Final Loaded Title');
+  });
+
+  it('enforces MAX_WINDOWS_PER_SNAPSHOT after skipping empty windows and MAX_TABS_PER_SNAPSHOT during capture', async () => {
+    const { state } = setupMockChrome({
+      autoSnapshot: { enabled: true, intervalMinutes: 30, maxSnapshots: 20 },
+    });
+    // Put 2 empty windows first so they must NOT consume the 30-window cap
+    const totalNormalWindows = MAX_WINDOWS_PER_SNAPSHOT + 3;
+    state.windows = Array.from({ length: totalNormalWindows }, (_, i) => ({
+      id: i + 1,
+      focused: i === 0,
+      alwaysOnTop: false,
+      incognito: false,
+      type: 'normal',
+    }));
+    state.tabs = [
+      makeChromeTab({ id: 1001, windowId: 1, index: 0, url: 'about:blank' }),
+      makeChromeTab({
+        id: 1002,
+        windowId: 2,
+        index: 0,
+        url: 'chrome-extension://test-id/options.html#backup',
+      }),
+    ];
+    for (let winId = 3; winId <= totalNormalWindows; winId += 1) {
+      state.tabs.push(
+        makeChromeTab({
+          id: 2000 + winId,
+          windowId: winId,
+          index: 0,
+          url: `https://win-${winId}.example/`,
+        })
+      );
+    }
+
+    const cappedWindows = await captureAutoSnapshot({ reason: 'manual', now: 1000 });
+    expect(cappedWindows.status).toBe('saved');
+    expect(cappedWindows.snapshot?.windowCount).toBe(MAX_WINDOWS_PER_SNAPSHOT);
+    expect(cappedWindows.snapshot?.windows[0]?.tabs[0]?.url).toBe('https://win-3.example/');
+
+    // Verify MAX_TABS_PER_SNAPSHOT cap in captureAutoSnapshot
+    state.windows = [
+      { id: 1, focused: true, alwaysOnTop: false, incognito: false, type: 'normal' },
+    ];
+    state.tabs = Array.from({ length: MAX_TABS_PER_SNAPSHOT + 15 }, (_, idx) =>
+      makeChromeTab({
+        id: idx + 1,
+        windowId: 1,
+        index: idx,
+        url: `https://tab-${idx}.example/`,
+      })
+    );
+    const cappedTabs = await captureAutoSnapshot({ reason: 'manual', now: 2000 });
+    expect(cappedTabs.status).toBe('saved');
+    expect(cappedTabs.snapshot?.tabCount).toBe(MAX_TABS_PER_SNAPSHOT);
+  });
+
+  it('keeps newly saved snapshots monotonic when system clock rolls back', async () => {
+    const { state } = setupMockChrome({
+      autoSnapshot: { enabled: true, intervalMinutes: 30, maxSnapshots: 5 },
+    });
+    state.local[LOCAL_AUTO_SNAPSHOTS_KEY] = [
+      makeSnapshot('future-1', 50_000, 1),
+      makeSnapshot('future-2', 49_000, 1),
+      makeSnapshot('future-3', 48_000, 1),
+      makeSnapshot('future-4', 47_000, 1),
+      makeSnapshot('future-5', 46_000, 1),
+    ];
+    state.tabs = [
+      makeChromeTab({ id: 1, windowId: 1, index: 0, url: 'https://clock-rollback.example/' }),
+    ];
+
+    const res = await captureAutoSnapshot({ reason: 'auto', now: 10_000 });
+    expect(res.status).toBe('saved');
+    expect(res.snapshot?.createdAt).toBe(50_000);
+
+    const stored = await getAutoSnapshots();
+    expect(stored).toHaveLength(5);
+    expect(stored[0]?.id).toBe(res.snapshot?.id);
   });
 
   it('rotates stored snapshots to maxSnapshots setting', async () => {
@@ -663,6 +778,38 @@ describe('background auto-snapshots', () => {
     );
   });
 
+  it('awaits pendingStartupWrite before deciding on the startup crash guard', async () => {
+    const { state, mockChrome } = setupMockChrome({
+      autoSnapshot: { enabled: true, intervalMinutes: 30, maxSnapshots: 20 },
+    });
+    state.local[LOCAL_AUTO_SNAPSHOTS_KEY] = [makeSnapshot('prev', 1000, 5)];
+    state.tabs = [
+      makeChromeTab({ id: 1, windowId: 1, index: 0, url: 'https://post-crash-empty.example/' }),
+    ];
+
+    const startupAt = 200_000;
+    let resolveSessionSet!: () => void;
+    mockChrome.storage.session.set.mockImplementation(
+      (items: Record<string, unknown>) =>
+        new Promise<void>((resolve) => {
+          resolveSessionSet = () => {
+            Object.assign(state.session, items);
+            resolve();
+          };
+        })
+    );
+
+    const startupPromise = recordStartupTimestamp(startupAt);
+    const capturePromise = captureAutoSnapshot({ reason: 'auto', now: startupAt + 10_000 });
+    // Flush microtasks so capture reaches shouldSkipForStartupGuard while startup write is still pending
+    await Promise.resolve();
+    await Promise.resolve();
+    resolveSessionSet();
+
+    const [, captureRes] = await Promise.all([startupPromise, capturePromise]);
+    expect(captureRes).toEqual({ status: 'skipped_startup_guard' });
+  });
+
   it('serializes concurrent captures via withAutoSnapshotsLock', async () => {
     const { state } = setupMockChrome({
       autoSnapshot: { enabled: true, intervalMinutes: 30, maxSnapshots: 20 },
@@ -764,5 +911,56 @@ describe('background auto-snapshots', () => {
 
     await clearAutoSnapshots();
     expect(await getAutoSnapshots()).toEqual([]);
+  });
+
+  it('caches snapshots in memory until invalidated or mutated', async () => {
+    const { state, mockChrome } = setupMockChrome({
+      autoSnapshot: { enabled: true, intervalMinutes: 30, maxSnapshots: 20 },
+    });
+    state.local[LOCAL_AUTO_SNAPSHOTS_KEY] = [makeSnapshot('c1', 1000)];
+
+    expect((await getAutoSnapshots()).map((s) => s.id)).toEqual(['c1']);
+    expect((await getAutoSnapshots()).map((s) => s.id)).toEqual(['c1']);
+    expect(mockChrome.storage.local.get).toHaveBeenCalledTimes(1);
+
+    // External storage mutation becomes visible after invalidateAutoSnapshotsCache()
+    state.local[LOCAL_AUTO_SNAPSHOTS_KEY] = [makeSnapshot('c2', 2000)];
+    expect((await getAutoSnapshots()).map((s) => s.id)).toEqual(['c1']);
+    invalidateAutoSnapshotsCache();
+    expect((await getAutoSnapshots()).map((s) => s.id)).toEqual(['c2']);
+    expect(mockChrome.storage.local.get).toHaveBeenCalledTimes(2);
+  });
+
+  it('retries reinsertAutoSnapshot once after evicting popup cache on QuotaExceededError', async () => {
+    const { state, mockChrome } = setupMockChrome({
+      autoSnapshot: { enabled: true, intervalMinutes: 30, maxSnapshots: 20 },
+    });
+    const s1 = makeSnapshot('r1', 1000);
+    const s2 = makeSnapshot('r2', 2000);
+    state.local[LOCAL_AUTO_SNAPSHOTS_KEY] = [s1];
+    state.local[POPUP_CACHE_KEY] = { '1': { cachedAt: 1000 } };
+
+    let attempts = 0;
+    mockChrome.storage.local.set.mockImplementation(async (items: Record<string, unknown>) => {
+      attempts += 1;
+      if (attempts === 1) {
+        const err = new Error('QuotaExceededError');
+        err.name = 'QuotaExceededError';
+        throw err;
+      }
+      Object.assign(state.local, items);
+    });
+
+    const reinserted = await reinsertAutoSnapshot(s2);
+    expect(reinserted?.id).toBe('r2');
+    expect(mockChrome.storage.local.remove).toHaveBeenCalledWith(POPUP_CACHE_KEY);
+    expect(state.local[POPUP_CACHE_KEY]).toBeUndefined();
+    expect((await getAutoSnapshots()).map((s) => s.id)).toEqual(['r2', 'r1']);
+
+    // If retry also fails with QuotaExceededError, reinsert throws instead of silently succeeding
+    mockChrome.storage.local.set.mockRejectedValue(new Error('QuotaExceededError'));
+    await expect(reinsertAutoSnapshot(makeSnapshot('r3', 3000))).rejects.toThrow(
+      'QuotaExceededError'
+    );
   });
 });

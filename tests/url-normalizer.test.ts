@@ -5,6 +5,7 @@ import {
   formatDisplayUrl,
   isDomainWhitelisted,
   isGroupableHttpUrl,
+  isOptionsPageUrl,
   isSavableTabUrl,
   normalizeTabUrl,
 } from '../src/shared/url-normalizer';
@@ -219,6 +220,26 @@ describe('isSavableTabUrl', () => {
     expect(isSavableTabUrl('C:\\Users\\a.txt')).toBe(false);
     expect(isSavableTabUrl('https://example.com/path - Title')).toBe(false);
     expect(isSavableTabUrl('https:///no-host')).toBe(false);
+  });
+});
+
+describe('isOptionsPageUrl', () => {
+  it('matches exact options URL as well as hash and query deep-links only', () => {
+    const prevChrome = globalThis.chrome;
+    (globalThis as Record<string, unknown>).chrome = {
+      runtime: {
+        getURL: (path: string) => `chrome-extension://test-id/${path}`,
+      },
+    };
+    try {
+      expect(isOptionsPageUrl('chrome-extension://test-id/options.html')).toBe(true);
+      expect(isOptionsPageUrl('chrome-extension://test-id/options.html#snapshots')).toBe(true);
+      expect(isOptionsPageUrl('chrome-extension://test-id/options.html?tab=backup')).toBe(true);
+      expect(isOptionsPageUrl('chrome-extension://test-id/options.html.bak')).toBe(false);
+      expect(isOptionsPageUrl('chrome-extension://test-id/popup.html')).toBe(false);
+    } finally {
+      (globalThis as Record<string, unknown>).chrome = prevChrome;
+    }
   });
 });
 

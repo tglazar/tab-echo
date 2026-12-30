@@ -41,6 +41,12 @@ export {
 };
 
 let autoSnapshotsQueue: Promise<void> = Promise.resolve();
+let pendingStartupWrite: Promise<void> | null = null;
+let cachedSnapshots: AutoSnapshot[] | null = null;
+
+export function invalidateAutoSnapshotsCache(): void {
+  cachedSnapshots = null;
+}
 
 export function withAutoSnapshotsLock<T>(fn: () => Promise<T>): Promise<T> {
   const next = autoSnapshotsQueue.then(fn, fn);
@@ -63,10 +69,16 @@ function isQuotaExceededError(err: unknown): boolean {
 
 export async function recordStartupTimestamp(now = Date.now()): Promise<void> {
   if (!chrome.storage?.session?.set) return;
-  try {
-    await chrome.storage.session.set({ [SESSION_STARTUP_AT_KEY]: now });
-  } catch {
+  const writePromise = chrome.storage.session.set({ [SESSION_STARTUP_AT_KEY]: now }).catch(() => {
     // Ignore session storage errors on startup
+  });
+  pendingStartupWrite = writePromise;
+  try {
+    await writePromise;
+  } finally {
+    if (pendingStartupWrite === writePromise) {
+      pendingStartupWrite = null;
+    }
   }
 }
 
@@ -91,10 +103,15 @@ export async function syncAutoSnapshotAlarm(settings: TabEchoSettings): Promise<
 }
 
 async function readStoredAutoSnapshots(): Promise<AutoSnapshot[]> {
+  if (cachedSnapshots !== null) {
+    return cachedSnapshots;
+  }
   if (!chrome.storage?.local?.get) return [];
   try {
     const data = await chrome.storage.local.get(LOCAL_AUTO_SNAPSHOTS_KEY);
-    return normalizeAutoSnapshots(data[LOCAL_AUTO_SNAPSHOTS_KEY]);
+    const normalized = normalizeAutoSnapshots(data[LOCAL_AUTO_SNAPSHOTS_KEY]);
+    cachedSnapshots = normalized;
+    return normalized;
   } catch {
     return [];
   }
@@ -165,8 +182,7 @@ async function collectNormalWindowSnapshots(snapshotId: string): Promise<{
       (win): win is chrome.windows.Window & { id: number } =>
         win.incognito !== true && typeof win.id === 'number' && Number.isFinite(win.id)
     )
-    .sort((a, b) => a.id - b.id)
-    .slice(0, MAX_WINDOWS_PER_SNAPSHOT);
+    .sort((a, b) => a.id - b.id);
 
   if (normalWindows.length === 0) {
     return { windows: [], totalTabs: 0 };
@@ -193,7 +209,7 @@ async function collectNormalWindowSnapshots(snapshotId: string): Promise<{
   let totalTabs = 0;
 
   for (const win of normalWindows) {
-    if (totalTabs >= MAX_TABS_PER_SNAPSHOT) break;
+    if (windows.length >= MAX_WINDOWS_PER_SNAPSHOT || totalTabs >= MAX_TABS_PER_SNAPSHOT) break;
 
     let rawTabs: chrome.tabs.Tab[];
     try {
@@ -276,6 +292,9 @@ async function shouldSkipForStartupGuard(
   latestSnapshot: AutoSnapshot | undefined,
   now: number
 ): Promise<boolean> {
+  if (pendingStartupWrite) {
+    await pendingStartupWrite;
+  }
   if (!latestSnapshot || latestSnapshot.tabCount < STARTUP_GUARD_MIN_LATEST_TABS) {
     return false;
   }
@@ -310,6 +329,7 @@ export async function captureAutoSnapshot(options: {
     const settings = await loadSettings();
 
     if (reason === 'auto' && !settings.autoSnapshot.enabled) {
+      await chrome.alarms?.clear?.(AUTO_SNAPSHOT_ALARM);
       return { status: 'skipped_disabled' };
     }
 
@@ -331,6 +351,7 @@ export async function captureAutoSnapshot(options: {
     }
 
     const signature = computeAutoSnapshotSignature(windows);
+    const effectiveCreatedAt = latest ? Math.max(now, latest.createdAt) : now;
 
     if (latest && latest.signature === signature) {
       if (reason === 'auto') {
@@ -339,8 +360,11 @@ export async function captureAutoSnapshot(options: {
 
       const refreshed: AutoSnapshot = {
         ...latest,
-        createdAt: now,
+        createdAt: effectiveCreatedAt,
         reason: 'manual',
+        windowCount: windows.length,
+        tabCount: totalTabs,
+        windows,
       };
       const next = trimAutoSnapshotsToBudget(
         [refreshed, ...existing.slice(1)],
@@ -351,12 +375,13 @@ export async function captureAutoSnapshot(options: {
       if (!written) {
         return { status: 'quota_error' };
       }
+      invalidateAutoSnapshotsCache();
       return { status: 'refreshed', snapshot: refreshed };
     }
 
     const snapshot: AutoSnapshot = {
       id: snapshotId,
-      createdAt: now,
+      createdAt: effectiveCreatedAt,
       reason,
       signature,
       windowCount: windows.length,
@@ -374,6 +399,7 @@ export async function captureAutoSnapshot(options: {
     if (!written) {
       return { status: 'quota_error' };
     }
+    invalidateAutoSnapshotsCache();
 
     return { status: 'saved', snapshot };
   });
@@ -395,6 +421,7 @@ export async function deleteAutoSnapshot(snapshotId: string): Promise<DeleteAuto
 
     if (!deleted) return {};
     await chrome.storage.local.set({ [LOCAL_AUTO_SNAPSHOTS_KEY]: next });
+    invalidateAutoSnapshotsCache();
     return { deleted };
   });
 }
@@ -420,7 +447,14 @@ export async function reinsertAutoSnapshot(
     if (!next.some((item) => item.id === normalized.id)) {
       return null;
     }
-    await chrome.storage.local.set({ [LOCAL_AUTO_SNAPSHOTS_KEY]: next });
+    try {
+      await chrome.storage.local.set({ [LOCAL_AUTO_SNAPSHOTS_KEY]: next });
+    } catch (err) {
+      if (!isQuotaExceededError(err)) throw err;
+      await invalidatePopupCache();
+      await chrome.storage.local.set({ [LOCAL_AUTO_SNAPSHOTS_KEY]: next });
+    }
+    invalidateAutoSnapshotsCache();
     return normalized;
   });
 }
@@ -429,5 +463,6 @@ export async function clearAutoSnapshots(): Promise<void> {
   await withAutoSnapshotsLock(async () => {
     if (!chrome.storage?.local?.remove) return;
     await chrome.storage.local.remove(LOCAL_AUTO_SNAPSHOTS_KEY);
+    invalidateAutoSnapshotsCache();
   });
 }

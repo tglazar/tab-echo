@@ -207,7 +207,12 @@ export function isSavableTabUrl(rawUrl: string): boolean {
 export function isOptionsPageUrl(rawUrl: string): boolean {
   try {
     const optionsUrl = globalThis.chrome?.runtime?.getURL?.('options.html');
-    return Boolean(optionsUrl && rawUrl === optionsUrl);
+    return Boolean(
+      optionsUrl &&
+      (rawUrl === optionsUrl ||
+        rawUrl.startsWith(`${optionsUrl}#`) ||
+        rawUrl.startsWith(`${optionsUrl}?`))
+    );
   } catch {
     return false;
   }

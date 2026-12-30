@@ -8,6 +8,7 @@ import {
 } from '../shared/settings';
 import {
   AUTO_SNAPSHOT_ALARM,
+  LOCAL_AUTO_SNAPSHOTS_KEY,
   type CloseTabResult,
   type ExtensionMessage,
   type ExtensionResponse,
@@ -41,6 +42,7 @@ import {
   clearAutoSnapshots,
   deleteAutoSnapshot,
   getAutoSnapshots,
+  invalidateAutoSnapshotsCache,
   recordStartupTimestamp,
   reinsertAutoSnapshot,
   syncAutoSnapshotAlarm,
@@ -476,6 +478,10 @@ chrome.windows.onFocusChanged.addListener((windowId) => {
 });
 
 chrome.storage.onChanged.addListener((changes, areaName) => {
+  if (areaName === 'local' && changes[LOCAL_AUTO_SNAPSHOTS_KEY]) {
+    invalidateAutoSnapshotsCache();
+    return;
+  }
   if (areaName === 'sync' && changes[STORAGE_KEY]) {
     if (suppressNextSyncChange) {
       suppressNextSyncChange = false;

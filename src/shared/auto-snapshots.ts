@@ -1,6 +1,11 @@
-import { normalizeSavedSessionGroups, pruneUnusedSessionGroups } from './sessions';
+import {
+  normalizeSavedSessionGroups,
+  normalizeSessionTitle,
+  pruneUnusedSessionGroups,
+} from './sessions';
 import {
   MAX_AUTO_SNAPSHOTS_LIMIT,
+  MAX_SESSION_TITLE_LEN,
   MAX_TABS_PER_SNAPSHOT,
   MAX_WINDOWS_PER_SNAPSHOT,
   type AutoSnapshot,
@@ -42,14 +47,20 @@ export function computeAutoSnapshotSignature(windows: readonly AutoSnapshotWindo
       groupById.set(group.id, group);
     }
 
+    const groupOrdinalByKey = new Map<string, number>();
     const tabEntries = win.tabs.map((tab) => {
       const pinned = Boolean(tab.pinned);
-      let groupMeta: [string, string, boolean] | null = null;
+      let groupMeta: [number, string, string, boolean] | null = null;
 
       if (!pinned && tab.groupKey) {
         const group = groupById.get(tab.groupKey);
         if (group) {
-          groupMeta = [group.title ?? '', group.color, Boolean(group.collapsed)];
+          let ordinal = groupOrdinalByKey.get(tab.groupKey);
+          if (ordinal === undefined) {
+            ordinal = groupOrdinalByKey.size;
+            groupOrdinalByKey.set(tab.groupKey, ordinal);
+          }
+          groupMeta = [ordinal, group.title ?? '', group.color, Boolean(group.collapsed)];
         }
       }
 
@@ -207,22 +218,27 @@ export function autoSnapshotWindowToSavedSession(
     return null;
   }
 
-  const baseTitle = label?.trim() ?? '';
+  const windowCount = snapshot.windows.length;
+  const baseTitle = label ? normalizeSessionTitle(label) : '';
   let title: string;
   if (baseTitle) {
-    title =
-      snapshot.windowCount > 1
-        ? `${baseTitle} (${windowIndex + 1}/${snapshot.windowCount})`
-        : baseTitle;
+    if (windowCount > 1) {
+      const suffix = ` (${windowIndex + 1}/${windowCount})`;
+      const maxBaseLen = Math.max(0, MAX_SESSION_TITLE_LEN - suffix.length);
+      const truncatedBase = baseTitle.slice(0, maxBaseLen).trimEnd();
+      title = truncatedBase ? `${truncatedBase}${suffix}` : `Window ${windowIndex + 1}`;
+    } else {
+      title = baseTitle;
+    }
   } else {
-    title = snapshot.windowCount > 1 ? `Window ${windowIndex + 1}` : 'Snapshot';
+    title = windowCount > 1 ? `Window ${windowIndex + 1}` : 'Snapshot';
   }
 
   const groups =
     win.groups && win.groups.length > 0 ? win.groups.map((group) => ({ ...group })) : undefined;
 
   return {
-    id: `snap-${snapshot.id}-w${windowIndex}`,
+    id: `${snapshot.id}-w${windowIndex}`,
     title,
     createdAt: snapshot.createdAt,
     updatedAt: snapshot.createdAt,

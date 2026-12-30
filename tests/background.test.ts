@@ -15,6 +15,7 @@ import {
   saveWindowSession,
   setTabsPinned,
 } from '../src/background/actions';
+import { invalidateAutoSnapshotsCache } from '../src/background/auto-snapshots';
 import { refreshBadge, scheduleBadgeRefresh } from '../src/background/badge';
 import { registerContextMenus } from '../src/background/context-menus';
 import {
@@ -1481,6 +1482,7 @@ describe('background actions and concurrency', () => {
   });
 
   it('includes autoSnapshots in buildPopupState payload', async () => {
+    invalidateAutoSnapshotsCache();
     const { state } = setupMockChrome(DEFAULT_SETTINGS);
     state.local['tabecho_auto_snapshots_v1'] = [
       {
