@@ -135,19 +135,27 @@ export function attachDragSelect(
     for (const [list, rows] of grouped.entries()) {
       const firstRow = rows[0]!;
       const lastRow = rows[rows.length - 1]!;
-      const firstSelect = firstRow.querySelector<HTMLElement>('.tab-row__select') ?? firstRow;
-      const lastSelect = lastRow.querySelector<HTMLElement>('.tab-row__select') ?? lastRow;
+      const firstBox =
+        firstRow.querySelector<HTMLElement>('.tab-row__checkbox') ??
+        firstRow.querySelector<HTMLElement>('.tab-row__select') ??
+        firstRow;
+      const lastBox =
+        lastRow.querySelector<HTMLElement>('.tab-row__checkbox') ??
+        lastRow.querySelector<HTMLElement>('.tab-row__select') ??
+        lastRow;
 
       const listRect = list.getBoundingClientRect();
-      const firstRect = firstSelect.getBoundingClientRect();
-      const lastRect = lastSelect.getBoundingClientRect();
+      const firstRect = firstBox.getBoundingClientRect();
+      const lastRect = lastBox.getBoundingClientRect();
       if (listRect.width <= 0 || firstRect.height <= 0) continue;
 
-      const top = firstRect.top - listRect.top + 4;
-      const bottom = lastRect.bottom - listRect.top - 4;
+      const padX = 5;
+      const padY = 6;
+      const top = firstRect.top - listRect.top - padY;
+      const bottom = lastRect.bottom - listRect.top + padY;
       const height = Math.max(16, bottom - top);
-      const left = firstRect.left - listRect.left - 1;
-      const width = Math.max(24, firstRect.width + 2);
+      const left = firstRect.left - listRect.left - padX;
+      const width = Math.max(22, firstRect.width + padX * 2);
 
       let band = activeBands.get(list);
       const isNew = !band;
