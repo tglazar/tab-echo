@@ -41,6 +41,7 @@ import {
   Sun,
   Terminal,
   Trash2,
+  TriangleAlert,
   Ungroup,
   Upload,
   Volume2,
@@ -133,7 +134,8 @@ export type IconName =
   | 'volume'
   | 'filter'
   | 'columns'
-  | 'snowflake';
+  | 'snowflake'
+  | 'alert-triangle';
 
 const ICONS: Record<IconName, IconNode> = {
   search: Search,
@@ -182,6 +184,7 @@ const ICONS: Record<IconName, IconNode> = {
   filter: Filter,
   columns: Columns2,
   snowflake: Snowflake,
+  'alert-triangle': TriangleAlert,
 };
 
 export function createIcon(name: IconName, size = 14): SVGElement {
