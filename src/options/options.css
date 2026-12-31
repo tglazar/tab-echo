@@ -1288,3 +1288,116 @@ legend.field__label {
   background: var(--surface);
   color: var(--text-muted);
 }
+
+/* Auto-snapshots crash backup section */
+#saved-sessions-backup,
+#auto-snapshots {
+  scroll-margin-top: 24px;
+  border-radius: 10px;
+}
+
+.auto-snapshots {
+  gap: 12px;
+}
+
+.auto-snapshots__header {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.auto-snapshots__title {
+  margin: 0;
+}
+
+.auto-snapshots__controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 560px) {
+  .auto-snapshots__controls {
+    grid-template-columns: 1fr;
+  }
+}
+
+.auto-snapshots__status {
+  margin: 0;
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface-alt);
+  color: var(--text-muted);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+}
+
+.auto-snapshots__clear-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.auto-snapshots__privacy {
+  margin: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+.auto-snapshots__privacy-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--brand-ink);
+}
+
+.is-deep-linked {
+  outline: 2px solid color-mix(in srgb, var(--brand) 65%, transparent);
+  outline-offset: 8px;
+  background: color-mix(in srgb, var(--brand) 5%, transparent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .is-deep-linked {
+    animation: deep-link-pulse 2.2s ease-out forwards;
+  }
+}
+
+@keyframes deep-link-pulse {
+  0% {
+    outline-color: var(--brand);
+    background: color-mix(in srgb, var(--brand) 9%, transparent);
+  }
+  70% {
+    outline-color: color-mix(in srgb, var(--brand) 45%, transparent);
+    background: color-mix(in srgb, var(--brand) 4%, transparent);
+  }
+  100% {
+    outline-color: transparent;
+    background: transparent;
+  }
+}
+
+@media (forced-colors: active) {
+  .auto-snapshots__status {
+    border-color: ButtonText;
+    background: Canvas;
+    color: CanvasText;
+  }
+
+  .auto-snapshots__privacy-icon {
+    color: CanvasText;
+  }
+
+  .is-deep-linked {
+    outline-color: Highlight;
+    background: Canvas;
+    animation: none;
+  }
+}

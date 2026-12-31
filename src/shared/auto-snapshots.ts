@@ -6,6 +6,7 @@ import {
 import {
   MAX_AUTO_SNAPSHOTS_LIMIT,
   MAX_SESSION_TITLE_LEN,
+  MAX_TABS_PER_SESSION,
   MAX_TABS_PER_SNAPSHOT,
   MAX_WINDOWS_PER_SNAPSHOT,
   type AutoSnapshot,
@@ -259,4 +260,49 @@ export function autoSnapshotToSavedSessions(
     }
   }
   return sessions;
+}
+
+function appendTitlePartSuffix(baseTitle: string, suffix: string): string {
+  const normalized = normalizeSessionTitle(baseTitle);
+  const windowSuffixMatch = normalized.match(/\s\(\d+\/\d+\)$/);
+  if (windowSuffixMatch) {
+    const winSuffix = windowSuffixMatch[0];
+    const stem = normalized.slice(0, -winSuffix.length).trimEnd();
+    const combinedSuffix = `${winSuffix}${suffix}`;
+    const maxStemLen = Math.max(0, MAX_SESSION_TITLE_LEN - combinedSuffix.length);
+    const truncatedStem = stem.slice(0, maxStemLen).trimEnd();
+    return truncatedStem ? `${truncatedStem}${combinedSuffix}` : combinedSuffix.trim();
+  }
+  const maxBaseLen = Math.max(0, MAX_SESSION_TITLE_LEN - suffix.length);
+  const truncatedBase = normalized.slice(0, maxBaseLen).trimEnd();
+  return truncatedBase ? `${truncatedBase}${suffix}` : suffix.trim();
+}
+
+export function splitSavedSessionByMaxTabs(session: SavedSession): SavedSession[] {
+  if (session.tabs.length <= MAX_TABS_PER_SESSION) {
+    return [session];
+  }
+
+  const partCount = Math.ceil(session.tabs.length / MAX_TABS_PER_SESSION);
+  const parts: SavedSession[] = [];
+
+  for (let i = 0; i < partCount; i += 1) {
+    const start = i * MAX_TABS_PER_SESSION;
+    const chunkTabs = session.tabs.slice(start, start + MAX_TABS_PER_SESSION);
+    const chunkGroups = session.groups
+      ? pruneUnusedSessionGroups(chunkTabs, session.groups)
+      : undefined;
+    const suffix = ` (p${i + 1}/${partCount})`;
+
+    parts.push({
+      id: `${session.id}-p${i}`,
+      title: appendTitlePartSuffix(session.title, suffix),
+      createdAt: session.createdAt,
+      updatedAt: session.updatedAt,
+      tabs: chunkTabs.map((tab) => ({ ...tab })),
+      ...(chunkGroups ? { groups: chunkGroups.map((group) => ({ ...group })) } : {}),
+    });
+  }
+
+  return parts;
 }

@@ -75,9 +75,11 @@ import { sendExtensionMessage } from '../ui/messaging';
 import { runViewTransition } from '../ui/view-transition';
 import {
   createSessionsFileInput,
+  downloadAutoSnapshotExport,
   importSavedSessionsFromFile,
   runSavedSessionsExport,
 } from '../ui/session-io';
+import { formatExactDateTime } from '../ui/time';
 import {
   applyDensity,
   applyTheme,
@@ -286,6 +288,7 @@ const callbacks: PopupRenderCallbacks = {
   onRestoreSnapshot: (snapshotId, options) => void handleRestoreSnapshot(snapshotId, options),
   onPromoteSnapshot: (snapshotId, windowIndex) =>
     void handlePromoteSnapshot(snapshotId, windowIndex),
+  onExportSnapshot: (snapshot) => handleExportSnapshot(snapshot),
   onDeleteSnapshot: (snapshotId) => void handleDeleteSnapshot(snapshotId),
   onExportTabs: (scope, format) => handleExportTabs(scope, format),
   onExportSessions: (format) => handleExportSessions(format),
@@ -923,6 +926,16 @@ async function handlePromoteSnapshot(snapshotId: string, windowIndex?: number): 
     },
     t('toast.snapshotPromoteError')
   );
+}
+
+function handleExportSnapshot(snapshot: AutoSnapshot): void {
+  const label = `Snapshot ${formatExactDateTime(snapshot.createdAt)}`;
+  downloadAutoSnapshotExport({
+    snapshot,
+    format: 'json',
+    label,
+    toast,
+  });
 }
 
 async function handleDeleteSnapshot(snapshotId: string): Promise<void> {

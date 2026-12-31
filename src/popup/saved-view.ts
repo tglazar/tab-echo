@@ -239,6 +239,7 @@ export interface RenderSavedViewParams {
     }
   ) => void;
   onPromoteSnapshot: (snapshotId: string, windowIndex?: number) => void;
+  onExportSnapshot: (snapshot: AutoSnapshot) => void;
   onDeleteSnapshot: (snapshotId: string) => void;
   renderEmptyState: (
     title: string,
@@ -279,6 +280,7 @@ export function renderSavedView(params: RenderSavedViewParams): Node[] {
     onToggleSnapshotExpand,
     onRestoreSnapshot,
     onPromoteSnapshot,
+    onExportSnapshot,
     onDeleteSnapshot,
     renderEmptyState,
   } = params;
@@ -315,6 +317,7 @@ export function renderSavedView(params: RenderSavedViewParams): Node[] {
       onToggleSnapshotExpand,
       onRestoreSnapshot,
       onPromoteSnapshot,
+      onExportSnapshot,
       onDeleteSnapshot,
       renderEmptyState,
     });

@@ -1,3 +1,4 @@
+import { autoSnapshotToSavedSessions, splitSavedSessionByMaxTabs } from './auto-snapshots';
 import { getTabDisplayTitle } from './fuzzy';
 import { t, tCount, type ResolvedLocale } from './i18n';
 import { formatTabMarkdownLine } from './selection';
@@ -22,6 +23,7 @@ import {
 import {
   MAX_SAVED_SESSIONS,
   MAX_TABS_PER_SESSION,
+  type AutoSnapshot,
   type AutoSnapshotIntervalMinutes,
   type DedupScope,
   type DensityMode,
@@ -56,7 +58,8 @@ export type ExportFilenamePrefix =
   | 'tabs'
   | 'duplicates'
   | 'selected-tabs'
-  | 'sessions';
+  | 'sessions'
+  | 'snapshot';
 
 export interface SessionsExportEnvelope {
   schema: typeof SESSIONS_EXPORT_SCHEMA;
@@ -627,6 +630,21 @@ export function formatSavedSessionsExport(
     mimeType: 'text/plain;charset=utf-8',
     extension: 'txt',
   };
+}
+
+export interface FormatAutoSnapshotExportOptions {
+  snapshot: AutoSnapshot;
+  format: Extract<SessionExportFormat, 'json' | 'urls'>;
+  label?: string;
+  exportedAt?: Date;
+}
+
+export function formatAutoSnapshotExport(
+  options: FormatAutoSnapshotExportOptions
+): SessionsExportResult {
+  const { snapshot, format, label, exportedAt } = options;
+  const sessions = autoSnapshotToSavedSessions(snapshot, label).flatMap(splitSavedSessionByMaxTabs);
+  return formatSavedSessionsExport({ sessions, format, exportedAt });
 }
 
 const MARKDOWN_LINK_RE = /^(?:[-*+]\s+|\d+\.\s+)?\[((?:\\.|[^\]\\])*)\]\((.+)\)$/;

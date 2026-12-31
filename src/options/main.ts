@@ -1,11 +1,15 @@
+import { normalizeAutoSnapshots } from '../shared/auto-snapshots';
 import { t } from '../shared/i18n';
-import { loadSettings } from '../shared/settings';
-import type {
-  DensityMode,
-  LanguageMode,
-  TabEchoSettings,
-  TabEchoSettingsPatch,
-  ThemeMode,
+import { STORAGE_KEY, loadSettings, mergeSettings } from '../shared/settings';
+import {
+  LOCAL_AUTO_SNAPSHOTS_KEY,
+  type AutoSnapshot,
+  type AutoSnapshotSettings,
+  type DensityMode,
+  type LanguageMode,
+  type TabEchoSettings,
+  type TabEchoSettingsPatch,
+  type ThemeMode,
 } from '../shared/types';
 import { createButton } from '../ui/components/button';
 import { createBrandAppIcon, el } from '../ui/components/dom';
@@ -45,11 +49,17 @@ document.title = t('options.pageTitle');
 const toast = createToastController(document.body);
 
 let currentSettingsState: TabEchoSettings | null = null;
+let currentAutoSnapshots: readonly AutoSnapshot[] = [];
 let whitelistDebounceTimer: number | undefined;
 let resetConfirmTimer: number | undefined;
+let deepLinkHighlightTimer: number | undefined;
+let deepLinkedSection: HTMLElement | null = null;
 let syncThemeControls: ((mode: ThemeMode) => void) | null = null;
 let syncDensityControls: ((mode: DensityMode) => void) | null = null;
 let syncLanguageControls: ((mode: LanguageMode) => void) | null = null;
+let syncAutoSnapshotControls: ((autoSnapshot: AutoSnapshotSettings) => void) | null = null;
+let refreshAutoSnapshotsStatus: ((snapshots?: readonly AutoSnapshot[]) => void) | null = null;
+let disposeBackupCard: (() => void) | null = null;
 let activeTocObserver: IntersectionObserver | null = null;
 
 const TOC_SECTIONS = [
@@ -189,6 +199,18 @@ function renderOptions(settings: TabEchoSettings, options?: RenderOptionsArgs): 
     window.clearTimeout(resetConfirmTimer);
     resetConfirmTimer = undefined;
   }
+  if (deepLinkHighlightTimer !== undefined) {
+    window.clearTimeout(deepLinkHighlightTimer);
+    deepLinkHighlightTimer = undefined;
+  }
+  if (deepLinkedSection) {
+    deepLinkedSection.classList.remove('is-deep-linked');
+    deepLinkedSection = null;
+  }
+  if (disposeBackupCard) {
+    disposeBackupCard();
+    disposeBackupCard = null;
+  }
   if (activeTocObserver) {
     activeTocObserver.disconnect();
     activeTocObserver = null;
@@ -310,6 +332,18 @@ function renderOptions(settings: TabEchoSettings, options?: RenderOptionsArgs): 
   syncThemeControls = appearance.syncThemeControls;
   syncDensityControls = appearance.syncDensityControls;
 
+  const backup = buildBackupCard(ctx, currentAutoSnapshots, (snapshots) => {
+    currentAutoSnapshots = snapshots;
+  });
+  syncAutoSnapshotControls = backup.syncAutoSnapshotControls;
+  refreshAutoSnapshotsStatus = (nextSnapshots) => {
+    if (nextSnapshots !== undefined) {
+      currentAutoSnapshots = nextSnapshots;
+    }
+    backup.refreshAutoSnapshotsStatus(currentAutoSnapshots);
+  };
+  disposeBackupCard = backup.dispose;
+
   const footer = el('footer', { className: 'options-footer' }, [
     el('span', { text: t('options.footerMeta', { version: getExtensionVersion() }) }),
     el('span', { text: t('options.footerPrivacy') }),
@@ -321,7 +355,7 @@ function renderOptions(settings: TabEchoSettings, options?: RenderOptionsArgs): 
     buildProtectionCard(ctx),
     buildAutomationCard(ctx),
     buildGroupingCard(ctx),
-    buildBackupCard(ctx),
+    backup.card,
     buildShortcutsCard(),
   ];
 
@@ -367,25 +401,100 @@ subscribeExternalDensityChanges((density) => {
   syncDensityControls?.(density);
 });
 
-function focusImportSessionsFromHash(): void {
-  if (window.location.hash !== '#import-sessions') return;
-  const section = document.getElementById('saved-sessions-backup');
-  section?.scrollIntoView({ block: 'center' });
-  const importBtn = document.getElementById('import-sessions-btn');
-  importBtn?.focus({ preventScroll: true });
+if (chrome.storage?.onChanged) {
+  chrome.storage.onChanged.addListener((changes, areaName) => {
+    if (areaName === 'local' && changes[LOCAL_AUTO_SNAPSHOTS_KEY]) {
+      const normalized = normalizeAutoSnapshots(changes[LOCAL_AUTO_SNAPSHOTS_KEY].newValue);
+      currentAutoSnapshots = normalized;
+      refreshAutoSnapshotsStatus?.(normalized);
+    } else if (areaName === 'sync' && changes[STORAGE_KEY]) {
+      const merged = mergeSettings(
+        changes[STORAGE_KEY].newValue as TabEchoSettingsPatch | undefined
+      );
+      const prev = currentSettingsState?.autoSnapshot;
+      const next = merged.autoSnapshot;
+      const autoSnapshotChanged =
+        !prev ||
+        prev.enabled !== next.enabled ||
+        prev.intervalMinutes !== next.intervalMinutes ||
+        prev.maxSnapshots !== next.maxSnapshots;
+      if (currentSettingsState) {
+        currentSettingsState.autoSnapshot = next;
+      }
+      if (autoSnapshotChanged) {
+        syncAutoSnapshotControls?.(next);
+      }
+    }
+  });
 }
 
-window.addEventListener('hashchange', focusImportSessionsFromHash);
+window.addEventListener('pagehide', () => {
+  if (disposeBackupCard) {
+    disposeBackupCard();
+    disposeBackupCard = null;
+  }
+  if (deepLinkHighlightTimer !== undefined) {
+    window.clearTimeout(deepLinkHighlightTimer);
+    deepLinkHighlightTimer = undefined;
+  }
+  if (deepLinkedSection) {
+    deepLinkedSection.classList.remove('is-deep-linked');
+    deepLinkedSection = null;
+  }
+});
+
+function highlightDeepLinkedSection(section: HTMLElement): void {
+  if (deepLinkHighlightTimer !== undefined) {
+    window.clearTimeout(deepLinkHighlightTimer);
+    deepLinkHighlightTimer = undefined;
+  }
+  if (deepLinkedSection && deepLinkedSection !== section) {
+    deepLinkedSection.classList.remove('is-deep-linked');
+  }
+  deepLinkedSection = section;
+  section.classList.remove('is-deep-linked');
+  section.getBoundingClientRect();
+  section.classList.add('is-deep-linked');
+  deepLinkHighlightTimer = window.setTimeout(() => {
+    section.classList.remove('is-deep-linked');
+    if (deepLinkedSection === section) {
+      deepLinkedSection = null;
+    }
+    deepLinkHighlightTimer = undefined;
+  }, 2200);
+}
+
+function focusSectionFromHash(): void {
+  if (window.location.hash === '#import-sessions') {
+    const section = document.getElementById('saved-sessions-backup');
+    section?.scrollIntoView({ block: 'center' });
+    if (section) highlightDeepLinkedSection(section);
+    document.getElementById('import-sessions-btn')?.focus({ preventScroll: true });
+    return;
+  }
+  if (window.location.hash === '#auto-snapshots') {
+    const section = document.getElementById('auto-snapshots');
+    section?.scrollIntoView({ block: 'center' });
+    if (section) highlightDeepLinkedSection(section);
+    document.getElementById('auto-snapshots-enabled')?.focus({ preventScroll: true });
+  }
+}
+
+window.addEventListener('hashchange', focusSectionFromHash);
 
 async function init(): Promise<void> {
   try {
-    const settings = await loadSettings();
+    const [settings, snapshots] = await Promise.all([
+      loadSettings(),
+      sendExtensionMessage<AutoSnapshot[]>({ type: 'GET_AUTO_SNAPSHOTS' }).catch(() => []),
+    ]);
+    currentAutoSnapshots = snapshots;
     applyLanguage(settings.language);
     document.title = t('options.pageTitle');
     applyTheme(settings.theme);
     applyDensity(settings.density);
     renderOptions(settings);
-    focusImportSessionsFromHash();
+    focusSectionFromHash();
   } catch (err) {
     toast.show(err instanceof Error ? err.message : t('error.loadSettings'), 'error');
   }
