@@ -2,20 +2,26 @@ import {
   STARTUP_CRASH_GUARD_MS,
   STARTUP_GUARD_MAX_CURRENT_TABS,
   STARTUP_GUARD_MIN_LATEST_TABS,
+  autoSnapshotToSavedSessions,
+  autoSnapshotWindowToSavedSession,
   computeAutoSnapshotSignature,
   normalizeAutoSnapshots,
   trimAutoSnapshotsToBudget,
 } from '../shared/auto-snapshots';
 import {
   normalizeGroupTitle,
+  normalizeSessionTitle,
   normalizeTabGroupColor,
   pruneUnusedSessionGroups,
 } from '../shared/sessions';
 import { loadSettings } from '../shared/settings';
 import {
   AUTO_SNAPSHOT_ALARM,
+  DEFAULT_LAZY_RESTORE_THRESHOLD,
   LOCAL_AUTO_SNAPSHOTS_KEY,
   MAX_AUTO_SNAPSHOTS_BYTES,
+  MAX_SESSION_TITLE_LEN,
+  MAX_TABS_PER_SESSION,
   MAX_TABS_PER_SNAPSHOT,
   MAX_WINDOWS_PER_SNAPSHOT,
   SESSION_STARTUP_AT_KEY,
@@ -24,12 +30,22 @@ import {
   type AutoSnapshotWindow,
   type CaptureAutoSnapshotResult,
   type DeleteAutoSnapshotResult,
+  type PromoteAutoSnapshotResult,
+  type RestoreAutoSnapshotResult,
+  type SavedSession,
   type SavedSessionGroup,
   type SavedSessionTab,
   type TabEchoSettings,
 } from '../shared/types';
 import { isOptionsPageUrl, isSavableTabUrl } from '../shared/url-normalizer';
+import { refreshBadge } from './badge';
 import { invalidatePopupCache } from './cache';
+import {
+  executeRestorePlan,
+  resolveNormalTargetWindowId,
+  type RestoreWindowPlan,
+} from './restore-tabs';
+import { importSavedSessions } from './sessions';
 
 export {
   AUTO_SNAPSHOT_ALARM,
@@ -465,4 +481,265 @@ export async function clearAutoSnapshots(): Promise<void> {
     await chrome.storage.local.remove(LOCAL_AUTO_SNAPSHOTS_KEY);
     invalidateAutoSnapshotsCache();
   });
+}
+
+export interface RestoreAutoSnapshotParams {
+  snapshotId: string;
+  windowIndex?: number;
+  tabId?: string;
+  target?: 'new-window' | 'current-window';
+  windowId?: number;
+  skipAlreadyOpen?: boolean;
+  lazyRestore?: boolean;
+}
+
+function emptyRestoreAutoSnapshotResult(error?: string): RestoreAutoSnapshotResult {
+  return {
+    restoredCount: 0,
+    skippedCount: 0,
+    discardedCount: 0,
+    focusedExisting: false,
+    windowsCreated: 0,
+    ...(error ? { error } : {}),
+  };
+}
+
+export async function restoreAutoSnapshot(
+  params: RestoreAutoSnapshotParams
+): Promise<RestoreAutoSnapshotResult> {
+  const snapshots = await getAutoSnapshots();
+  const snapshot = snapshots.find((item) => item.id === params.snapshotId);
+  if (!snapshot) {
+    return emptyRestoreAutoSnapshotResult('Snapshot not found');
+  }
+
+  const settings = await loadSettings();
+  const skipAlreadyOpen = params.skipAlreadyOpen ?? settings.skipAlreadyOpenOnRestore;
+
+  let plans: RestoreWindowPlan[];
+  let compareAllWindows: boolean | undefined;
+  let preferredWindowId: number | undefined;
+
+  if (params.tabId !== undefined) {
+    let matchedTab: SavedSessionTab | undefined;
+    let matchedWindow: AutoSnapshotWindow | undefined;
+
+    if (params.windowIndex !== undefined) {
+      const win = snapshot.windows[params.windowIndex];
+      if (!win) {
+        return emptyRestoreAutoSnapshotResult('Window not found in snapshot');
+      }
+      matchedTab = win.tabs.find((tab) => tab.id === params.tabId);
+      matchedWindow = win;
+    } else {
+      for (const win of snapshot.windows) {
+        const found = win.tabs.find((tab) => tab.id === params.tabId);
+        if (found) {
+          matchedTab = found;
+          matchedWindow = win;
+          break;
+        }
+      }
+    }
+
+    if (!matchedTab || !matchedWindow) {
+      return emptyRestoreAutoSnapshotResult('Tab not found in snapshot');
+    }
+
+    const openInNewWindow = params.target === 'new-window';
+    preferredWindowId = openInNewWindow
+      ? undefined
+      : await resolveNormalTargetWindowId(params.windowId);
+    const groups =
+      !matchedTab.pinned && matchedTab.groupKey
+        ? matchedWindow.groups?.filter((group) => group.id === matchedTab.groupKey)
+        : undefined;
+
+    plans = [
+      {
+        tabs: [matchedTab],
+        groups,
+        targetWindowId: preferredWindowId,
+        openInNewWindow: openInNewWindow || preferredWindowId === undefined,
+        activateSingle: true,
+      },
+    ];
+  } else if (params.windowIndex !== undefined) {
+    const win = snapshot.windows[params.windowIndex];
+    if (!win) {
+      return emptyRestoreAutoSnapshotResult('Window not found in snapshot');
+    }
+
+    const openInNewWindow = params.target !== 'current-window';
+    preferredWindowId = openInNewWindow
+      ? undefined
+      : await resolveNormalTargetWindowId(params.windowId);
+
+    // Pass snapshot tabs directly without converting through SavedSession (preserves up to 500 tabs).
+    plans = [
+      {
+        tabs: win.tabs,
+        groups: win.groups,
+        targetWindowId: preferredWindowId,
+        openInNewWindow: openInNewWindow || preferredWindowId === undefined,
+      },
+    ];
+  } else {
+    // Full multi-window restore: each window opens in its own new normal window without the 200-tab cap.
+    plans = snapshot.windows.map((win) => ({
+      tabs: win.tabs,
+      groups: win.groups,
+      openInNewWindow: true,
+    }));
+    compareAllWindows = true;
+  }
+
+  const result = await executeRestorePlan({
+    windows: plans,
+    skipAlreadyOpen,
+    lazyRestore: params.lazyRestore,
+    lazyRestoreThreshold: DEFAULT_LAZY_RESTORE_THRESHOLD,
+    preferredWindowId,
+    compareAllWindows,
+    focusExistingSingleTab: true,
+    settings,
+    logPrefix: 'restoreAutoSnapshot',
+  });
+
+  if (
+    result.restoredCount > 0 &&
+    preferredWindowId !== undefined &&
+    params.windowId !== undefined &&
+    preferredWindowId !== params.windowId
+  ) {
+    try {
+      await chrome.windows.update?.(preferredWindowId, { focused: true });
+    } catch {
+      // Ignore window focus errors
+    }
+  }
+
+  if (result.restoredCount > 0) {
+    await refreshBadge(true);
+  }
+
+  return {
+    restoredCount: result.restoredCount,
+    skippedCount: result.skippedOpenCount,
+    discardedCount: result.discardedCount,
+    focusedExisting: result.focusedExisting,
+    windowsCreated: result.windowsCreated,
+    ...(result.allAlreadyOpen ? { allAlreadyOpen: true } : {}),
+    ...(result.lazyRestored ? { lazyRestored: true } : {}),
+  };
+}
+
+function appendTitlePartSuffix(baseTitle: string, suffix: string): string {
+  const normalized = normalizeSessionTitle(baseTitle);
+  const windowSuffixMatch = normalized.match(/\s\(\d+\/\d+\)$/);
+  if (windowSuffixMatch) {
+    const winSuffix = windowSuffixMatch[0];
+    const stem = normalized.slice(0, -winSuffix.length).trimEnd();
+    const combinedSuffix = `${winSuffix}${suffix}`;
+    const maxStemLen = Math.max(0, MAX_SESSION_TITLE_LEN - combinedSuffix.length);
+    const truncatedStem = stem.slice(0, maxStemLen).trimEnd();
+    return truncatedStem ? `${truncatedStem}${combinedSuffix}` : combinedSuffix.trim();
+  }
+  const maxBaseLen = Math.max(0, MAX_SESSION_TITLE_LEN - suffix.length);
+  const truncatedBase = normalized.slice(0, maxBaseLen).trimEnd();
+  return truncatedBase ? `${truncatedBase}${suffix}` : suffix.trim();
+}
+
+function splitSavedSessionByMaxTabs(session: SavedSession): SavedSession[] {
+  if (session.tabs.length <= MAX_TABS_PER_SESSION) {
+    return [session];
+  }
+
+  const partCount = Math.ceil(session.tabs.length / MAX_TABS_PER_SESSION);
+  const parts: SavedSession[] = [];
+
+  for (let i = 0; i < partCount; i += 1) {
+    const start = i * MAX_TABS_PER_SESSION;
+    const chunkTabs = session.tabs.slice(start, start + MAX_TABS_PER_SESSION);
+    const chunkGroups = session.groups
+      ? pruneUnusedSessionGroups(chunkTabs, session.groups)
+      : undefined;
+    const suffix = ` (p${i + 1}/${partCount})`;
+
+    parts.push({
+      id: `${session.id}-p${i}`,
+      title: appendTitlePartSuffix(session.title, suffix),
+      createdAt: session.createdAt,
+      updatedAt: session.updatedAt,
+      tabs: chunkTabs.map((tab) => ({ ...tab })),
+      ...(chunkGroups ? { groups: chunkGroups.map((group) => ({ ...group })) } : {}),
+    });
+  }
+
+  return parts;
+}
+
+export interface PromoteAutoSnapshotParams {
+  snapshotId: string;
+  windowIndex?: number;
+  title?: string;
+}
+
+export async function promoteSnapshotToSavedSession(
+  params: PromoteAutoSnapshotParams
+): Promise<PromoteAutoSnapshotResult> {
+  // Lock-free snapshot read so we never hold withAutoSnapshotsLock while acquiring withSessionsLock.
+  const snapshots = await getAutoSnapshots();
+  const snapshot = snapshots.find((item) => item.id === params.snapshotId);
+  if (!snapshot) {
+    return {
+      createdSessions: [],
+      createdCount: 0,
+      truncatedTabCount: 0,
+      error: 'Snapshot not found',
+    };
+  }
+
+  let baseSessions: SavedSession[];
+  if (params.windowIndex !== undefined) {
+    const single = autoSnapshotWindowToSavedSession(snapshot, params.windowIndex, params.title);
+    if (!single) {
+      return {
+        createdSessions: [],
+        createdCount: 0,
+        truncatedTabCount: 0,
+        error: 'Window not found in snapshot',
+      };
+    }
+    baseSessions = [single];
+  } else {
+    baseSessions = autoSnapshotToSavedSessions(snapshot, params.title);
+  }
+
+  if (baseSessions.length === 0) {
+    return {
+      createdSessions: [],
+      createdCount: 0,
+      truncatedTabCount: 0,
+      error: 'Snapshot has no savable tabs',
+    };
+  }
+
+  // Split windows exceeding MAX_TABS_PER_SESSION (200) into chunked SavedSessions with zero data loss.
+  const candidates = baseSessions.flatMap(splitSavedSessionByMaxTabs);
+  const imported = await importSavedSessions(candidates, { preserveIds: true });
+  const keptIds = new Set(imported.importedSessionIds);
+  const createdSessions = candidates.filter((session) => keptIds.has(session.id));
+  const truncatedTabCount = imported.truncatedTabCount ?? 0;
+  const skipped =
+    imported.importedCount === 0 &&
+    imported.skippedDuplicateCount > 0 &&
+    imported.truncatedSessionCount === 0;
+
+  return {
+    createdSessions,
+    createdCount: imported.importedCount,
+    truncatedTabCount,
+    ...(skipped ? { skipped: true } : {}),
+  };
 }

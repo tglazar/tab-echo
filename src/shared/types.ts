@@ -111,6 +111,25 @@ export interface DeleteAutoSnapshotResult {
   deleted?: AutoSnapshot;
 }
 
+export interface RestoreAutoSnapshotResult {
+  restoredCount: number;
+  skippedCount: number;
+  discardedCount: number;
+  focusedExisting: boolean;
+  windowsCreated: number;
+  allAlreadyOpen?: boolean;
+  lazyRestored?: boolean;
+  error?: string;
+}
+
+export interface PromoteAutoSnapshotResult {
+  createdSessions: SavedSession[];
+  createdCount: number;
+  truncatedTabCount: number;
+  skipped?: boolean;
+  error?: string;
+}
+
 export type ThemeMode = 'system' | 'light' | 'dark';
 
 export type LanguageMode = 'system' | 'en' | 'pl';
@@ -248,6 +267,7 @@ export interface ImportSavedSessionsResult {
   importedTabCount: number;
   skippedDuplicateCount: number;
   truncatedSessionCount: number;
+  truncatedTabCount?: number;
 }
 
 export interface IgnoredDuplicateGroupRecord {
@@ -403,6 +423,22 @@ export type ExtensionMessage =
   | { type: 'DELETE_AUTO_SNAPSHOT'; snapshotId: string }
   | { type: 'REINSERT_AUTO_SNAPSHOT'; snapshot: AutoSnapshot }
   | { type: 'CLEAR_AUTO_SNAPSHOTS' }
+  | {
+      type: 'RESTORE_AUTO_SNAPSHOT';
+      snapshotId: string;
+      windowIndex?: number;
+      tabId?: string;
+      target?: 'new-window' | 'current-window';
+      windowId?: number;
+      skipAlreadyOpen?: boolean;
+      lazyRestore?: boolean;
+    }
+  | {
+      type: 'PROMOTE_AUTO_SNAPSHOT';
+      snapshotId: string;
+      windowIndex?: number;
+      title?: string;
+    }
   | { type: 'GET_EXPORT_DATA'; scope: 'all' | 'duplicates'; windowId?: number }
   | { type: 'SWITCH_TO_TAB'; tabId: number; windowId: number }
   | { type: 'GROUP_BY_DOMAIN'; windowId?: number }
