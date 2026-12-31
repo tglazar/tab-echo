@@ -161,6 +161,7 @@ export function renderCommandPalette(params: RenderCommandPaletteParams): void {
     visibleTabIds: getVisibleTabIds(ui, effectiveGroups),
     isSidePanel,
     view: ui.view,
+    savedSubView: ui.savedSubView,
     staleThresholdDays: matchedDays ?? undefined,
     hasActiveStalePreset: ui.view === 'all' && Boolean(activeOlder),
     busy: ui.busy,

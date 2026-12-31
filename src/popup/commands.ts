@@ -34,8 +34,9 @@ import {
   isOptionsPageUrl,
   isSavableTabUrl,
 } from '../shared/url-normalizer';
+import { formatRelativeTime } from '../ui/time';
 import type { IconName } from '../ui/components/dom';
-import type { ActiveView } from './state';
+import type { ActiveView, SavedSubView } from './state';
 
 export interface CommandItem {
   id: string;
@@ -72,6 +73,11 @@ export interface CommandActions {
   onToggleLazyRestore: (enabled: boolean) => void;
   onSetScope: (scope: DedupScope) => void;
   onSwitchView: (view: ActiveView) => void;
+  onViewSavedSessions: () => void;
+  onCaptureSnapshot: () => void;
+  onViewSnapshots: () => void;
+  onRestoreLatestSnapshot: () => void;
+  onToggleAutoSnapshots: (enabled: boolean) => void;
   onApplySearchFilter: (filterQuery: string) => void;
   onSidePanelAction: () => void;
   onSetLanguage: (language: LanguageMode) => void;
@@ -110,6 +116,7 @@ export interface CommandContext extends CommandActions {
   visibleTabIds: readonly number[];
   isSidePanel: boolean;
   view: ActiveView;
+  savedSubView?: SavedSubView;
   staleThresholdDays?: StaleThresholdDays;
   hasActiveStalePreset?: boolean;
   busy: boolean;
@@ -171,6 +178,23 @@ export function buildCommands(ctx: CommandContext): CommandItem[] {
   const activeDomainClosable = activeDomainSummary?.closableIds.length ?? 0;
   const activeDomainProtected = activeDomainSummary?.protectedIds.length ?? 0;
   const savedSessionCount = data.savedSessions?.length ?? 0;
+  const autoSnapshots = data.autoSnapshots ?? [];
+  const snapshotCount = autoSnapshots.length;
+  const latestSnapshot = autoSnapshots[0];
+  const autoSnapshotEnabled = data.settings.autoSnapshot.enabled;
+  const autoSnapshotInterval = data.settings.autoSnapshot.intervalMinutes;
+  const canAssessAllNormalTabs = data.settings.scope === 'all-windows' && !isIncognitoWindow;
+  const normalWindowIds = new Set<number>();
+  let saveableAllTabsCount = 0;
+  if (canAssessAllNormalTabs) {
+    for (const tab of data.allTabs) {
+      if (tab.incognito !== true && !isOptionsPageUrl(tab.url) && isSavableTabUrl(tab.url)) {
+        saveableAllTabsCount += 1;
+        normalWindowIds.add(tab.windowId);
+      }
+    }
+  }
+  const saveableAllWindowsCount = normalWindowIds.size;
   const saveableWindowTabCount = windowTabs.filter(
     (tab) => tab.incognito !== true && !isOptionsPageUrl(tab.url) && isSavableTabUrl(tab.url)
   ).length;
@@ -643,13 +667,137 @@ export function buildCommands(ctx: CommandContext): CommandItem[] {
       keywords: ['saved', 'sessions', 'bookmarks', 'later', 'zapisane', 'sesje', 'odlozone'],
       icon: 'bookmark',
       badge:
-        view === 'saved'
+        view === 'saved' && ctx.savedSubView !== 'snapshots'
           ? activeBadge
           : savedSessionCount > 0
             ? String(savedSessionCount)
             : undefined,
-      badgeTone: view === 'saved' ? 'brand' : undefined,
-      run: () => ctx.onSwitchView('saved'),
+      badgeTone: view === 'saved' && ctx.savedSubView !== 'snapshots' ? 'brand' : undefined,
+      run: () => ctx.onViewSavedSessions(),
+    },
+    {
+      id: 'take-snapshot',
+      label: t('cmd.takeSnapshot.label'),
+      description: canAssessAllNormalTabs
+        ? saveableAllTabsCount > 0
+          ? t('cmd.takeSnapshot.desc', {
+              tabs: tCount(saveableAllTabsCount, 'tab'),
+              windows: tCount(saveableAllWindowsCount, 'window'),
+            })
+          : t('cmd.takeSnapshot.empty')
+        : t('snapshots.captureBtnTitle'),
+      keywords: [
+        'snapshot',
+        'backup',
+        'crash',
+        'recovery',
+        'kopia',
+        'awaria',
+        'migawka',
+        'take',
+        'capture',
+        'save',
+        'zrob',
+        'zapisz',
+      ],
+      icon: 'shield',
+      badge:
+        canAssessAllNormalTabs && saveableAllTabsCount > 0
+          ? String(saveableAllTabsCount)
+          : undefined,
+      disabled: busy || (canAssessAllNormalTabs && saveableAllTabsCount === 0),
+      disabledReason: busy ? busyReason : t('cmd.takeSnapshot.empty'),
+      run: () => ctx.onCaptureSnapshot(),
+    },
+    {
+      id: 'view-snapshots',
+      label: t('cmd.viewSnapshots.label'),
+      description:
+        snapshotCount > 0
+          ? t('cmd.viewSnapshots.desc', { count: tCount(snapshotCount, 'snapshot') })
+          : t('cmd.viewSnapshots.empty'),
+      keywords: [
+        'snapshot',
+        'backup',
+        'crash',
+        'recovery',
+        'kopia',
+        'awaria',
+        'migawka',
+        'view',
+        'widok',
+        'przejdz',
+        'show',
+      ],
+      icon: 'history',
+      badge:
+        view === 'saved' && ctx.savedSubView === 'snapshots'
+          ? activeBadge
+          : snapshotCount > 0
+            ? String(snapshotCount)
+            : undefined,
+      badgeTone: view === 'saved' && ctx.savedSubView === 'snapshots' ? 'brand' : undefined,
+      run: () => ctx.onViewSnapshots(),
+    },
+    {
+      id: 'restore-latest-snapshot',
+      label: t('cmd.restoreLatestSnapshot.label'),
+      description: latestSnapshot
+        ? t('cmd.restoreLatestSnapshot.desc', {
+            meta: t('snapshots.meta', {
+              windows: tCount(latestSnapshot.windowCount, 'window'),
+              tabs: tCount(latestSnapshot.tabCount, 'tabNom'),
+            }),
+            time: formatRelativeTime(latestSnapshot.createdAt),
+          })
+        : t('cmd.restoreLatestSnapshot.empty'),
+      keywords: [
+        'snapshot',
+        'backup',
+        'crash',
+        'recovery',
+        'kopia',
+        'awaria',
+        'migawka',
+        'restore',
+        'przywroc',
+        'latest',
+        'najnowszy',
+      ],
+      icon: 'undo',
+      badge: latestSnapshot ? String(latestSnapshot.tabCount) : undefined,
+      disabled: !latestSnapshot || busy,
+      disabledReason: busy ? busyReason : t('cmd.restoreLatestSnapshot.empty'),
+      run: () => ctx.onRestoreLatestSnapshot(),
+    },
+    {
+      id: 'toggle-auto-snapshots',
+      label: autoSnapshotEnabled
+        ? t('cmd.toggleAutoSnapshots.disable')
+        : t('cmd.toggleAutoSnapshots.enable'),
+      description: autoSnapshotEnabled
+        ? t('cmd.toggleAutoSnapshots.disableDesc')
+        : t('cmd.toggleAutoSnapshots.enableDesc', { interval: autoSnapshotInterval }),
+      keywords: [
+        'snapshot',
+        'backup',
+        'crash',
+        'recovery',
+        'kopia',
+        'awaria',
+        'migawka',
+        'auto',
+        'toggle',
+        'wlacz',
+        'wylacz',
+        'enable',
+        'disable',
+        'schedule',
+      ],
+      icon: 'clock',
+      badge: autoSnapshotEnabled ? t('common.on') : t('common.off'),
+      badgeTone: autoSnapshotEnabled ? 'brand' : 'neutral',
+      run: () => ctx.onToggleAutoSnapshots(!autoSnapshotEnabled),
     },
     {
       id: 'view-history',

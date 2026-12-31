@@ -28,16 +28,20 @@ import { getOrderedSelectedTabs, pruneSelection } from '../shared/selection';
 import { DEFAULT_STALE_THRESHOLD_DAYS, type StaleThresholdDays } from '../shared/stale-tabs';
 import {
   DEFAULT_LAZY_RESTORE_THRESHOLD,
+  LOCAL_AUTO_SNAPSHOTS_KEY,
   LOCAL_SAVED_SESSIONS_KEY,
   MAX_TABS_PER_SESSION,
   SESSION_IGNORED_GROUPS_KEY,
   SESSION_UNDO_KEY,
   WINDOW_ID_NONE,
+  type AutoSnapshot,
+  type CaptureAutoSnapshotResult,
   type CloseDomainTabsResult,
   type CloseDuplicatesResult,
   type CloseTabResult,
   type CloseTabsResult,
   type DedupScope,
+  type DeleteAutoSnapshotResult,
   type DeleteSavedSessionResult,
   type DensityMode,
   type DiscardTabsResult,
@@ -48,6 +52,8 @@ import {
   type LanguageMode,
   type OpenSurface,
   type PopupStatePayload,
+  type PromoteAutoSnapshotResult,
+  type RestoreAutoSnapshotResult,
   type RestoreClosedTabsResult,
   type RestoreSavedSessionResult,
   type SaveSessionResult,
@@ -96,6 +102,7 @@ import {
   pruneKeeperOverrides,
   remapKeeperOverrides,
   type ActiveView,
+  type SavedSubView,
 } from './state';
 import {
   createPopupShell,
@@ -128,6 +135,7 @@ let didCacheInSidePanel = false;
 let hasLiveState = false;
 let windowContextPromise: Promise<void> | null = null;
 let clearHistoryConfirmTimer: number | undefined;
+let clearSnapshotsConfirmTimer: number | undefined;
 
 function ensureWindowContext(): Promise<void> {
   if (windowContextPromise) return windowContextPromise;
@@ -166,6 +174,23 @@ function cancelClearHistoryConfirm(restoreFocus = false): void {
   render();
   if (restoreFocus) {
     shell.contentPanel.querySelector<HTMLElement>('[data-history-action="clear"]')?.focus();
+  }
+}
+
+function resetClearSnapshotsConfirmTimer(): void {
+  if (clearSnapshotsConfirmTimer !== undefined) {
+    window.clearTimeout(clearSnapshotsConfirmTimer);
+    clearSnapshotsConfirmTimer = undefined;
+  }
+}
+
+function cancelClearSnapshotsConfirm(restoreFocus = false): void {
+  resetClearSnapshotsConfirmTimer();
+  if (!ui.confirmClearSnapshots) return;
+  ui.confirmClearSnapshots = false;
+  render();
+  if (restoreFocus) {
+    shell.contentPanel.querySelector<HTMLElement>('[data-snapshot-action="clear"]')?.focus();
   }
 }
 
@@ -230,6 +255,38 @@ const callbacks: PopupRenderCallbacks = {
     void handleRenameSavedSession(sessionId, nextTitle),
   onCancelRenameSession: () => cancelRenameSession(),
   onDeleteSavedSession: (sessionId) => void handleDeleteSavedSession(sessionId),
+  onSwitchSavedSubView: (subView, focusTabButton) => switchSavedSubView(subView, focusTabButton),
+  onViewSavedSessions: () => handleViewSavedSessions(),
+  onEnableAutoSnapshots: () => void handleToggleAutoSnapshots(true),
+  onCaptureSnapshot: () => void handleCaptureSnapshot(),
+  onViewSnapshots: () => handleViewSnapshots(),
+  onRestoreLatestSnapshot: () => void handleRestoreLatestSnapshot(),
+  onToggleAutoSnapshots: (enabled) => void handleToggleAutoSnapshots(enabled),
+  onOpenAutoSnapshotSettings: () => handleOpenAutoSnapshotSettings(),
+  onRequestClearSnapshots: () => {
+    resetClearSnapshotsConfirmTimer();
+    ui.confirmClearSnapshots = true;
+    render();
+    shell.contentPanel.querySelector<HTMLElement>('[data-snapshot-action="cancel"]')?.focus();
+    clearSnapshotsConfirmTimer = window.setTimeout(() => {
+      cancelClearSnapshotsConfirm(false);
+    }, 5000);
+  },
+  onCancelClearSnapshots: () => cancelClearSnapshotsConfirm(true),
+  onClearAutoSnapshots: () => void handleClearAutoSnapshots(),
+  onToggleSnapshotExpand: (snapshotId) => {
+    if (ui.expandedSnapshotIds.has(snapshotId)) {
+      ui.expandedSnapshotIds.delete(snapshotId);
+    } else {
+      ui.expandedSnapshotIds.add(snapshotId);
+    }
+    ui.snapshotsExpandInitialized = true;
+    render();
+  },
+  onRestoreSnapshot: (snapshotId, options) => void handleRestoreSnapshot(snapshotId, options),
+  onPromoteSnapshot: (snapshotId, windowIndex) =>
+    void handlePromoteSnapshot(snapshotId, windowIndex),
+  onDeleteSnapshot: (snapshotId) => void handleDeleteSnapshot(snapshotId),
   onExportTabs: (scope, format) => handleExportTabs(scope, format),
   onExportSessions: (format) => handleExportSessions(format),
   onImportSessions: () => handleImportSessions(),
@@ -677,6 +734,351 @@ async function handleDeleteSavedSession(sessionId: string): Promise<void> {
       shell.contentPanel.querySelector<HTMLElement>('[data-saved-action="save-window"]') ??
       shell.searchInput);
   nextFocusTarget?.focus({ preventScroll: true });
+}
+
+function formatSnapshotMeta(windows: number, tabs: number): string {
+  return t('snapshots.meta', {
+    windows: tCount(windows, 'window'),
+    tabs: tCount(tabs, 'tabNom'),
+  });
+}
+
+async function handleCaptureSnapshot(): Promise<void> {
+  await runAction(
+    () => sendExtensionMessage<CaptureAutoSnapshotResult>({ type: 'CAPTURE_AUTO_SNAPSHOT' }),
+    (res) => {
+      switch (res.status) {
+        case 'saved': {
+          const meta = res.snapshot
+            ? formatSnapshotMeta(res.snapshot.windowCount, res.snapshot.tabCount)
+            : '';
+          toast.show(t('toast.snapshotSaved', { meta }), 'success', 2600);
+          break;
+        }
+        case 'refreshed': {
+          const meta = res.snapshot
+            ? formatSnapshotMeta(res.snapshot.windowCount, res.snapshot.tabCount)
+            : '';
+          toast.show(t('toast.snapshotRefreshed', { meta }), 'success', 2400);
+          break;
+        }
+        case 'unchanged':
+          toast.show(t('toast.snapshotUnchanged'), 'info', 2200);
+          break;
+        case 'empty':
+          toast.show(t('toast.snapshotEmpty'), 'info', 2200);
+          break;
+        case 'quota_error':
+          toast.show(t('toast.snapshotQuotaError'), 'error', 3600);
+          break;
+        case 'skipped_startup_guard':
+          toast.show(t('toast.snapshotStartupGuard'), 'info', 2800);
+          break;
+        case 'skipped_disabled':
+          toast.show(t('toast.snapshotCaptureError'), 'info', 2400);
+          break;
+      }
+    },
+    t('toast.snapshotCaptureError')
+  );
+}
+
+async function handleRestoreSnapshot(
+  snapshotId: string,
+  options?: {
+    windowIndex?: number;
+    tabId?: string;
+    target?: 'new-window' | 'current-window';
+  }
+): Promise<void> {
+  await runAction(
+    () =>
+      sendExtensionMessage<RestoreAutoSnapshotResult>({
+        type: 'RESTORE_AUTO_SNAPSHOT',
+        snapshotId,
+        windowIndex: options?.windowIndex,
+        tabId: options?.tabId,
+        target: options?.target,
+        windowId: hostWindowId,
+      }),
+    (res) => {
+      if (res.error) {
+        toast.show(t('toast.snapshotRestoreError'), 'error', 2800);
+        return;
+      }
+      if (res.focusedExisting) {
+        toast.show(t('toast.snapshotFocusedExisting'), 'info', 2200);
+        return;
+      }
+      const skipped = res.skippedCount;
+      const discarded = res.lazyRestored ? res.discardedCount : 0;
+      if (res.allAlreadyOpen && skipped > 0) {
+        toast.show(t('toast.snapshotAllAlreadyOpen', { count: skipped }), 'info', 2400);
+      } else if (res.restoredCount > 0 && discarded > 0 && skipped > 0) {
+        toast.show(
+          t('toast.snapshotRestoredLazySkipped', {
+            count: tCount(res.restoredCount, 'tab'),
+            sleeping: tCount(discarded, 'sleeping'),
+            skipped: tCount(skipped, 'alreadyOpen'),
+          }),
+          'success',
+          2800
+        );
+      } else if (res.restoredCount > 0 && discarded > 0) {
+        toast.show(
+          t('toast.snapshotRestoredLazy', {
+            count: tCount(res.restoredCount, 'tab'),
+            sleeping: tCount(discarded, 'sleeping'),
+          }),
+          'success',
+          2600
+        );
+      } else if (res.restoredCount > 0 && skipped > 0) {
+        toast.show(
+          t('toast.snapshotRestoredSkipped', {
+            count: tCount(res.restoredCount, 'tab'),
+            skipped: tCount(skipped, 'alreadyOpen'),
+          }),
+          'success',
+          2600
+        );
+      } else if (res.restoredCount > 0 && res.windowsCreated > 1) {
+        toast.show(
+          t('toast.snapshotRestoredWindows', {
+            count: tCount(res.restoredCount, 'tab'),
+            windows: tCount(res.windowsCreated, 'window'),
+          }),
+          'success',
+          2600
+        );
+      } else if (res.restoredCount > 0) {
+        toast.show(
+          t('toast.snapshotRestored', { count: tCount(res.restoredCount, 'tab') }),
+          'success',
+          2200
+        );
+      } else {
+        toast.show(t('toast.snapshotRestoreError'), 'info', 2200);
+      }
+    },
+    t('toast.snapshotRestoreError')
+  );
+}
+
+async function handleRestoreLatestSnapshot(): Promise<void> {
+  const latest = ui.data?.autoSnapshots?.[0];
+  if (!latest) {
+    toast.show(t('cmd.restoreLatestSnapshot.empty'), 'info', 2200);
+    return;
+  }
+  await handleRestoreSnapshot(latest.id);
+}
+
+async function handlePromoteSnapshot(snapshotId: string, windowIndex?: number): Promise<void> {
+  await runAction(
+    () =>
+      sendExtensionMessage<PromoteAutoSnapshotResult>({
+        type: 'PROMOTE_AUTO_SNAPSHOT',
+        snapshotId,
+        windowIndex,
+      }),
+    (res) => {
+      if (res.error) {
+        toast.show(t('toast.snapshotPromoteError'), 'error', 2800);
+        return;
+      }
+      if (res.skipped) {
+        toast.show(t('toast.snapshotPromotedSkipped'), 'info', 2400);
+        return;
+      }
+      if (res.createdCount > 0) {
+        let message = t('toast.snapshotPromoted', {
+          sessions: tCount(res.createdCount, 'sessionAcc'),
+        });
+        if (res.truncatedTabCount > 0) {
+          message = t('toast.snapshotPromotedTruncated', {
+            base: message,
+            count: tCount(res.truncatedTabCount, 'tab'),
+          });
+        }
+        toast.show(message, 'success', {
+          durationMs: res.truncatedTabCount > 0 ? 5200 : 4200,
+          action: {
+            label: t('saved.subview.sessions'),
+            icon: 'bookmark',
+            restoreFocus: false,
+            onClick: () => {
+              if (ui.view === 'saved') {
+                switchSavedSubView('sessions', true);
+              } else {
+                ui.savedSubView = 'sessions';
+                switchView('saved', true);
+              }
+            },
+          },
+        });
+      } else {
+        toast.show(t('toast.snapshotPromoteError'), 'info', 2200);
+      }
+    },
+    t('toast.snapshotPromoteError')
+  );
+}
+
+async function handleDeleteSnapshot(snapshotId: string): Promise<void> {
+  if (ui.busy) return;
+  const snapshotsBefore = ui.data?.autoSnapshots ?? [];
+  const deletedIdx = snapshotsBefore.findIndex((item) => item.id === snapshotId);
+  const neighborId =
+    deletedIdx >= 0
+      ? (snapshotsBefore[deletedIdx + 1]?.id ?? snapshotsBefore[deletedIdx - 1]?.id)
+      : undefined;
+
+  await animateRemoval(`[data-snapshot-card-id="${CSS.escape(snapshotId)}"]`);
+  await runAction(
+    () =>
+      sendExtensionMessage<DeleteAutoSnapshotResult>({
+        type: 'DELETE_AUTO_SNAPSHOT',
+        snapshotId,
+      }),
+    (res) => {
+      const deleted = res.deleted;
+      toast.show(t('toast.snapshotDeleted'), 'info', {
+        durationMs: 6000,
+        action: deleted
+          ? {
+              label: t('common.undo'),
+              icon: 'undo',
+              onClick: () => {
+                void runAction(
+                  () =>
+                    sendExtensionMessage<AutoSnapshot | null>({
+                      type: 'REINSERT_AUTO_SNAPSHOT',
+                      snapshot: deleted,
+                    }),
+                  (reinserted) => {
+                    toast.show(
+                      reinserted
+                        ? t('toast.snapshotRestoredDeleted')
+                        : t('toast.snapshotReinsertError'),
+                      reinserted ? 'success' : 'error',
+                      2000
+                    );
+                  },
+                  t('toast.snapshotReinsertError')
+                );
+              },
+            }
+          : undefined,
+      });
+    },
+    t('toast.snapshotDeleteError')
+  );
+
+  const neighborBtn = neighborId
+    ? shell.contentPanel.querySelector<HTMLElement>(
+        `[data-snapshot-action="restore"][data-snapshot-id="${CSS.escape(neighborId)}"]`
+      )
+    : null;
+  const nextFocusTarget =
+    neighborBtn ??
+    shell.contentPanel.querySelector<HTMLElement>('[data-snapshot-action="enable-auto"]') ??
+    shell.contentPanel.querySelector<HTMLElement>('[data-snapshot-action="capture-empty"]') ??
+    shell.searchInput;
+  nextFocusTarget.focus({ preventScroll: true });
+}
+
+async function handleClearAutoSnapshots(): Promise<void> {
+  resetClearSnapshotsConfirmTimer();
+  ui.confirmClearSnapshots = false;
+  await runAction(
+    () => sendExtensionMessage<null>({ type: 'CLEAR_AUTO_SNAPSHOTS' }),
+    () => {
+      ui.expandedSnapshotIds.clear();
+      ui.snapshotsExpandInitialized = false;
+      toast.show(t('toast.snapshotCleared'), 'success', 2000);
+    },
+    t('toast.snapshotClearError')
+  );
+}
+
+async function handleToggleAutoSnapshots(enabled: boolean): Promise<void> {
+  await runAction(
+    () =>
+      sendExtensionMessage<TabEchoSettings>({
+        type: 'UPDATE_SETTINGS',
+        patch: { autoSnapshot: { enabled } },
+      }),
+    (updated) => {
+      if (ui.data) {
+        ui.data.settings = updated;
+      }
+      toast.show(
+        t('toast.autoSnapshotsToggled', {
+          state: enabled ? t('common.on') : t('common.off'),
+        }),
+        enabled ? 'success' : 'info',
+        2200
+      );
+    },
+    t('error.saveSettingGeneric')
+  );
+}
+
+function handleOpenAutoSnapshotSettings(): void {
+  const url = chrome.runtime.getURL('options.html#auto-snapshots');
+  void chrome.tabs.create({ url });
+  if (!isSidePanel) {
+    window.close();
+  }
+}
+
+function handleViewSavedSessions(): void {
+  ui.savedSubView = 'sessions';
+  if (ui.view === 'saved') {
+    resetClearSnapshotsConfirmTimer();
+    ui.confirmClearSnapshots = false;
+    render();
+    flushPendingLiveRefresh();
+    return;
+  }
+  switchView('saved', false);
+}
+
+function handleViewSnapshots(): void {
+  ui.savedSubView = 'snapshots';
+  if (ui.view === 'saved') {
+    resetClearSnapshotsConfirmTimer();
+    ui.confirmClearSnapshots = false;
+    render();
+    flushPendingLiveRefresh();
+    return;
+  }
+  switchView('saved', false);
+}
+
+function switchSavedSubView(next: SavedSubView, focusTabButton = false): void {
+  if (ui.savedSubView === next) {
+    if (focusTabButton) {
+      shell.contentPanel
+        .querySelector<HTMLElement>(`[data-saved-subview="${CSS.escape(next)}"]`)
+        ?.focus();
+    }
+    return;
+  }
+  ui.savedSubView = next;
+  ui.focusedRowIndex = -1;
+  ui.editingSessionId = null;
+  ui.editingSessionDraft = '';
+  resetClearSnapshotsConfirmTimer();
+  ui.confirmClearSnapshots = false;
+  render();
+  if (focusTabButton) {
+    shell.contentPanel
+      .querySelector<HTMLElement>(`[data-saved-subview="${CSS.escape(next)}"]`)
+      ?.focus();
+  }
+  flushPendingLiveRefresh();
 }
 
 function handleExportSessions(format: SessionExportFormat): void {
@@ -1136,6 +1538,8 @@ function handleOpenStalePreset(days: StaleThresholdDays = DEFAULT_STALE_THRESHOL
   ui.editingSessionDraft = '';
   resetClearHistoryConfirmTimer();
   ui.confirmClearHistory = false;
+  resetClearSnapshotsConfirmTimer();
+  ui.confirmClearSnapshots = false;
   render();
   flushPendingLiveRefresh();
 }
@@ -1497,6 +1901,8 @@ function applySearchFilter(filterToken: string): void {
   ui.editingSessionDraft = '';
   resetClearHistoryConfirmTimer();
   ui.confirmClearHistory = false;
+  resetClearSnapshotsConfirmTimer();
+  ui.confirmClearSnapshots = false;
   render();
   flushPendingLiveRefresh();
 }
@@ -1512,6 +1918,10 @@ function handleToggleFilterToken(token: string): void {
   ui.query = nextQuery;
   shell.searchInput.value = nextQuery;
   ui.focusedRowIndex = -1;
+  if (ui.confirmClearSnapshots) {
+    resetClearSnapshotsConfirmTimer();
+    ui.confirmClearSnapshots = false;
+  }
   const parsed = parseSearchQuery(nextQuery);
   syncSearchDecorations(shell, nextQuery, parsed);
   if (ui.data) {
@@ -1664,6 +2074,8 @@ function switchView(next: ActiveView, focusTabButton = false): void {
   ui.editingSessionDraft = '';
   resetClearHistoryConfirmTimer();
   ui.confirmClearHistory = false;
+  resetClearSnapshotsConfirmTimer();
+  ui.confirmClearSnapshots = false;
   runViewTransition(() => {
     render();
     if (focusTabButton) {
@@ -1692,6 +2104,10 @@ shell.searchInput.addEventListener('input', () => {
   if (ui.confirmClearHistory) {
     resetClearHistoryConfirmTimer();
     ui.confirmClearHistory = false;
+  }
+  if (ui.confirmClearSnapshots) {
+    resetClearSnapshotsConfirmTimer();
+    ui.confirmClearSnapshots = false;
   }
   const parsed = isCommandQuery(ui.query) ? undefined : parseSearchQuery(ui.query);
   syncSearchDecorations(shell, ui.query, parsed);
@@ -1734,6 +2150,7 @@ bindKeyboardShortcuts({
   onOpenCommandPalette: openCommandPalette,
   onClearSearch: (focusInput) => clearSearch(focusInput ?? true, true),
   onCancelClearHistory: () => cancelClearHistoryConfirm(true),
+  onCancelClearSnapshots: () => cancelClearSnapshotsConfirm(true),
   onCancelRenameSession: () => cancelRenameSession(),
 });
 
@@ -1824,12 +2241,18 @@ if (chrome.storage?.onChanged) {
       areaName === 'sync' ||
       (areaName === 'session' &&
         (changes[SESSION_UNDO_KEY] || changes[SESSION_IGNORED_GROUPS_KEY])) ||
-      (areaName === 'local' && changes[LOCAL_SAVED_SESSIONS_KEY])
+      (areaName === 'local' &&
+        (changes[LOCAL_SAVED_SESSIONS_KEY] || changes[LOCAL_AUTO_SNAPSHOTS_KEY]))
     ) {
       scheduleLiveRefresh();
     }
   });
 }
+
+window.addEventListener('pagehide', () => {
+  resetClearHistoryConfirmTimer();
+  resetClearSnapshotsConfirmTimer();
+});
 
 async function bootstrap(): Promise<void> {
   await ensureWindowContext();

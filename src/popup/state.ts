@@ -19,6 +19,7 @@ import {
   type ParsedSearchQuery,
 } from '../shared/search-query';
 import type {
+  AutoSnapshot,
   ClosedTabRecord,
   DuplicateGroup,
   PopupStatePayload,
@@ -32,6 +33,27 @@ import { buildAllViewSections, getVisibleAllTabIds } from './all-groups';
 import { isCommandQuery, type CommandItem } from './commands';
 
 export type ActiveView = 'duplicates' | 'all' | 'saved' | 'history';
+export type SavedSubView = 'sessions' | 'snapshots';
+
+export interface AutoSnapshotTabMatch {
+  tab: SavedSessionTab;
+  displayTitle: string;
+  displayUrl: string;
+  titleIndices: number[];
+  urlIndices: number[];
+}
+
+export interface AutoSnapshotWindowMatch {
+  windowIndex: number;
+  totalTabCount: number;
+  tabs: AutoSnapshotTabMatch[];
+}
+
+export interface AutoSnapshotMatch {
+  snapshot: AutoSnapshot;
+  windows: AutoSnapshotWindowMatch[];
+  partialMatch: boolean;
+}
 
 export interface SavedSessionTabMatch {
   tab: SavedSessionTab;
@@ -64,6 +86,7 @@ export interface HistoryBatchMatch {
 export interface UiState {
   data: PopupStatePayload | null;
   view: ActiveView;
+  savedSubView: SavedSubView;
   query: string;
   prePaletteQuery: string | null;
   busy: boolean;
@@ -73,6 +96,9 @@ export interface UiState {
   focusedRowIndex: number;
   renderedCommands: CommandItem[];
   confirmClearHistory: boolean;
+  confirmClearSnapshots: boolean;
+  expandedSnapshotIds: Set<string>;
+  snapshotsExpandInitialized: boolean;
   editingSessionId: string | null;
   editingSessionDraft: string;
   collapsedWindowIds: Set<number>;
@@ -83,6 +109,7 @@ export function createInitialUiState(): UiState {
   return {
     data: null,
     view: 'duplicates',
+    savedSubView: 'sessions',
     query: '',
     prePaletteQuery: null,
     busy: false,
@@ -92,11 +119,34 @@ export function createInitialUiState(): UiState {
     focusedRowIndex: -1,
     renderedCommands: [],
     confirmClearHistory: false,
+    confirmClearSnapshots: false,
+    expandedSnapshotIds: new Set(),
+    snapshotsExpandInitialized: false,
     editingSessionId: null,
     editingSessionDraft: '',
     collapsedWindowIds: new Set(),
     collapsedTabGroupIds: new Set(),
   };
+}
+
+export function pruneExpandedSnapshots(snapshots: readonly AutoSnapshot[], ui: UiState): void {
+  if (snapshots.length === 0) {
+    ui.expandedSnapshotIds.clear();
+    ui.snapshotsExpandInitialized = false;
+    return;
+  }
+
+  const validIds = new Set(snapshots.map((snapshot) => snapshot.id));
+  for (const id of ui.expandedSnapshotIds) {
+    if (!validIds.has(id)) {
+      ui.expandedSnapshotIds.delete(id);
+    }
+  }
+
+  if (!ui.snapshotsExpandInitialized) {
+    ui.expandedSnapshotIds.add(snapshots[0]!.id);
+    ui.snapshotsExpandInitialized = true;
+  }
 }
 
 export function getEffectiveGroups(
@@ -500,6 +550,115 @@ export function getFilteredSavedSessions(
         titleIndices: titleMatch.fieldIndices[0] ?? [],
         tabs: allTabs,
         partialTabMatch: filterMatchedTabs.length < session.tabs.length,
+      });
+    }
+  }
+
+  return results;
+}
+
+export function getFilteredAutoSnapshots(
+  snapshots: readonly AutoSnapshot[],
+  query: string,
+  now = Date.now()
+): AutoSnapshotMatch[] {
+  const parsed = parseSearchQuery(getTabSearchQuery(query));
+  const hasFilters = parsed.filters.length > 0;
+  const hasTokens = parsed.textQuery.tokens.length > 0;
+  const emptyPreparedQuery = prepareFuzzyQuery('');
+  const results: AutoSnapshotMatch[] = [];
+
+  for (const snapshot of snapshots) {
+    const matchedWindows: AutoSnapshotWindowMatch[] = [];
+    let matchedTabCount = 0;
+
+    for (let windowIndex = 0; windowIndex < snapshot.windows.length; windowIndex += 1) {
+      const win = snapshot.windows[windowIndex]!;
+      const groupTitleByKey = new Map<string, string>();
+      for (const group of win.groups ?? []) {
+        if (group.title) {
+          groupTitleByKey.set(group.id, group.title);
+        }
+      }
+
+      const matchedGroupKeys = new Set<string>();
+      if (hasTokens) {
+        for (const [groupKey, title] of groupTitleByKey.entries()) {
+          if (fuzzyMatchFields(parsed.textQuery, [{ text: title, weight: 1.15 }])) {
+            matchedGroupKeys.add(groupKey);
+          }
+        }
+      }
+
+      const matchedTabs: AutoSnapshotTabMatch[] = [];
+      for (const tab of win.tabs) {
+        if (
+          hasFilters &&
+          !matchesSearchFilters(
+            parsed.filters,
+            {
+              url: tab.url,
+              pinned: tab.pinned,
+              groupId: !tab.pinned && tab.groupKey ? 1 : -1,
+              lastAccessed: snapshot.createdAt,
+            },
+            now
+          )
+        ) {
+          continue;
+        }
+
+        if (!hasTokens) {
+          const match = fuzzyMatchTabFields(emptyPreparedQuery, tab, formatDisplayUrl(tab.url, 60));
+          matchedTabs.push({
+            tab,
+            displayTitle: match?.displayTitle ?? (tab.title || tab.url),
+            displayUrl: match?.displayUrl ?? formatDisplayUrl(tab.url, 60),
+            titleIndices: [],
+            urlIndices: [],
+          });
+          continue;
+        }
+
+        const tabMatch = fuzzyMatchTabFields(parsed.textQuery, tab, formatDisplayUrl(tab.url, 60));
+        if (tabMatch) {
+          matchedTabs.push({
+            tab,
+            displayTitle: tabMatch.displayTitle,
+            displayUrl: tabMatch.displayUrl,
+            titleIndices: tabMatch.titleIndices,
+            urlIndices: tabMatch.urlIndices,
+          });
+          continue;
+        }
+
+        if (!tab.pinned && tab.groupKey && matchedGroupKeys.has(tab.groupKey)) {
+          const base = fuzzyMatchTabFields(emptyPreparedQuery, tab, formatDisplayUrl(tab.url, 60));
+          matchedTabs.push({
+            tab,
+            displayTitle: base?.displayTitle ?? (tab.title || tab.url),
+            displayUrl: base?.displayUrl ?? formatDisplayUrl(tab.url, 60),
+            titleIndices: [],
+            urlIndices: [],
+          });
+        }
+      }
+
+      if (matchedTabs.length > 0) {
+        matchedTabCount += matchedTabs.length;
+        matchedWindows.push({
+          windowIndex,
+          totalTabCount: win.tabs.length,
+          tabs: matchedTabs,
+        });
+      }
+    }
+
+    if (matchedWindows.length > 0) {
+      results.push({
+        snapshot,
+        windows: matchedWindows,
+        partialMatch: matchedTabCount < snapshot.tabCount,
       });
     }
   }

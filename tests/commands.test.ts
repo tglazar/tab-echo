@@ -104,6 +104,11 @@ function makeContext(overrides?: Partial<CommandContext>): CommandContext {
     onToggleLazyRestore: vi.fn(),
     onSetScope: vi.fn(),
     onSwitchView: vi.fn(),
+    onViewSavedSessions: vi.fn(),
+    onCaptureSnapshot: vi.fn(),
+    onViewSnapshots: vi.fn(),
+    onRestoreLatestSnapshot: vi.fn(),
+    onToggleAutoSnapshots: vi.fn(),
     onApplySearchFilter: vi.fn(),
     onSidePanelAction: vi.fn(),
     onSetLanguage: vi.fn(),
@@ -460,13 +465,13 @@ describe('command palette selection integration & keyboard guards', () => {
   });
 
   it('wires view-saved, save-close-selected, and save-window-session commands', () => {
-    const onSwitchView = vi.fn();
+    const onViewSavedSessions = vi.fn();
     const onSaveAndCloseSelected = vi.fn();
     const onSaveWindowSession = vi.fn();
 
     const base = makeContext({
       selectedTabIds: new Set([1, 2]),
-      onSwitchView,
+      onViewSavedSessions,
       onSaveAndCloseSelected,
       onSaveWindowSession,
     });
@@ -493,7 +498,7 @@ describe('command palette selection integration & keyboard guards', () => {
     saveSelected?.run();
     saveWindow?.run();
 
-    expect(onSwitchView).toHaveBeenCalledWith('saved');
+    expect(onViewSavedSessions).toHaveBeenCalledOnce();
     expect(onSaveAndCloseSelected).toHaveBeenCalledOnce();
     expect(onSaveWindowSession).toHaveBeenCalledWith(1);
 
@@ -988,5 +993,129 @@ describe('command palette selection integration & keyboard guards', () => {
     fileCtx.data.activeTabId = 50;
     const fileById = new Map(buildCommands(fileCtx).map((c) => [c.id, c]));
     expect(fileById.get('close-active-domain')?.disabled).toBe(true);
+  });
+
+  it('exposes crash backup snapshot commands with badges, disabled states, and EN/PL keywords', () => {
+    const onCaptureSnapshot = vi.fn();
+    const onViewSnapshots = vi.fn();
+    const onRestoreLatestSnapshot = vi.fn();
+    const onToggleAutoSnapshots = vi.fn();
+
+    const emptyCtx = makeContext({
+      onCaptureSnapshot,
+      onViewSnapshots,
+      onRestoreLatestSnapshot,
+      onToggleAutoSnapshots,
+    });
+    emptyCtx.data.autoSnapshots = [];
+    emptyCtx.data.settings.autoSnapshot.enabled = false;
+    emptyCtx.data.settings.autoSnapshot.intervalMinutes = 30;
+
+    setLocale('en');
+    const emptyById = new Map(buildCommands(emptyCtx).map((c) => [c.id, c]));
+    expect(emptyById.get('take-snapshot')?.disabled).toBe(false);
+    // Outside scope='all-windows', badge is omitted so it doesn't mislead about global normal windows
+    expect(emptyById.get('take-snapshot')?.badge).toBeUndefined();
+    expect(emptyById.get('view-snapshots')?.disabled).toBeFalsy();
+    expect(emptyById.get('view-snapshots')?.badge).toBeUndefined();
+    expect(emptyById.get('restore-latest-snapshot')?.disabled).toBe(true);
+    expect(emptyById.get('toggle-auto-snapshots')?.badge).toBe('Off');
+    expect(emptyById.get('toggle-auto-snapshots')?.label).toBe('Enable auto-snapshots');
+
+    emptyById.get('take-snapshot')?.run();
+    emptyById.get('view-snapshots')?.run();
+    emptyById.get('toggle-auto-snapshots')?.run();
+    expect(onCaptureSnapshot).toHaveBeenCalledTimes(1);
+    expect(onViewSnapshots).toHaveBeenCalledTimes(1);
+    expect(onToggleAutoSnapshots).toHaveBeenCalledWith(true);
+
+    // In all-windows scope (non-Incognito), badge reflects savable normal tabs and disables when 0
+    const allWinCtx = makeContext({
+      onCaptureSnapshot,
+      onViewSnapshots,
+      onRestoreLatestSnapshot,
+      onToggleAutoSnapshots,
+    });
+    allWinCtx.data.settings.scope = 'all-windows';
+    expect(
+      new Map(buildCommands(allWinCtx).map((c) => [c.id, c])).get('take-snapshot')?.badge
+    ).toBe('3');
+    allWinCtx.data.allTabs = [makeTab({ id: 10, url: 'chrome://newtab/', active: true })];
+    expect(
+      new Map(buildCommands(allWinCtx).map((c) => [c.id, c])).get('take-snapshot')?.disabled
+    ).toBe(true);
+
+    // Incognito window does NOT falsely disable take-snapshot (normal windows can still exist)
+    const incCtx = makeContext({
+      onCaptureSnapshot,
+      onViewSnapshots,
+      onRestoreLatestSnapshot,
+      onToggleAutoSnapshots,
+    });
+    incCtx.data.allTabs = [
+      makeTab({ id: 9, url: 'https://secret.example/', incognito: true, active: true }),
+    ];
+    expect(
+      new Map(buildCommands(incCtx).map((c) => [c.id, c])).get('take-snapshot')?.disabled
+    ).toBe(false);
+
+    // Populated snapshots & enabled auto-backup
+    const populatedCtx = makeContext({
+      view: 'saved',
+      savedSubView: 'snapshots',
+      onCaptureSnapshot,
+      onViewSnapshots,
+      onRestoreLatestSnapshot,
+      onToggleAutoSnapshots,
+    });
+    populatedCtx.data.settings.autoSnapshot.enabled = true;
+    populatedCtx.data.autoSnapshots = [
+      {
+        id: 'snap-1',
+        createdAt: Date.now() - 60_000,
+        reason: 'auto',
+        signature: 'sig-1',
+        windowCount: 2,
+        tabCount: 4,
+        windows: [
+          {
+            tabs: [
+              { id: 'snap-1:w0:0', url: 'https://a.example/', title: 'A', pinned: false },
+              { id: 'snap-1:w0:1', url: 'https://b.example/', title: 'B', pinned: false },
+            ],
+          },
+          {
+            tabs: [
+              { id: 'snap-1:w1:0', url: 'https://c.example/', title: 'C', pinned: false },
+              { id: 'snap-1:w1:1', url: 'https://d.example/', title: 'D', pinned: false },
+            ],
+          },
+        ],
+      },
+    ];
+
+    setLocale('pl');
+    const plCommands = buildCommands(populatedCtx);
+    const plById = new Map(plCommands.map((c) => [c.id, c]));
+    expect(plById.get('view-snapshots')?.badge).toBe('Aktywny');
+    expect(plById.get('view-saved')?.badge).toBeUndefined();
+    expect(plById.get('restore-latest-snapshot')?.disabled).toBe(false);
+    expect(plById.get('restore-latest-snapshot')?.badge).toBe('4');
+    expect(plById.get('toggle-auto-snapshots')?.badge).toBe('Wł.');
+    expect(plById.get('toggle-auto-snapshots')?.label).toBe('Wyłącz automatyczne snapshoty');
+
+    plById.get('restore-latest-snapshot')?.run();
+    plById.get('toggle-auto-snapshots')?.run();
+    expect(onRestoreLatestSnapshot).toHaveBeenCalledTimes(1);
+    expect(onToggleAutoSnapshots).toHaveBeenCalledWith(false);
+
+    // Searchable via EN and PL keywords
+    for (const kw of ['snapshot', 'backup', 'crash', 'recovery', 'kopia', 'awaria', 'migawka']) {
+      const matchedIds = filterCommands(plCommands, `>${kw}`).map((r) => r.command.id);
+      expect(matchedIds).toContain('take-snapshot');
+      expect(matchedIds).toContain('view-snapshots');
+      expect(matchedIds).toContain('restore-latest-snapshot');
+      expect(matchedIds).toContain('toggle-auto-snapshots');
+    }
   });
 });

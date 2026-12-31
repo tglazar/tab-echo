@@ -48,6 +48,7 @@ export interface KeyboardBindingOptions {
   onOpenCommandPalette: () => void;
   onClearSearch: (focusInput?: boolean) => void;
   onCancelClearHistory: () => void;
+  onCancelClearSnapshots: () => void;
   onCancelRenameSession: () => void;
 }
 
@@ -66,6 +67,7 @@ export function bindKeyboardShortcuts(options: KeyboardBindingOptions): void {
     onOpenCommandPalette,
     onClearSearch,
     onCancelClearHistory,
+    onCancelClearSnapshots,
     onCancelRenameSession,
   } = options;
 
@@ -122,7 +124,7 @@ export function bindKeyboardShortcuts(options: KeyboardBindingOptions): void {
     if (isCommandQuery(ui.query)) return;
     const target = event.target instanceof HTMLElement ? event.target : null;
     const row = target?.closest<HTMLElement>(
-      '.tab-row[data-tab-id], .saved-row[data-session-id][data-saved-tab-id], .history-row[data-batch-id][data-record-id]'
+      '.tab-row[data-tab-id], .saved-row[data-session-id][data-saved-tab-id], .snapshot-row[data-snapshot-id][data-snapshot-tab-id], .history-row[data-batch-id][data-record-id]'
     );
     if (!row) return;
     const idx = getRenderedRows(shell).indexOf(row);
@@ -170,6 +172,11 @@ export function bindKeyboardShortcuts(options: KeyboardBindingOptions): void {
       if (ui.view === 'history' && ui.confirmClearHistory) {
         event.preventDefault();
         onCancelClearHistory();
+        return;
+      }
+      if (ui.view === 'saved' && ui.savedSubView === 'snapshots' && ui.confirmClearSnapshots) {
+        event.preventDefault();
+        onCancelClearSnapshots();
         return;
       }
       if (ui.selectedTabIds.size > 0) {
