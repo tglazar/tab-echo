@@ -888,6 +888,7 @@ interface SavedRowFocus {
   allAction?: string;
   allWindowToggle?: string;
   allWindowRename?: string;
+  allWindowReplace?: string;
   allGroupToggle?: string;
   allGroupSleep?: string;
   dupAction?: string;
@@ -923,6 +924,13 @@ function captureRowFocus(contentPanel: HTMLElement): SavedRowFocus | null {
     return {
       allWindowRename,
       selector: `[data-all-window-rename="${CSS.escape(allWindowRename)}"]`,
+    };
+  }
+  const allWindowReplace = active.dataset.allWindowReplace;
+  if (allWindowReplace) {
+    return {
+      allWindowReplace,
+      selector: `[data-all-window-replace="${CSS.escape(allWindowReplace)}"]`,
     };
   }
   const allGroupToggle = active.dataset.allGroupToggle;
@@ -1069,6 +1077,7 @@ function restoreRowFocus(contentPanel: HTMLElement, saved: SavedRowFocus | null)
   if (
     saved.allWindowToggle ||
     saved.allWindowRename ||
+    saved.allWindowReplace ||
     saved.allGroupToggle ||
     saved.allAction ||
     saved.dupAction ||
@@ -1340,6 +1349,7 @@ export function renderContent(
       onToggleLazyRestore: callbacks.onToggleLazyRestore,
       onSwitchSavedSubView: (subView) => callbacks.onSwitchSavedSubView(subView, true),
       onSaveCurrentWindow: () => callbacks.onSaveWindowSession(data.currentWindowId),
+      onReplaceWindowWithSession: () => callbacks.onReplaceWindowWithSession(data.currentWindowId),
       onExportSessions: () => callbacks.onExportSessions('json'),
       onImportSessions: callbacks.onImportSessions,
       onRestoreSavedSession: callbacks.onRestoreSavedSession,
@@ -1714,6 +1724,9 @@ export function renderContent(
     const isWindowCollapsed =
       showWindowHeaders && !hasQuery && ui.collapsedWindowIds.has(section.windowId);
     const hasCustomName = Boolean(data.windowNames?.[section.windowId]);
+    const canReplaceWindow =
+      !section.matches.some((m) => m.tab.incognito === true) &&
+      section.matches.some((m) => !isOptionsPageUrl(m.tab.url) && isSavableTabUrl(m.tab.url));
     const winLabel =
       windowLabels.get(section.windowId) ??
       (isCurrentWindow ? t('window.current') : t('window.generic'));
@@ -1736,6 +1749,8 @@ export function renderContent(
         onUpdateRenameDraft: callbacks.onUpdateWindowRenameDraft,
         onCommitRenameWindow: callbacks.onCommitRenameWindow,
         onCancelRenameWindow: callbacks.onCancelRenameWindow,
+        canReplaceWindow,
+        onReplaceWindow: callbacks.onReplaceWindowWithSession,
       })
     );
 

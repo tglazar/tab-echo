@@ -1905,13 +1905,16 @@ html.density-compact .snapshot-window__header {
   outline-offset: -1px;
 }
 
-.window-header__rename {
+.window-header__rename,
+.window-header__action {
   opacity: 0.72;
   flex-shrink: 0;
 }
 
 .window-header__rename:hover:not(:disabled),
-.window-header__rename:focus-visible {
+.window-header__rename:focus-visible,
+.window-header__action:hover:not(:disabled),
+.window-header__action:focus-visible {
   opacity: 1;
 }
 

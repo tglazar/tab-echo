@@ -120,6 +120,7 @@ function makeContext(overrides?: Partial<CommandContext>): CommandContext {
     onCloseSelected: vi.fn(),
     onSaveAndCloseSelected: vi.fn(),
     onSaveWindowSession: vi.fn(),
+    onReplaceWindowWithSession: vi.fn(),
     onTogglePinSavedSession: vi.fn(),
     onStartRenameWindow: vi.fn(),
     onClearWindowName: vi.fn(),
@@ -1189,5 +1190,21 @@ describe('command palette selection integration & keyboard guards', () => {
     expect(clearNamed?.disabled).toBe(false);
     clearNamed?.run();
     expect(onClearWindowName).toHaveBeenCalledWith(1);
+  });
+
+  it('exposes replace-window-with-session command and disables it in incognito windows', () => {
+    setLocale('en');
+    const onReplaceWindowWithSession = vi.fn();
+
+    const normalCtx = makeContext({ onReplaceWindowWithSession });
+    const replaceCmd = buildCommands(normalCtx).find((c) => c.id === 'replace-window-with-session');
+    expect(replaceCmd?.disabled).toBe(false);
+    replaceCmd?.run();
+    expect(onReplaceWindowWithSession).toHaveBeenCalledWith(1);
+
+    const incCtx = makeContext({ onReplaceWindowWithSession });
+    incCtx.data.allTabs = incCtx.data.allTabs.map((t) => ({ ...t, incognito: true }));
+    const incCmd = buildCommands(incCtx).find((c) => c.id === 'replace-window-with-session');
+    expect(incCmd?.disabled).toBe(true);
   });
 });

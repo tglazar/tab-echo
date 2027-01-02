@@ -89,6 +89,7 @@ export interface CommandActions {
   onCloseSelected: () => void;
   onSaveAndCloseSelected: () => void;
   onSaveWindowSession: (windowId?: number) => void;
+  onReplaceWindowWithSession: (windowId?: number) => void;
   onTogglePinSavedSession: (sessionId: string, pinned: boolean) => void;
   onStartRenameWindow: (windowId: number) => void;
   onClearWindowName: (windowId: number) => void;
@@ -1150,6 +1151,35 @@ export function buildCommands(ctx: CommandContext): CommandItem[] {
       disabled: saveableWindowTabCount === 0 || busy,
       disabledReason: busy ? busyReason : t('cmd.saveWindowSession.empty'),
       run: () => ctx.onSaveWindowSession(targetWindowId),
+    },
+    {
+      id: 'replace-window-with-session',
+      label: t('cmd.replaceWindow.label'),
+      description:
+        saveableWindowTabCount > 0 && !isIncognitoWindow
+          ? t('cmd.replaceWindow.desc', { count: tCount(saveableWindowTabCount, 'tab') })
+          : t('cmd.replaceWindow.empty'),
+      keywords: [
+        'replace',
+        'archive',
+        'stash',
+        'window',
+        'session',
+        'close',
+        'zamień',
+        'archiwizuj',
+        'okno',
+        'sesja',
+        'zamknij',
+      ],
+      icon: 'archive',
+      disabled: saveableWindowTabCount === 0 || isIncognitoWindow || busy,
+      disabledReason: busy
+        ? busyReason
+        : isIncognitoWindow
+          ? t('toast.incognitoCannotSave')
+          : t('cmd.replaceWindow.empty'),
+      run: () => ctx.onReplaceWindowWithSession(targetWindowId),
     },
     {
       id: 'rename-current-window',

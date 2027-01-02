@@ -12,37 +12,46 @@ import { GROUP_COLORS, pickGroupColor, planDomainGroups } from '../shared/domain
 import { resolveLocale, t, tCount } from '../shared/i18n';
 import { isTabDiscardable } from '../shared/selection';
 import { loadSettings } from '../shared/settings';
-import type {
-  CloseDomainTabsResult,
-  CloseDuplicatesResult,
-  CloseTabsResult,
-  DiscardTabsResult,
-  DuplicateGroup,
-  GroupByDomainResult,
-  GroupTabsResult,
-  HighlightTabsResult,
-  PopupStatePayload,
-  SaveSessionResult,
-  SetTabsPinnedResult,
-  TabGroupColor,
-  TabGroupSnapshot,
-  TabSnapshot,
-  UngroupAllResult,
+import {
+  MAX_TABS_PER_SESSION,
+  type CloseDomainTabsResult,
+  type CloseDuplicatesResult,
+  type CloseTabsResult,
+  type DiscardTabsResult,
+  type DuplicateGroup,
+  type GroupByDomainResult,
+  type GroupTabsResult,
+  type HighlightTabsResult,
+  type PopupStatePayload,
+  type SaveSessionResult,
+  type SetTabsPinnedResult,
+  type TabGroupColor,
+  type TabGroupSnapshot,
+  type TabSnapshot,
+  type UndoReplaceWindowSessionResult,
+  type UngroupAllResult,
 } from '../shared/types';
-import { extractHostname, isGroupableHttpUrl, isOptionsPageUrl } from '../shared/url-normalizer';
+import {
+  extractHostname,
+  isGroupableHttpUrl,
+  isOptionsPageUrl,
+  isSavableTabUrl,
+} from '../shared/url-normalizer';
 import {
   BADGE_COLOR_MUTED,
   BADGE_COLOR_NORMAL,
   BADGE_COLOR_SUCCESS,
   flashBadgeFeedback,
+  refreshBadge,
 } from './badge';
 import { getAutoSnapshots } from './auto-snapshots';
 import { getIgnoredGroupKeys, getIgnoredGroups } from './ignored-groups';
 import { invalidatePopupCache } from './cache';
-import { getSavedSessions, saveTabsAsSession } from './sessions';
+import { executeRestorePlan, resolveNormalTargetWindowId } from './restore-tabs';
+import { deleteSavedSession, getSavedSessions, saveTabsAsSession } from './sessions';
 import { getFocusedWindowId, queryTabSnapshots, toTabSnapshot } from './snapshots';
 import { getUndoBatches, isRecentlyRestoredTab, recordUndoBatch } from './undo';
-import { getWindowName, getWindowNames } from './window-names';
+import { getWindowName, getWindowNames, removeWindowName, setWindowName } from './window-names';
 
 export { invalidatePopupCache };
 
@@ -387,9 +396,53 @@ export async function saveAndCloseTabs(
   });
 }
 
+const BLANK_NEWTAB_URLS = new Set([
+  '',
+  'about:blank',
+  'chrome://newtab',
+  'chrome://newtab/',
+  'chrome://new-tab-page',
+  'chrome://new-tab-page/',
+]);
+
+async function closeTabsSafelyKeepingWindowOpen(
+  windowId: number,
+  closingIds: readonly number[]
+): Promise<number> {
+  if (closingIds.length === 0) return 0;
+  const closingSet = new Set(closingIds);
+  try {
+    const openInWindow = await chrome.tabs.query({ windowId });
+    const allClosing =
+      openInWindow.length > 0 &&
+      openInWindow.every((t) => t.id !== undefined && closingSet.has(t.id));
+    if (allClosing) {
+      await chrome.tabs.create({ windowId, active: true });
+    }
+  } catch {
+    // Proceed to remove saved tabs safely even if query/create fails
+  }
+
+  let closedCount = 0;
+  try {
+    await chrome.tabs.remove([...closingIds]);
+    closedCount = closingIds.length;
+  } catch {
+    for (const id of closingIds) {
+      try {
+        await chrome.tabs.remove(id);
+        closedCount += 1;
+      } catch {
+        // Tab already closed or inaccessible
+      }
+    }
+  }
+  return closedCount;
+}
+
 export async function saveWindowSession(
   windowId?: number,
-  options?: { title?: string; closeTabs?: boolean }
+  options?: { title?: string; closeTabs?: boolean; closeWindow?: boolean }
 ): Promise<SaveSessionResult> {
   const targetWindowId = windowId ?? (await getFocusedWindowId());
   if (targetWindowId === undefined || targetWindowId === chrome.windows.WINDOW_ID_NONE) {
@@ -400,16 +453,187 @@ export async function saveWindowSession(
     loadSettings(),
     queryTabSnapshots({ windowId: targetWindowId }),
   ]);
-  const filtered = tabs.filter((tab) => !isOptionsPageUrl(tab.url));
-  const fallbackTitle = t('saved.defaultTitle', undefined, resolveLocale(settings.language));
-  // Strictly query non-incognito names so Incognito window names never leak to disk.
-  const customWindowName = !options?.title ? await getWindowName(targetWindowId, false) : undefined;
 
-  return saveTabsAsSession(filtered, {
-    title: options?.title ?? customWindowName,
-    closeTabs: options?.closeTabs ?? false,
+  if (!options?.closeWindow) {
+    const filtered = tabs.filter((tab) => !isOptionsPageUrl(tab.url));
+    const fallbackTitle = t('saved.defaultTitle', undefined, resolveLocale(settings.language));
+    // Strictly query non-incognito names so Incognito window names never leak to disk.
+    const customWindowName = !options?.title
+      ? await getWindowName(targetWindowId, false)
+      : undefined;
+
+    return saveTabsAsSession(filtered, {
+      title: options?.title ?? customWindowName,
+      closeTabs: options?.closeTabs ?? false,
+      fallbackTitle,
+    });
+  }
+
+  // Hard Incognito block: never save or close an Incognito window via replace-with-session.
+  const isIncognito =
+    tabs.some((tab) => tab.incognito === true) || (await resolveWindowIncognito(targetWindowId));
+  if (isIncognito) {
+    return { closedCount: 0, skippedIncognitoCount: Math.max(1, tabs.length) };
+  }
+
+  const hasOptionsTab = tabs.some((tab) => isOptionsPageUrl(tab.url));
+  const filtered = tabs.filter((tab) => !isOptionsPageUrl(tab.url));
+  const savableTabs = filtered.filter((tab) => tab.incognito !== true && isSavableTabUrl(tab.url));
+  const hasTruncatedTabs = savableTabs.length > MAX_TABS_PER_SESSION;
+  const fallbackTitle = t('saved.defaultTitle', undefined, resolveLocale(settings.language));
+  const previousWindowName = await getWindowName(targetWindowId, false);
+
+  let otherNormalWindowCount = 0;
+  try {
+    const allWindows = await chrome.windows.getAll({ populate: false });
+    otherNormalWindowCount = allWindows.filter(
+      (win) =>
+        win.id !== undefined &&
+        win.id !== targetWindowId &&
+        win.incognito !== true &&
+        (win.type === undefined || win.type === 'normal')
+    ).length;
+  } catch {
+    otherNormalWindowCount = 0;
+  }
+
+  const canRemoveWindow = otherNormalWindowCount > 0 && !hasOptionsTab && !hasTruncatedTabs;
+  if (canRemoveWindow) {
+    const res = await saveTabsAsSession(filtered, {
+      title: options?.title ?? previousWindowName,
+      closeTabs: false,
+      fallbackTitle,
+    });
+    if (!res.session) {
+      return res;
+    }
+
+    if (chrome.windows?.remove) {
+      try {
+        await chrome.windows.remove(targetWindowId);
+        await removeWindowName(targetWindowId);
+        await invalidatePopupCache();
+        return {
+          ...res,
+          closedCount: res.session.tabs.length,
+          closedWindow: true,
+          replacedWithNewTab: false,
+          ...(previousWindowName ? { previousWindowName } : {}),
+        };
+      } catch {
+        // Fallback below closes the saved tabs while keeping the window open.
+      }
+    }
+
+    const closingIds = savableTabs.slice(0, MAX_TABS_PER_SESSION).map((tab) => tab.id);
+    const closedCount = await closeTabsSafelyKeepingWindowOpen(targetWindowId, closingIds);
+    await invalidatePopupCache();
+    return {
+      ...res,
+      closedCount,
+      closedWindow: false,
+      replacedWithNewTab: false,
+      ...(previousWindowName ? { previousWindowName } : {}),
+    };
+  }
+
+  const res = await saveTabsAsSession(filtered, {
+    title: options?.title ?? previousWindowName,
+    closeTabs: true,
     fallbackTitle,
   });
+  if (!res.session) {
+    return res;
+  }
+
+  const replacedWithNewTab =
+    otherNormalWindowCount === 0 && !hasOptionsTab && !hasTruncatedTabs && res.closedCount > 0;
+  if (replacedWithNewTab) {
+    await removeWindowName(targetWindowId);
+  }
+  if (res.closedCount > 0) {
+    await invalidatePopupCache();
+  }
+  return {
+    ...res,
+    closedWindow: false,
+    replacedWithNewTab,
+    ...(previousWindowName ? { previousWindowName } : {}),
+  };
+}
+
+export async function undoReplaceWindowSession(params: {
+  sessionId: string;
+  closedWindow: boolean;
+  replacedWithNewTab: boolean;
+  previousWindowName?: string;
+  targetWindowId?: number;
+}): Promise<UndoReplaceWindowSessionResult> {
+  const sessions = await getSavedSessions();
+  const session = sessions.find((item) => item.id === params.sessionId);
+  if (!session) {
+    return { restoredCount: 0, deletedSession: false, windowsCreated: 0 };
+  }
+
+  const canReuseTargetWindow =
+    !params.closedWindow &&
+    params.targetWindowId !== undefined &&
+    (await resolveNormalTargetWindowId(params.targetWindowId)) === params.targetWindowId;
+
+  let starterTabId: number | undefined;
+  if (canReuseTargetWindow && params.targetWindowId !== undefined) {
+    try {
+      const openTabs = await queryTabSnapshots({ windowId: params.targetWindowId });
+      if (openTabs.length === 1 && BLANK_NEWTAB_URLS.has(openTabs[0]!.url.trim().toLowerCase())) {
+        starterTabId = openTabs[0]!.id;
+      }
+    } catch {
+      starterTabId = undefined;
+    }
+  }
+
+  const result = await executeRestorePlan({
+    windows: [
+      {
+        tabs: session.tabs,
+        groups: session.groups,
+        targetWindowId: canReuseTargetWindow ? params.targetWindowId : undefined,
+        openInNewWindow: !canReuseTargetWindow,
+        ...(params.previousWindowName && !canReuseTargetWindow
+          ? { windowName: params.previousWindowName }
+          : {}),
+      },
+    ],
+    skipAlreadyOpen: false,
+    lazyRestore: false,
+    focusExistingSingleTab: false,
+    logPrefix: 'undoReplaceWindowSession',
+  });
+
+  if (result.restoredCount === 0) {
+    return { restoredCount: 0, deletedSession: false, windowsCreated: 0 };
+  }
+
+  if (canReuseTargetWindow && params.targetWindowId !== undefined) {
+    if (params.previousWindowName) {
+      await setWindowName(params.targetWindowId, params.previousWindowName, { incognito: false });
+    }
+    if (starterTabId !== undefined) {
+      try {
+        await chrome.tabs.remove(starterTabId);
+      } catch {
+        // Ignore if starter tab was already closed
+      }
+    }
+  }
+
+  const del = await deleteSavedSession(params.sessionId);
+  await refreshBadge(true);
+  return {
+    restoredCount: result.restoredCount,
+    deletedSession: Boolean(del.deleted),
+    windowsCreated: result.windowsCreated,
+  };
 }
 
 export async function closeDomainTabs(

@@ -64,6 +64,7 @@ import {
   type TabEchoSettings,
   type TabSnapshot,
   type ThemeMode,
+  type UndoReplaceWindowSessionResult,
   type UngroupAllResult,
 } from '../shared/types';
 import { copyTextToClipboard } from '../ui/clipboard';
@@ -243,6 +244,7 @@ const callbacks: PopupRenderCallbacks = {
   onCancelClearHistory: () => cancelClearHistoryConfirm(true),
   onClearUndoHistory: () => void handleClearUndoHistory(),
   onSaveWindowSession: (windowId) => void handleSaveWindowSession(windowId),
+  onReplaceWindowWithSession: (windowId) => void handleReplaceWindowWithSession(windowId),
   onTogglePinSavedSession: (sessionId, pinned) =>
     void handleTogglePinSavedSession(sessionId, pinned),
   onRestoreSavedSession: (sessionId, options) => void handleRestoreSavedSession(sessionId, options),
@@ -686,6 +688,85 @@ async function handleSaveWindowSession(windowId?: number): Promise<void> {
       }
     },
     t('error.saveSession')
+  );
+}
+
+async function handleReplaceWindowWithSession(windowId?: number): Promise<void> {
+  const targetWinId = windowId ?? hostWindowId;
+  await runAction(
+    () =>
+      sendExtensionMessage<SaveSessionResult>({
+        type: 'SAVE_WINDOW_SESSION',
+        windowId: targetWinId,
+        closeWindow: true,
+      }),
+    (res) => {
+      if (res.session) {
+        const savedSession = res.session;
+        let message: string;
+        if (res.closedWindow) {
+          message = t('toast.replacedWindowClosed', {
+            count: tCount(savedSession.tabs.length, 'tab'),
+          });
+        } else if (res.replacedWithNewTab) {
+          message = t('toast.replacedWindowNewTab', {
+            count: tCount(savedSession.tabs.length, 'tab'),
+          });
+        } else {
+          message =
+            res.closedCount > 0
+              ? t('toast.savedAndClosed', { count: tCount(res.closedCount, 'tab') })
+              : t('toast.savedSession', { count: tCount(savedSession.tabs.length, 'tabNom') });
+        }
+        if (res.truncatedTabCount && res.truncatedTabCount > 0) {
+          message = t('toast.savedTruncatedSuffix', {
+            base: message,
+            max: MAX_TABS_PER_SESSION,
+          });
+        }
+        toast.show(message, 'success', {
+          durationMs: 6000,
+          action: {
+            label: t('common.undo'),
+            icon: 'undo',
+            onClick: () => {
+              void runAction(
+                () =>
+                  sendExtensionMessage<UndoReplaceWindowSessionResult>({
+                    type: 'UNDO_REPLACE_WINDOW_SESSION',
+                    sessionId: savedSession.id,
+                    closedWindow: Boolean(res.closedWindow),
+                    replacedWithNewTab: Boolean(res.replacedWithNewTab),
+                    previousWindowName: res.previousWindowName,
+                    targetWindowId: targetWinId,
+                  }),
+                (undone) => {
+                  if (undone.restoredCount > 0) {
+                    toast.show(
+                      t('toast.undoneReplaceWindow', {
+                        count: tCount(undone.restoredCount, 'tab'),
+                      }),
+                      'success',
+                      2200
+                    );
+                  } else {
+                    toast.show(t('error.undoReplaceWindow'), 'error', 2600);
+                  }
+                },
+                t('error.undoReplaceWindow')
+              );
+            },
+          },
+        });
+      } else if (res.limitReachedPinned) {
+        toast.show(t('toast.savedLimitPinned', { max: MAX_SAVED_SESSIONS }), 'error', 3600);
+      } else if (res.skippedIncognitoCount > 0) {
+        toast.show(t('toast.incognitoCannotSave'), 'info', 2800);
+      } else {
+        toast.show(t('toast.noTabsToSave'), 'info', 2200);
+      }
+    },
+    t('error.replaceWindow')
   );
 }
 
