@@ -1336,6 +1336,7 @@ export function renderContent(
       onStartRenameSession: callbacks.onStartRenameSession,
       onCommitRenameSession: callbacks.onCommitRenameSession,
       onCancelRenameSession: callbacks.onCancelRenameSession,
+      onTogglePinSavedSession: callbacks.onTogglePinSavedSession,
       onDeleteSavedSession: callbacks.onDeleteSavedSession,
       onEnableAutoSnapshots: callbacks.onEnableAutoSnapshots,
       onCaptureSnapshot: callbacks.onCaptureSnapshot,

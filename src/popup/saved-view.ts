@@ -222,6 +222,7 @@ export interface RenderSavedViewParams {
   onStartRenameSession: (sessionId: string) => void;
   onCommitRenameSession: (sessionId: string, nextTitle: string) => void;
   onCancelRenameSession: () => void;
+  onTogglePinSavedSession: (sessionId: string, pinned: boolean) => void;
   onDeleteSavedSession: (sessionId: string) => void;
   onEnableAutoSnapshots: () => void;
   onCaptureSnapshot: () => void;
@@ -270,6 +271,7 @@ export function renderSavedView(params: RenderSavedViewParams): Node[] {
     onStartRenameSession,
     onCommitRenameSession,
     onCancelRenameSession,
+    onTogglePinSavedSession,
     onDeleteSavedSession,
     onEnableAutoSnapshots,
     onCaptureSnapshot,
@@ -581,6 +583,23 @@ export function renderSavedView(params: RenderSavedViewParams): Node[] {
     openWindowBtn.dataset.savedAction = 'open-window';
     openWindowBtn.dataset.sessionId = session.id;
 
+    const pinBtn = createButton({
+      icon: 'pin',
+      iconSize: 12.5,
+      variant: 'icon',
+      size: 'xs',
+      className: session.pinned ? 'saved-card__pin saved-card__pin--active' : 'saved-card__pin',
+      disabled: ui.busy,
+      title: session.pinned ? t('saved.unpinTitle') : t('saved.pinTitle'),
+      ariaLabel: session.pinned
+        ? t('saved.unpinAria', { title: session.title })
+        : t('saved.pinAria', { title: session.title }),
+      onClick: () => onTogglePinSavedSession(session.id, !session.pinned),
+    });
+    pinBtn.setAttribute('aria-pressed', String(Boolean(session.pinned)));
+    pinBtn.dataset.savedAction = 'pin';
+    pinBtn.dataset.sessionId = session.id;
+
     const renameBtn = createButton({
       icon: 'pencil',
       iconSize: 12.5,
@@ -612,6 +631,16 @@ export function renderSavedView(params: RenderSavedViewParams): Node[] {
       el('div', { className: 'dup-card__meta history-card__meta' }, [
         el('div', { className: 'dup-card__host-row' }, [
           titleNode,
+          isEditing || !session.pinned
+            ? null
+            : el(
+                'span',
+                {
+                  className: 'pill pill--brand saved-card__pinned-pill',
+                  title: t('saved.pinnedBadgeTitle'),
+                },
+                [createIcon('pin', 10), el('span', { text: t('saved.pinnedBadge') })]
+              ),
           isEditing
             ? null
             : el('span', {
@@ -632,6 +661,7 @@ export function renderSavedView(params: RenderSavedViewParams): Node[] {
         : el('div', { className: 'dup-card__actions' }, [
             openBtn,
             openWindowBtn,
+            pinBtn,
             renameBtn,
             deleteBtn,
           ]),
@@ -743,7 +773,15 @@ export function renderSavedView(params: RenderSavedViewParams): Node[] {
     nodes.push(
       el(
         'article',
-        { className: 'dup-card saved-card', attrs: { 'data-saved-session-id': session.id } },
+        {
+          className: session.pinned
+            ? 'dup-card saved-card saved-card--pinned'
+            : 'dup-card saved-card',
+          attrs: {
+            'data-saved-session-id': session.id,
+            'data-pinned': session.pinned ? 'true' : undefined,
+          },
+        },
         [header, groupsRow, list]
       )
     );

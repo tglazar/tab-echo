@@ -936,6 +936,27 @@ html.density-compact .saved-card__groups {
   gap: 3px;
 }
 
+.saved-card--pinned {
+  border-color: color-mix(in srgb, var(--brand) 28%, var(--border));
+}
+
+.saved-card__pinned-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.saved-card__pin--active {
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+}
+
+.saved-card__pin--active:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--brand) 20%, transparent);
+  color: var(--brand-ink);
+}
+
 .saved-row__icon {
   display: inline-flex;
   align-items: center;
@@ -2100,5 +2121,15 @@ html.density-compact .snapshot-window__header {
   .tab-group-header__count,
   .kbd-hints-bar__key {
     border: 1px solid CanvasText;
+  }
+
+  .saved-card--pinned {
+    border-color: Highlight;
+  }
+
+  .saved-card__pin--active {
+    border: 1px solid Highlight;
+    background: Highlight;
+    color: HighlightText;
   }
 }

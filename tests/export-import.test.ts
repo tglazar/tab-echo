@@ -970,4 +970,72 @@ describe('auto snapshot export & import compatibility', () => {
       extension: 'txt',
     });
   });
+
+  it('round-trips pinned flag on saved sessions JSON export/import and keeps pinned over cap', () => {
+    const sessions: SavedSession[] = [
+      {
+        id: 'pinned-1',
+        title: 'Pinned Session',
+        createdAt: 1_000,
+        updatedAt: 1_500,
+        pinned: true,
+        tabs: [{ id: 'p1:0', url: 'https://pinned.example/', pinned: false }],
+      },
+      {
+        id: 'unpinned-1',
+        title: 'Legacy Unpinned',
+        createdAt: 5_000,
+        updatedAt: 5_000,
+        tabs: [{ id: 'u1:0', url: 'https://unpinned.example/', pinned: false }],
+      },
+    ];
+
+    const exported = formatSavedSessionsExport({ sessions, format: 'json' });
+    const raw = JSON.parse(exported.content) as { sessions: SavedSession[] };
+    expect(raw.sessions[0]?.pinned).toBe(true);
+    expect('pinned' in raw.sessions[1]!).toBe(false);
+
+    const parsed = parseSavedSessionsImport(exported.content);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.sessions.map((s) => s.id)).toEqual(['pinned-1', 'unpinned-1']);
+      expect(parsed.sessions[0]?.pinned).toBe(true);
+      expect('pinned' in parsed.sessions[1]!).toBe(false);
+    }
+
+    // >200 sessions import keeps oldest pinned session while evicting older unpinned ones
+    const many: SavedSession[] = [
+      {
+        id: 'old-pinned',
+        title: 'Old Pinned',
+        createdAt: 1,
+        updatedAt: 1,
+        pinned: true,
+        tabs: [{ id: 'op:0', url: 'https://old-pinned.example/', pinned: false }],
+      },
+    ];
+    for (let i = 2; i <= MAX_SAVED_SESSIONS + 5; i += 1) {
+      many.push({
+        id: `u-${i}`,
+        title: `Unpinned ${i}`,
+        createdAt: i,
+        updatedAt: i,
+        tabs: [{ id: `u-${i}:0`, url: `https://u${i}.example/`, pinned: false }],
+      });
+    }
+    const parsedMany = parseSavedSessionsImport(
+      JSON.stringify({
+        schema: SESSIONS_EXPORT_SCHEMA,
+        version: SESSIONS_EXPORT_VERSION,
+        sessions: many,
+      })
+    );
+    expect(parsedMany.ok).toBe(true);
+    if (parsedMany.ok) {
+      expect(parsedMany.sessions.length).toBe(MAX_SAVED_SESSIONS);
+      expect(parsedMany.sessions[0]?.id).toBe('old-pinned');
+      expect(parsedMany.sessions[0]?.pinned).toBe(true);
+      expect(parsedMany.sessions.some((s) => s.id === 'u-2')).toBe(false);
+    }
+  });
 });

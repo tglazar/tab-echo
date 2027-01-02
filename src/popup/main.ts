@@ -30,6 +30,7 @@ import {
   DEFAULT_LAZY_RESTORE_THRESHOLD,
   LOCAL_AUTO_SNAPSHOTS_KEY,
   LOCAL_SAVED_SESSIONS_KEY,
+  MAX_SAVED_SESSIONS,
   MAX_TABS_PER_SESSION,
   SESSION_IGNORED_GROUPS_KEY,
   SESSION_UNDO_KEY,
@@ -239,6 +240,8 @@ const callbacks: PopupRenderCallbacks = {
   onCancelClearHistory: () => cancelClearHistoryConfirm(true),
   onClearUndoHistory: () => void handleClearUndoHistory(),
   onSaveWindowSession: (windowId) => void handleSaveWindowSession(windowId),
+  onTogglePinSavedSession: (sessionId, pinned) =>
+    void handleTogglePinSavedSession(sessionId, pinned),
   onRestoreSavedSession: (sessionId, options) => void handleRestoreSavedSession(sessionId, options),
   onStartRenameSession: (sessionId) => {
     const target = ui.data?.savedSessions?.find((session) => session.id === sessionId);
@@ -580,6 +583,8 @@ async function handleSaveWindowSession(windowId?: number): Promise<void> {
                 }
               : undefined,
         });
+      } else if (res.limitReachedPinned) {
+        toast.show(t('toast.savedLimitPinned', { max: MAX_SAVED_SESSIONS }), 'error', 3600);
       } else if (res.skippedIncognitoCount > 0) {
         toast.show(t('toast.incognitoCannotSave'), 'info', 2800);
       } else {
@@ -650,6 +655,40 @@ async function handleRestoreSavedSession(
     },
     t('error.openSession')
   );
+}
+
+async function handleTogglePinSavedSession(sessionId: string, pinned: boolean): Promise<void> {
+  const shouldRestoreFocus =
+    ui.view === 'saved' &&
+    ui.savedSubView === 'sessions' &&
+    shell.contentPanel.contains(document.activeElement);
+  await runAction(
+    () =>
+      sendExtensionMessage<SavedSession | null>({
+        type: 'SET_SAVED_SESSION_PINNED',
+        sessionId,
+        pinned,
+      }),
+    (updated) => {
+      if (updated) {
+        toast.show(
+          updated.pinned ? t('toast.pinnedSession') : t('toast.unpinnedSession'),
+          'success',
+          1800
+        );
+      } else {
+        toast.show(t('error.pinSession'), 'error', 2200);
+      }
+    },
+    t('error.pinSession')
+  );
+  if (shouldRestoreFocus && ui.view === 'saved' && ui.savedSubView === 'sessions') {
+    shell.contentPanel
+      .querySelector<HTMLElement>(
+        `[data-saved-action="pin"][data-session-id="${CSS.escape(sessionId)}"]`
+      )
+      ?.focus({ preventScroll: true });
+  }
 }
 
 async function handleRenameSavedSession(sessionId: string, nextTitle: string): Promise<void> {
@@ -920,6 +959,8 @@ async function handlePromoteSnapshot(snapshotId: string, windowIndex?: number): 
             },
           },
         });
+      } else if (!res.skipped && res.truncatedTabCount > 0) {
+        toast.show(t('toast.importLimitReached', { max: MAX_SAVED_SESSIONS }), 'info', 3000);
       } else {
         toast.show(t('toast.snapshotPromoteError'), 'info', 2200);
       }
@@ -1627,6 +1668,8 @@ async function handleSaveAndCloseStaleTabs(
             onClick: () => switchView('saved', true),
           },
         });
+      } else if (res.limitReachedPinned) {
+        toast.show(t('toast.savedLimitPinned', { max: MAX_SAVED_SESSIONS }), 'error', 3600);
       } else if (res.skippedIncognitoCount > 0) {
         toast.show(t('toast.incognitoCannotSave'), 'info', 2800);
       } else {

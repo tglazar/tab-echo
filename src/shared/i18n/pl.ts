@@ -910,6 +910,23 @@ export const PL_MESSAGES: Record<keyof typeof EN_MESSAGES, string> = {
   'saved.subview.aria': 'Tryb widoku Zapisane',
   'saved.subview.sessions': 'Sesje',
   'saved.subview.snapshots': 'Snapshoty',
+  'saved.pinTitle': 'Przypnij sesję',
+  'saved.unpinTitle': 'Odepnij sesję',
+  'saved.pinAria': 'Przypnij sesję {title}',
+  'saved.unpinAria': 'Odepnij sesję {title}',
+  'saved.pinnedBadge': 'Przypięta',
+  'saved.pinnedBadgeTitle':
+    'Przypięta sesja — trzymana na górze i chroniona przed automatycznym usunięciem',
+  'toast.pinnedSession': 'Przypięto sesję',
+  'toast.unpinnedSession': 'Odpięto sesję',
+  'toast.savedLimitPinned':
+    'Wszystkie {max} miejsc na zapisane sesje jest przypiętych. Najpierw odepnij lub usuń jedną z nich.',
+  'error.pinSession': 'Nie udało się zmienić przypięcia sesji.',
+  'cmd.pinLatestSession.pinLabel': 'Przypnij ostatnią zapisaną sesję',
+  'cmd.pinLatestSession.unpinLabel': 'Odepnij ostatnią zapisaną sesję',
+  'cmd.pinLatestSession.pinDesc': 'Trzymaj „{title}” przypiętą na górze listy',
+  'cmd.pinLatestSession.unpinDesc': 'Odepnij „{title}” z góry listy',
+  'cmd.pinLatestSession.empty': 'Brak zapisanych sesji',
   'snapshots.emptyDisabledTitle': 'Brak lokalnych snapshotów',
   'snapshots.emptyDisabledDesc':
     'Cykliczna kopia awaryjna zapisuje normalne okna w 100% lokalnie. Karty Incognito nigdy nie są zapisywane.',

@@ -3,6 +3,8 @@ import {
   LOCAL_SAVED_SESSIONS_KEY,
   MAX_SAVED_SESSIONS,
   MAX_TABS_PER_SESSION,
+  capSavedSessions,
+  compareSavedSessions,
   deleteSavedSession,
   deleteSavedSessions,
   getSavedSessions,
@@ -12,6 +14,7 @@ import {
   renameSavedSession,
   restoreSavedSession,
   saveTabsAsSession,
+  setSavedSessionPinned,
   suggestSessionTitle,
 } from '../src/background/sessions';
 import { isRecentlyRestoredTab } from '../src/background/undo';
@@ -1290,5 +1293,183 @@ describe('saved sessions persistence & restore', () => {
     expect(localRemoveMock).toHaveBeenCalledTimes(1);
     expect(localRemoveMock).toHaveBeenCalledWith(POPUP_CACHE_KEY);
     expect(localStore[POPUP_CACHE_KEY]).toBeUndefined();
+  });
+
+  it('sorts pinned sessions first, omits pinned when false, and caps with priorityIds', () => {
+    const raw = [
+      {
+        id: 'unpinned-new',
+        title: 'Unpinned New',
+        createdAt: 5000,
+        updatedAt: 5000,
+        pinned: false,
+        tabs: [{ id: 'u1', url: 'https://unpinned.example/', pinned: false }],
+      },
+      {
+        id: 'pinned-old',
+        title: 'Pinned Old',
+        createdAt: 1000,
+        updatedAt: 1000,
+        pinned: true,
+        tabs: [{ id: 'p1', url: 'https://pinned-old.example/', pinned: false }],
+      },
+      {
+        id: 'pinned-mid',
+        title: 'Pinned Mid',
+        createdAt: 3000,
+        updatedAt: 3000,
+        pinned: true,
+        tabs: [{ id: 'p2', url: 'https://pinned-mid.example/', pinned: false }],
+      },
+    ];
+
+    const normalized = normalizeSavedSessions(raw);
+    expect(normalized.map((s) => s.id)).toEqual(['pinned-mid', 'pinned-old', 'unpinned-new']);
+    expect(normalized[0]?.pinned).toBe(true);
+    expect(normalized[1]?.pinned).toBe(true);
+    expect('pinned' in normalized[2]!).toBe(false);
+
+    // compareSavedSessions tie-breaker by id
+    expect(
+      compareSavedSessions(
+        { ...normalized[2]!, id: 'a', createdAt: 100 },
+        { ...normalized[2]!, id: 'b', createdAt: 100 }
+      )
+    ).toBeLessThan(0);
+
+    // capSavedSessions prioritizes priorityIds among pinned sessions when max is exceeded
+    const capped = capSavedSessions(
+      [
+        { ...normalized[0]!, id: 'new-pinned', createdAt: 9000, pinned: true },
+        { ...normalized[1]!, id: 'existing-pinned', createdAt: 100, pinned: true },
+      ],
+      { max: 1, priorityIds: new Set(['existing-pinned']) }
+    );
+    expect(capped.map((s) => s.id)).toEqual(['existing-pinned']);
+  });
+
+  it('toggles session pin state, updates updatedAt, re-sorts, and handles missing/no-op', async () => {
+    const older: SavedSession = {
+      id: 'older',
+      title: 'Older',
+      createdAt: 1000,
+      updatedAt: 1000,
+      tabs: [{ id: 'o1', url: 'https://older.example/', pinned: false }],
+    };
+    const newer: SavedSession = {
+      id: 'newer',
+      title: 'Newer',
+      createdAt: 5000,
+      updatedAt: 5000,
+      tabs: [{ id: 'n1', url: 'https://newer.example/', pinned: false }],
+    };
+    localStore[LOCAL_SAVED_SESSIONS_KEY] = [newer, older];
+
+    expect(await setSavedSessionPinned('missing', true)).toBeNull();
+
+    const pinned = await setSavedSessionPinned('older', true);
+    expect(pinned?.pinned).toBe(true);
+    expect(pinned!.updatedAt).toBeGreaterThanOrEqual(1000);
+    expect((await getSavedSessions()).map((s) => s.id)).toEqual(['older', 'newer']);
+
+    // No-op when already pinned
+    const noop = await setSavedSessionPinned('older', true);
+    expect(noop?.updatedAt).toBe(pinned?.updatedAt);
+
+    const unpinned = await setSavedSessionPinned('older', false);
+    expect('pinned' in unpinned!).toBe(false);
+    expect((await getSavedSessions()).map((s) => s.id)).toEqual(['newer', 'older']);
+  });
+
+  it('protects pinned sessions from eviction on save, reinsert, and import', async () => {
+    const makeSession = (i: number, pinned: boolean): SavedSession => ({
+      id: `s-${i}`,
+      title: `Session ${i}`,
+      createdAt: i,
+      updatedAt: i,
+      tabs: [{ id: `t-${i}`, url: `https://s${i}.example/`, pinned: false }],
+      ...(pinned ? { pinned: true } : {}),
+    });
+
+    // 199 pinned + 1 unpinned: saving a new session evicts the unpinned session
+    const mix: SavedSession[] = [];
+    for (let i = 0; i < MAX_SAVED_SESSIONS - 1; i += 1) {
+      mix.push(makeSession(i, true));
+    }
+    mix.push(makeSession(9999, false));
+    localStore[LOCAL_SAVED_SESSIONS_KEY] = mix;
+
+    const savedMix = await saveTabsAsSession([makeTab({ id: 50, url: 'https://fresh.example/' })], {
+      closeTabs: false,
+      fallbackTitle: 'Fresh',
+    });
+    expect(savedMix.session).toBeDefined();
+    expect(savedMix.limitReachedPinned).toBeUndefined();
+    const afterMix = await getSavedSessions();
+    expect(afterMix.length).toBe(MAX_SAVED_SESSIONS);
+    expect(afterMix.filter((s) => s.pinned).length).toBe(MAX_SAVED_SESSIONS - 1);
+    expect(afterMix.some((s) => s.id === 's-9999')).toBe(false);
+    expect(afterMix.some((s) => s.id === savedMix.session!.id)).toBe(true);
+
+    // 200 pinned: saveTabsAsSession refuses to evict and NEVER calls chrome.tabs.remove
+    const allPinned: SavedSession[] = [];
+    for (let i = 0; i < MAX_SAVED_SESSIONS; i += 1) {
+      allPinned.push(makeSession(i, true));
+    }
+    localStore[LOCAL_SAVED_SESSIONS_KEY] = allPinned;
+    vi.mocked(chrome.tabs.remove).mockClear();
+
+    const blocked = await saveTabsAsSession(
+      [makeTab({ id: 77, url: 'https://blocked.example/' })],
+      { closeTabs: true, fallbackTitle: 'Blocked' }
+    );
+    expect(blocked).toEqual({
+      closedCount: 0,
+      skippedIncognitoCount: 0,
+      limitReachedPinned: true,
+    });
+    expect(chrome.tabs.remove).not.toHaveBeenCalled();
+    expect((await getSavedSessions()).every((s) => s.pinned)).toBe(true);
+
+    // reinsertSavedSession refuses to evict existing 200 pinned sessions
+    const reinsertBlocked = await reinsertSavedSession(makeSession(999_999, true));
+    expect(reinsertBlocked).toBeNull();
+    expect((await getSavedSessions()).some((s) => s.id === 's-999999')).toBe(false);
+
+    // importSavedSessions gives priority to existing pinned sessions (preserveIds: true & false)
+    const impTrue = await importSavedSessions([makeSession(888_888, true)], { preserveIds: true });
+    expect(impTrue.importedCount).toBe(0);
+    expect(impTrue.truncatedSessionCount).toBe(1);
+
+    const impFalse = await importSavedSessions([makeSession(777_777, true)], {
+      preserveIds: false,
+    });
+    expect(impFalse.importedCount).toBe(0);
+    expect(impFalse.truncatedSessionCount).toBe(1);
+
+    // With 199 pinned + 1 unpinned, importing a pinned session preserves pinned flag & evicts unpinned
+    localStore[LOCAL_SAVED_SESSIONS_KEY] = mix;
+    const impOk = await importSavedSessions([makeSession(555_555, true)], { preserveIds: false });
+    expect(impOk.importedCount).toBe(1);
+    const afterImport = await getSavedSessions();
+    expect(afterImport.find((s) => s.id === impOk.importedSessionIds[0])?.pinned).toBe(true);
+    expect(afterImport.filter((s) => s.pinned).length).toBe(MAX_SAVED_SESSIONS);
+    expect(afterImport.some((s) => s.id === 's-9999')).toBe(false);
+  });
+
+  it('preserves pinned flag during reinsertSavedSession when slots are available', async () => {
+    const pinnedSession: SavedSession = {
+      id: 's-pinned-undo',
+      title: 'Pinned Undo',
+      createdAt: 2000,
+      updatedAt: 2000,
+      pinned: true,
+      tabs: [{ id: 'pu1', url: 'https://undo-pinned.example/', pinned: false }],
+    };
+    const result = await reinsertSavedSession(pinnedSession);
+    expect(result?.pinned).toBe(true);
+    const stored = await getSavedSessions();
+    expect(stored[0]?.id).toBe('s-pinned-undo');
+    expect(stored[0]?.pinned).toBe(true);
   });
 });

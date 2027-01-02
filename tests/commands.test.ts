@@ -120,6 +120,7 @@ function makeContext(overrides?: Partial<CommandContext>): CommandContext {
     onCloseSelected: vi.fn(),
     onSaveAndCloseSelected: vi.fn(),
     onSaveWindowSession: vi.fn(),
+    onTogglePinSavedSession: vi.fn(),
     onDiscardSelected: vi.fn(),
     onDiscardInactiveTabs: vi.fn(),
     onOpenStalePreset: vi.fn(),
@@ -1117,5 +1118,49 @@ describe('command palette selection integration & keyboard guards', () => {
       expect(matchedIds).toContain('restore-latest-snapshot');
       expect(matchedIds).toContain('toggle-auto-snapshots');
     }
+  });
+
+  it('targets the newest session by createdAt in pin-latest-session command', () => {
+    setLocale('en');
+    const onTogglePinSavedSession = vi.fn();
+
+    const emptyCmd = buildCommands(makeContext({ onTogglePinSavedSession })).find(
+      (c) => c.id === 'pin-latest-session'
+    );
+    expect(emptyCmd?.disabled).toBe(true);
+
+    const ctx = makeContext({ onTogglePinSavedSession });
+    // Older pinned session is placed at index 0, newer unpinned at index 1
+    ctx.data.savedSessions = [
+      {
+        id: 'old-pinned',
+        title: 'Old Pinned',
+        createdAt: 1000,
+        updatedAt: 1000,
+        pinned: true,
+        tabs: [{ id: 't1', url: 'https://old.example/', pinned: false }],
+      },
+      {
+        id: 'newest-unpinned',
+        title: 'Newest Unpinned',
+        createdAt: 5000,
+        updatedAt: 5000,
+        tabs: [{ id: 't2', url: 'https://new.example/', pinned: false }],
+      },
+    ];
+
+    const pinCmd = buildCommands(ctx).find((c) => c.id === 'pin-latest-session');
+    expect(pinCmd?.disabled).toBe(false);
+    expect(pinCmd?.label).toBe('Pin latest saved session');
+    expect(pinCmd?.description).toContain('Newest Unpinned');
+    pinCmd?.run();
+    expect(onTogglePinSavedSession).toHaveBeenCalledWith('newest-unpinned', true);
+
+    // When newest session is already pinned, offer Unpin
+    ctx.data.savedSessions[1]!.pinned = true;
+    const unpinCmd = buildCommands(ctx).find((c) => c.id === 'pin-latest-session');
+    expect(unpinCmd?.label).toBe('Unpin latest saved session');
+    unpinCmd?.run();
+    expect(onTogglePinSavedSession).toHaveBeenCalledWith('newest-unpinned', false);
   });
 });

@@ -400,6 +400,7 @@ describe('older:7d alignment across filter menu, commands, and stale tabs', () =
       onCloseSelected: noop,
       onSaveAndCloseSelected: noop,
       onSaveWindowSession: noop,
+      onTogglePinSavedSession: noop,
       onDiscardSelected: noop,
       onDiscardInactiveTabs: noop,
       onOpenStalePreset: noop,

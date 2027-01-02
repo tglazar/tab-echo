@@ -75,6 +75,7 @@ import {
   reinsertSavedSession,
   renameSavedSession,
   restoreSavedSession,
+  setSavedSessionPinned,
 } from './sessions';
 import { syncActionSurface } from './side-panel';
 import { toTabSnapshot } from './snapshots';
@@ -289,6 +290,10 @@ async function handleMessage(message: ExtensionMessage): Promise<ExtensionRespon
     }
     case 'RENAME_SAVED_SESSION': {
       const data = await renameSavedSession(message.sessionId, message.title);
+      return { ok: true, data };
+    }
+    case 'SET_SAVED_SESSION_PINNED': {
+      const data = await setSavedSessionPinned(message.sessionId, message.pinned);
       return { ok: true, data };
     }
     case 'DELETE_SAVED_SESSION': {

@@ -7,6 +7,7 @@ import {
   toggleTabSelection,
 } from '../shared/selection';
 import {
+  MAX_SAVED_SESSIONS,
   MAX_TABS_PER_SESSION,
   type CloseTabsResult,
   type DiscardTabsResult,
@@ -152,6 +153,8 @@ export function createBulkActionHandlers(deps: BulkActionDeps): BulkActionHandle
               onClick: onViewSaved,
             },
           });
+        } else if (res.limitReachedPinned) {
+          toast.show(t('toast.savedLimitPinned', { max: MAX_SAVED_SESSIONS }), 'error', 3600);
         } else if (res.skippedIncognitoCount > 0) {
           toast.show(t('toast.incognitoCannotSave'), 'info', 2800);
         } else {
