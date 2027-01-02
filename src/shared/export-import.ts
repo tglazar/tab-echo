@@ -3,6 +3,7 @@ import { getTabDisplayTitle } from './fuzzy';
 import { t, tCount, type ResolvedLocale } from './i18n';
 import { formatTabMarkdownLine } from './selection';
 import {
+  capSavedSessions,
   normalizeSavedSessionGroups,
   normalizeSessionTitle,
   pruneUnusedSessionGroups,
@@ -569,6 +570,7 @@ export function formatSavedSessionsExport(
       updatedAt: session.updatedAt,
       tabs,
       ...(prunedGroups ? { groups: prunedGroups } : {}),
+      ...(session.pinned ? { pinned: true } : {}),
     });
   }
 
@@ -730,6 +732,7 @@ function normalizeImportedSessionRecord(
       ? item.updatedAt
       : createdAt;
 
+  const pinned = item.pinned === true;
   return {
     session: {
       id: sessionId,
@@ -738,6 +741,7 @@ function normalizeImportedSessionRecord(
       updatedAt,
       tabs,
       ...(prunedGroups ? { groups: prunedGroups } : {}),
+      ...(pinned ? { pinned: true } : {}),
     },
     skippedLines,
   };
@@ -789,9 +793,7 @@ function parseJsonSessionsImport(
         return { ok: false, error: t('export.sessionsError.noValidUrls', undefined, locale) };
       }
 
-      const sorted = sessions
-        .sort((a, b) => b.createdAt - a.createdAt)
-        .slice(0, MAX_SAVED_SESSIONS);
+      const sorted = capSavedSessions(sessions);
 
       return { ok: true, sessions: sorted, format: 'json', preserveIds: true, skippedLines };
     }
@@ -858,7 +860,7 @@ function parseJsonSessionsImport(
       return { ok: false, error: t('export.sessionsError.noValidUrls', undefined, locale) };
     }
 
-    const sorted = sessions.sort((a, b) => b.createdAt - a.createdAt).slice(0, MAX_SAVED_SESSIONS);
+    const sorted = capSavedSessions(sessions);
 
     return { ok: true, sessions: sorted, format: 'json', preserveIds: allHadIds, skippedLines };
   }

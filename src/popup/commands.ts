@@ -89,6 +89,7 @@ export interface CommandActions {
   onCloseSelected: () => void;
   onSaveAndCloseSelected: () => void;
   onSaveWindowSession: (windowId?: number) => void;
+  onTogglePinSavedSession: (sessionId: string, pinned: boolean) => void;
   onDiscardSelected: () => void;
   onDiscardInactiveTabs: (windowId?: number) => void;
   onOpenStalePreset: (days?: StaleThresholdDays) => void;
@@ -177,7 +178,12 @@ export function buildCommands(ctx: CommandContext): CommandItem[] {
     : null;
   const activeDomainClosable = activeDomainSummary?.closableIds.length ?? 0;
   const activeDomainProtected = activeDomainSummary?.protectedIds.length ?? 0;
-  const savedSessionCount = data.savedSessions?.length ?? 0;
+  const savedSessions = data.savedSessions ?? [];
+  const savedSessionCount = savedSessions.length;
+  const latestSavedSession = savedSessions.reduce<(typeof savedSessions)[number] | undefined>(
+    (latest, session) => (!latest || session.createdAt > latest.createdAt ? session : latest),
+    undefined
+  );
   const autoSnapshots = data.autoSnapshots ?? [];
   const snapshotCount = autoSnapshots.length;
   const latestSnapshot = autoSnapshots[0];
@@ -1140,6 +1146,38 @@ export function buildCommands(ctx: CommandContext): CommandItem[] {
       disabled: saveableWindowTabCount === 0 || busy,
       disabledReason: busy ? busyReason : t('cmd.saveWindowSession.empty'),
       run: () => ctx.onSaveWindowSession(targetWindowId),
+    },
+    {
+      id: 'pin-latest-session',
+      label: latestSavedSession?.pinned
+        ? t('cmd.pinLatestSession.unpinLabel')
+        : t('cmd.pinLatestSession.pinLabel'),
+      description: latestSavedSession
+        ? latestSavedSession.pinned
+          ? t('cmd.pinLatestSession.unpinDesc', { title: latestSavedSession.title })
+          : t('cmd.pinLatestSession.pinDesc', { title: latestSavedSession.title })
+        : t('cmd.pinLatestSession.empty'),
+      keywords: [
+        'pin',
+        'unpin',
+        'session',
+        'saved',
+        'latest',
+        'keep',
+        'przypnij',
+        'odepnij',
+        'sesja',
+        'zapisana',
+        'ostatnia',
+      ],
+      icon: latestSavedSession?.pinned ? 'pin-off' : 'pin',
+      disabled: !latestSavedSession || busy,
+      disabledReason: busy ? busyReason : t('cmd.pinLatestSession.empty'),
+      run: () => {
+        if (latestSavedSession) {
+          ctx.onTogglePinSavedSession(latestSavedSession.id, !latestSavedSession.pinned);
+        }
+      },
     },
     {
       id: 'bulk-pin-selected',

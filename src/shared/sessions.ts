@@ -121,6 +121,54 @@ export function suggestSessionTitle(
   return fallback;
 }
 
+export function compareSavedSessions(a: SavedSession, b: SavedSession): number {
+  const aPinned = Boolean(a.pinned);
+  const bPinned = Boolean(b.pinned);
+  if (aPinned !== bPinned) return aPinned ? -1 : 1;
+  if (b.createdAt !== a.createdAt) return b.createdAt - a.createdAt;
+  return a.id.localeCompare(b.id);
+}
+
+export interface CapSavedSessionsOptions {
+  max?: number;
+  priorityIds?: ReadonlySet<string>;
+}
+
+export function capSavedSessions(
+  sessions: readonly SavedSession[],
+  options?: CapSavedSessionsOptions
+): SavedSession[] {
+  const max = Math.max(0, options?.max ?? MAX_SAVED_SESSIONS);
+  if (max === 0 || sessions.length === 0) return [];
+
+  const priorityIds = options?.priorityIds;
+  const pinned: SavedSession[] = [];
+  const unpinned: SavedSession[] = [];
+  for (const session of sessions) {
+    if (session.pinned) {
+      pinned.push(session);
+    } else {
+      unpinned.push(session);
+    }
+  }
+
+  pinned.sort((a, b) => {
+    if (priorityIds) {
+      const aPriority = priorityIds.has(a.id);
+      const bPriority = priorityIds.has(b.id);
+      if (aPriority !== bPriority) return aPriority ? -1 : 1;
+    }
+    return compareSavedSessions(a, b);
+  });
+
+  const keptPinned = pinned.slice(0, max);
+  const remaining = Math.max(0, max - keptPinned.length);
+  unpinned.sort(compareSavedSessions);
+  const keptUnpinned = unpinned.slice(0, remaining);
+
+  return [...keptPinned, ...keptUnpinned].sort(compareSavedSessions);
+}
+
 export function normalizeSavedSessions(raw: unknown): SavedSession[] {
   if (!Array.isArray(raw)) return [];
   const sessions: SavedSession[] = [];
@@ -188,6 +236,7 @@ export function normalizeSavedSessions(raw: unknown): SavedSession[] {
         : item.createdAt;
 
     seenSessionIds.add(item.id);
+    const pinned = item.pinned === true;
     sessions.push({
       id: item.id,
       title,
@@ -195,8 +244,9 @@ export function normalizeSavedSessions(raw: unknown): SavedSession[] {
       updatedAt,
       tabs,
       ...(groups ? { groups } : {}),
+      ...(pinned ? { pinned: true } : {}),
     });
   }
 
-  return sessions.sort((a, b) => b.createdAt - a.createdAt).slice(0, MAX_SAVED_SESSIONS);
+  return capSavedSessions(sessions);
 }

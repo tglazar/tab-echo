@@ -4,7 +4,7 @@ import { createInitialUiState } from '../src/popup/state';
 import type { PopupShell } from '../src/popup/views';
 import { setLocale } from '../src/shared/i18n';
 import { DEFAULT_SETTINGS } from '../src/shared/settings';
-import type { DiscardTabsResult, TabSnapshot } from '../src/shared/types';
+import type { DiscardTabsResult, SaveSessionResult, TabSnapshot } from '../src/shared/types';
 import type { ToastController } from '../src/ui/components/toast';
 
 function makeTab(id: number, overrides?: Partial<TabSnapshot>): TabSnapshot {
@@ -22,7 +22,7 @@ function makeTab(id: number, overrides?: Partial<TabSnapshot>): TabSnapshot {
   };
 }
 
-function setupHarness(response: DiscardTabsResult, selectedIds: number[]) {
+function setupHarness(response: DiscardTabsResult | SaveSessionResult, selectedIds: number[]) {
   const show = vi.fn();
   const sendMessage = vi.fn(async () => ({ ok: true, data: response }));
   vi.stubGlobal('chrome', {
@@ -154,5 +154,32 @@ describe('bulk-actions discardSelected', () => {
     failed.handlers.onDiscardSelected();
     await flushMicrotasks();
     expect(failed.show).toHaveBeenCalledWith('Could not put tabs to sleep', 'info');
+  });
+
+  it('keeps selection and shows error toast when saveAndCloseSelected hits pinned limit', async () => {
+    const { ui, show, sendMessage, handlers } = setupHarness(
+      {
+        closedCount: 0,
+        skippedIncognitoCount: 0,
+        limitReachedPinned: true,
+      },
+      [1, 2]
+    );
+
+    handlers.onSaveAndCloseSelected();
+    await flushMicrotasks();
+
+    expect(sendMessage).toHaveBeenCalledWith({
+      type: 'SAVE_AND_CLOSE_TABS',
+      tabIds: [1, 2],
+      closeTabs: true,
+    });
+    expect(Array.from(ui.selectedTabIds)).toEqual([1, 2]);
+    expect(ui.selectionAnchorId).toBe(1);
+    expect(show).toHaveBeenCalledWith(
+      'All 200 saved session slots are pinned. Unpin or delete a session first.',
+      'error',
+      3600
+    );
   });
 });

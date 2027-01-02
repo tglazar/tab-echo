@@ -1,5 +1,7 @@
 import { loadSettings } from '../shared/settings';
 import {
+  capSavedSessions,
+  compareSavedSessions,
   normalizeGroupTitle,
   normalizeSavedSessionGroups,
   normalizeSavedSessions,
@@ -31,6 +33,8 @@ export {
   MAX_SAVED_SESSIONS,
   MAX_SESSION_TITLE_LEN,
   MAX_TABS_PER_SESSION,
+  capSavedSessions,
+  compareSavedSessions,
   normalizeSavedSessions,
   normalizeSessionTitle,
   suggestSessionTitle,
@@ -186,13 +190,30 @@ export async function saveTabsAsSession(
     ...(groups ? { groups } : {}),
   };
 
-  // Persist durably FIRST; if storage write throws, no tabs are closed.
-  await withSessionsLock(async () => {
+  // Persist durably FIRST; if storage write throws or all slots are pinned, no tabs are closed.
+  const saved = await withSessionsLock(async () => {
     const data = await chrome.storage.local.get(LOCAL_SAVED_SESSIONS_KEY);
     const existing = normalizeSavedSessions(data[LOCAL_SAVED_SESSIONS_KEY]);
-    const next = [session, ...existing].slice(0, MAX_SAVED_SESSIONS);
+    const pinnedExisting = existing.filter((item) => Boolean(item.pinned));
+    if (pinnedExisting.length >= MAX_SAVED_SESSIONS) {
+      return false;
+    }
+    const unpinnedExisting = existing.filter((item) => !item.pinned);
+    const remaining = MAX_SAVED_SESSIONS - pinnedExisting.length;
+    const next = [...pinnedExisting, ...[session, ...unpinnedExisting].slice(0, remaining)].sort(
+      compareSavedSessions
+    );
     await chrome.storage.local.set({ [LOCAL_SAVED_SESSIONS_KEY]: next });
+    return true;
   });
+
+  if (!saved) {
+    return {
+      closedCount: 0,
+      skippedIncognitoCount,
+      limitReachedPinned: true,
+    };
+  }
 
   let closedCount = 0;
   if (options.closeTabs) {
@@ -318,6 +339,39 @@ export async function renameSavedSession(
   });
 }
 
+export async function setSavedSessionPinned(
+  sessionId: string,
+  pinned: boolean
+): Promise<SavedSession | null> {
+  return withSessionsLock(async () => {
+    const data = await chrome.storage.local.get(LOCAL_SAVED_SESSIONS_KEY);
+    const existing = normalizeSavedSessions(data[LOCAL_SAVED_SESSIONS_KEY]);
+    const target = existing.find((session) => session.id === sessionId);
+    if (!target) return null;
+    if (Boolean(target.pinned) === pinned) {
+      return target;
+    }
+
+    const now = Date.now();
+    let updated: SavedSession | null = null;
+    const next = existing.map((session) => {
+      if (session.id !== sessionId) return session;
+      if (pinned) {
+        updated = { ...session, pinned: true, updatedAt: now };
+      } else {
+        const { pinned: _removed, ...rest } = session;
+        updated = { ...rest, updatedAt: now };
+      }
+      return updated;
+    });
+
+    if (!updated) return null;
+    const sorted = capSavedSessions(next);
+    await chrome.storage.local.set({ [LOCAL_SAVED_SESSIONS_KEY]: sorted });
+    return updated;
+  });
+}
+
 export async function deleteSavedSession(sessionId: string): Promise<DeleteSavedSessionResult> {
   return withSessionsLock(async () => {
     const data = await chrome.storage.local.get(LOCAL_SAVED_SESSIONS_KEY);
@@ -350,9 +404,8 @@ export async function reinsertSavedSession(rawSession: SavedSession): Promise<Sa
     if (alreadyPresent) {
       return alreadyPresent;
     }
-    const next = [normalized, ...existing]
-      .sort((a, b) => b.createdAt - a.createdAt)
-      .slice(0, MAX_SAVED_SESSIONS);
+    const existingIds = new Set(existing.map((item) => item.id));
+    const next = capSavedSessions([normalized, ...existing], { priorityIds: existingIds });
     if (!next.some((item) => item.id === normalized.id)) {
       return null;
     }
@@ -449,6 +502,7 @@ export async function importSavedSessions(
           : createdAt;
 
       seenIds.add(freshId);
+      const pinned = raw.pinned === true;
       candidates.push({
         id: freshId,
         title,
@@ -456,6 +510,7 @@ export async function importSavedSessions(
         updatedAt,
         tabs: validTabs,
         ...(groups ? { groups } : {}),
+        ...(pinned ? { pinned: true } : {}),
       });
     }
 
@@ -469,9 +524,8 @@ export async function importSavedSessions(
       };
     }
 
-    const merged = [...candidates, ...existing]
-      .sort((a, b) => b.createdAt - a.createdAt)
-      .slice(0, MAX_SAVED_SESSIONS);
+    const existingIds = new Set(existing.map((session) => session.id));
+    const merged = capSavedSessions([...candidates, ...existing], { priorityIds: existingIds });
     const keptIds = new Set(merged.map((session) => session.id));
     const imported = candidates.filter((session) => keptIds.has(session.id));
     const truncatedSessionCount = candidates.length - imported.length;

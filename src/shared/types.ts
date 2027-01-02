@@ -239,6 +239,7 @@ export interface SavedSession {
   updatedAt: number;
   tabs: SavedSessionTab[];
   groups?: SavedSessionGroup[];
+  pinned?: boolean;
 }
 
 export interface SaveSessionResult {
@@ -246,6 +247,7 @@ export interface SaveSessionResult {
   closedCount: number;
   skippedIncognitoCount: number;
   truncatedTabCount?: number;
+  limitReachedPinned?: boolean;
 }
 
 export interface RestoreSavedSessionResult {
@@ -413,6 +415,7 @@ export type ExtensionMessage =
       lazyRestore?: boolean;
     }
   | { type: 'RENAME_SAVED_SESSION'; sessionId: string; title: string }
+  | { type: 'SET_SAVED_SESSION_PINNED'; sessionId: string; pinned: boolean }
   | { type: 'DELETE_SAVED_SESSION'; sessionId: string }
   | { type: 'DELETE_SAVED_SESSIONS'; sessionIds: string[] }
   | { type: 'REINSERT_SAVED_SESSION'; session: SavedSession }
