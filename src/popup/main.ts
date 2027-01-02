@@ -658,6 +658,10 @@ async function handleRestoreSavedSession(
 }
 
 async function handleTogglePinSavedSession(sessionId: string, pinned: boolean): Promise<void> {
+  const shouldRestoreFocus =
+    ui.view === 'saved' &&
+    ui.savedSubView === 'sessions' &&
+    shell.contentPanel.contains(document.activeElement);
   await runAction(
     () =>
       sendExtensionMessage<SavedSession | null>({
@@ -678,17 +682,12 @@ async function handleTogglePinSavedSession(sessionId: string, pinned: boolean): 
     },
     t('error.pinSession')
   );
-  if (ui.view === 'saved' && ui.savedSubView === 'sessions') {
-    const pinBtn = shell.contentPanel.querySelector<HTMLElement>(
-      `[data-saved-action="pin"][data-session-id="${CSS.escape(sessionId)}"]`
-    );
-    if (
-      pinBtn &&
-      document.activeElement !== pinBtn &&
-      !shell.contentPanel.contains(document.activeElement)
-    ) {
-      pinBtn.focus({ preventScroll: true });
-    }
+  if (shouldRestoreFocus && ui.view === 'saved' && ui.savedSubView === 'sessions') {
+    shell.contentPanel
+      .querySelector<HTMLElement>(
+        `[data-saved-action="pin"][data-session-id="${CSS.escape(sessionId)}"]`
+      )
+      ?.focus({ preventScroll: true });
   }
 }
 
