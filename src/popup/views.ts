@@ -157,6 +157,9 @@ export interface PopupRenderCallbacks extends CommandActions {
   onToggleLazyRestore: (enabled: boolean) => void;
   onToggleWindowCollapse: (windowId: number) => void;
   onToggleGroupCollapse: (groupId: number) => void;
+  onUpdateWindowRenameDraft: (draft: string) => void;
+  onCommitRenameWindow: (windowId: number, nextName: string) => void;
+  onCancelRenameWindow: () => void;
 }
 
 function buildKbdHintsContent(): HTMLElement[] {
@@ -819,13 +822,6 @@ export function renderHeaderActions(
   shell.headerRight.replaceChildren(...children);
 }
 
-function buildWindowSectionHeader(heading: string, actions?: HTMLElement | null): HTMLElement {
-  return el('div', { className: 'section-header' }, [
-    el('h2', { className: 'section-header__title', text: heading }),
-    actions ?? null,
-  ]);
-}
-
 function buildGroupingActions(
   ui: UiState,
   data: PopupStatePayload,
@@ -891,6 +887,7 @@ interface SavedRowFocus {
   savedAction?: string;
   allAction?: string;
   allWindowToggle?: string;
+  allWindowRename?: string;
   allGroupToggle?: string;
   allGroupSleep?: string;
   dupAction?: string;
@@ -919,6 +916,13 @@ function captureRowFocus(contentPanel: HTMLElement): SavedRowFocus | null {
     return {
       allWindowToggle,
       selector: `[data-all-window-toggle="${CSS.escape(allWindowToggle)}"]`,
+    };
+  }
+  const allWindowRename = active.dataset.allWindowRename;
+  if (allWindowRename) {
+    return {
+      allWindowRename,
+      selector: `[data-all-window-rename="${CSS.escape(allWindowRename)}"]`,
     };
   }
   const allGroupToggle = active.dataset.allGroupToggle;
@@ -1064,6 +1068,7 @@ function restoreRowFocus(contentPanel: HTMLElement, saved: SavedRowFocus | null)
   }
   if (
     saved.allWindowToggle ||
+    saved.allWindowRename ||
     saved.allGroupToggle ||
     saved.allAction ||
     saved.dupAction ||
@@ -1114,7 +1119,7 @@ function replaceContentNodes(shell: PopupShell, ui: UiState, nodes: Node[]): voi
   const activeEl = document.activeElement;
   const hadRenameFocus =
     activeEl instanceof HTMLElement &&
-    activeEl.matches('.saved-card__title-input') &&
+    activeEl.matches('.saved-card__title-input, .window-header__title-input') &&
     shell.contentPanel.contains(activeEl);
   const hadContentFocus =
     !hadRenameFocus && activeEl instanceof HTMLElement && shell.contentPanel.contains(activeEl);
@@ -1293,7 +1298,12 @@ export function renderContent(
   const now = Date.now();
   const parsed = precomputedParsed ?? parseSearchQuery(getTabSearchQuery(ui.query));
   const showWindowBadge = data.settings.scope === 'all-windows';
-  const windowLabels = buildWindowLabelMap(data.allTabs, data.currentWindowId);
+  const windowLabels = buildWindowLabelMap(
+    data.allTabs,
+    data.currentWindowId,
+    undefined,
+    data.windowNames
+  );
   const hasQuery = parsed.filters.length > 0 || parsed.textQuery.tokens.length > 0;
   const dupCountMap = buildDuplicateCountByTabId(effectiveGroups);
 
@@ -1703,29 +1713,31 @@ export function renderContent(
     const isCurrentWindow = section.windowId === data.currentWindowId;
     const isWindowCollapsed =
       showWindowHeaders && !hasQuery && ui.collapsedWindowIds.has(section.windowId);
+    const hasCustomName = Boolean(data.windowNames?.[section.windowId]);
+    const winLabel =
+      windowLabels.get(section.windowId) ??
+      (isCurrentWindow ? t('window.current') : t('window.generic'));
 
-    if (showWindowHeaders) {
-      const winLabel = isCurrentWindow
-        ? t('window.current')
-        : (windowLabels.get(section.windowId) ?? t('window.generic'));
-      sectionNodes.push(
-        createCollapsibleWindowHeader({
-          windowId: section.windowId,
-          label: winLabel,
-          count: section.matches.length,
-          collapsed: isWindowCollapsed,
-          actions: isCurrentWindow ? currentWindowActions : null,
-          onToggle: callbacks.onToggleWindowCollapse,
-        })
-      );
-    } else if (currentWindowActions) {
-      sectionNodes.push(
-        buildWindowSectionHeader(
-          t('window.currentHeading', { count: section.matches.length }),
-          currentWindowActions
-        )
-      );
-    }
+    sectionNodes.push(
+      createCollapsibleWindowHeader({
+        windowId: section.windowId,
+        label: winLabel,
+        count: section.matches.length,
+        collapsed: isWindowCollapsed,
+        collapsible: showWindowHeaders,
+        isCurrentWindow,
+        hasCustomName,
+        isEditing: ui.editingWindowId === section.windowId,
+        editingDraft: ui.editingWindowDraft,
+        busy: ui.busy,
+        actions: isCurrentWindow ? currentWindowActions : null,
+        onToggle: callbacks.onToggleWindowCollapse,
+        onStartRenameWindow: callbacks.onStartRenameWindow,
+        onUpdateRenameDraft: callbacks.onUpdateWindowRenameDraft,
+        onCommitRenameWindow: callbacks.onCommitRenameWindow,
+        onCancelRenameWindow: callbacks.onCancelRenameWindow,
+      })
+    );
 
     if (isWindowCollapsed) continue;
 

@@ -1859,11 +1859,75 @@ html.density-compact .snapshot-window__header {
 }
 
 /* Collapsible Window & Chrome Tab Group Headers (All view) */
+.collapsible-header__lead {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
 .collapsible-header__heading {
   display: flex;
   align-items: center;
   min-width: 0;
-  flex: 1 1 auto;
+  flex: 0 1 auto;
+}
+
+.collapsible-header__static {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.window-header__title-input {
+  flex: 1;
+  min-width: 0;
+  padding: 2px 7px;
+  border: 1px solid var(--control-border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+.window-header__title-input:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: -1px;
+}
+
+.window-header__rename {
+  opacity: 0.72;
+  flex-shrink: 0;
+}
+
+.window-header__rename:hover:not(:disabled),
+.window-header__rename:focus-visible {
+  opacity: 1;
+}
+
+.window-header__current-pill {
+  flex-shrink: 0;
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+.tab-row__meta-item--window {
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: inline-block;
+  vertical-align: bottom;
 }
 
 .collapsible-header__toggle {
@@ -2131,5 +2195,9 @@ html.density-compact .snapshot-window__header {
     border: 1px solid Highlight;
     background: Highlight;
     color: HighlightText;
+  }
+
+  .window-header__title-input {
+    border-color: CanvasText;
   }
 }

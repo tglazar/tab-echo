@@ -3,6 +3,7 @@ import {
   normalizeSessionTitle,
   pruneUnusedSessionGroups,
 } from './sessions';
+import { normalizeWindowName } from './window-names';
 import {
   MAX_AUTO_SNAPSHOTS_LIMIT,
   MAX_SESSION_TITLE_LEN,
@@ -68,7 +69,8 @@ export function computeAutoSnapshotSignature(windows: readonly AutoSnapshotWindo
       return [tab.url.trim(), pinned, groupMeta];
     });
 
-    return JSON.stringify(tabEntries);
+    const customName = normalizeWindowName(win.customName);
+    return customName ? JSON.stringify([customName, tabEntries]) : JSON.stringify(tabEntries);
   });
 
   windowSignatures.sort();
@@ -160,9 +162,11 @@ export function normalizeAutoSnapshots(
       if (validTabs.length === 0) continue;
 
       const prunedGroups = pruneUnusedSessionGroups(validTabs, normalizedGroups);
+      const customName = normalizeWindowName(win.customName);
       validWindows.push({
         tabs: validTabs,
         ...(prunedGroups ? { groups: prunedGroups } : {}),
+        ...(customName ? { customName } : {}),
       });
     }
 
@@ -232,7 +236,7 @@ export function autoSnapshotWindowToSavedSession(
       title = baseTitle;
     }
   } else {
-    title = windowCount > 1 ? `Window ${windowIndex + 1}` : 'Snapshot';
+    title = win.customName || (windowCount > 1 ? `Window ${windowIndex + 1}` : 'Snapshot');
   }
 
   const groups =

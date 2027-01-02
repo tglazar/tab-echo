@@ -1072,4 +1072,32 @@ describe('auto-snapshots multi-window restore and promote', () => {
       });
     }
   });
+
+  it('applies snapshot window customName to newly created normal windows on restore', async () => {
+    const { state } = setupMockChrome();
+    const snapshot = makeSnapshot('snap-named-restore', [
+      {
+        customName: 'Research Hub',
+        tabs: [{ id: 'rn-0', url: 'https://research.example/', pinned: false }],
+      },
+    ]);
+    state.local[LOCAL_AUTO_SNAPSHOTS_KEY] = [snapshot];
+
+    const res = await restoreAutoSnapshot({
+      snapshotId: snapshot.id,
+      windowIndex: 0,
+      target: 'new-window',
+      skipAlreadyOpen: false,
+    });
+    expect(res.windowsCreated).toBe(1);
+    const createdId = state.createdWindows[0]?.id;
+    expect(createdId).toBeDefined();
+    expect(state.session['tabecho_window_names_v1']).toEqual([
+      expect.objectContaining({
+        windowId: createdId,
+        name: 'Research Hub',
+        incognito: false,
+      }),
+    ]);
+  });
 });

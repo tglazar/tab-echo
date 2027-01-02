@@ -90,6 +90,8 @@ export interface CommandActions {
   onSaveAndCloseSelected: () => void;
   onSaveWindowSession: (windowId?: number) => void;
   onTogglePinSavedSession: (sessionId: string, pinned: boolean) => void;
+  onStartRenameWindow: (windowId: number) => void;
+  onClearWindowName: (windowId: number) => void;
   onDiscardSelected: () => void;
   onDiscardInactiveTabs: (windowId?: number) => void;
   onOpenStalePreset: (days?: StaleThresholdDays) => void;
@@ -204,6 +206,8 @@ export function buildCommands(ctx: CommandContext): CommandItem[] {
   const saveableWindowTabCount = windowTabs.filter(
     (tab) => tab.incognito !== true && !isOptionsPageUrl(tab.url) && isSavableTabUrl(tab.url)
   ).length;
+  const currentWindowCustomName =
+    targetWindowId !== undefined ? data.windowNames?.[targetWindowId] : undefined;
   const now = Date.now();
   const staleThresholdDays = ctx.staleThresholdDays ?? DEFAULT_STALE_THRESHOLD_DAYS;
   const staleTabsForThreshold = getStaleTabs(data.allTabs, staleThresholdDays, now);
@@ -1146,6 +1150,49 @@ export function buildCommands(ctx: CommandContext): CommandItem[] {
       disabled: saveableWindowTabCount === 0 || busy,
       disabledReason: busy ? busyReason : t('cmd.saveWindowSession.empty'),
       run: () => ctx.onSaveWindowSession(targetWindowId),
+    },
+    {
+      id: 'rename-current-window',
+      label: t('cmd.renameWindow.label'),
+      description: currentWindowCustomName
+        ? t('cmd.renameWindow.descNamed', { name: currentWindowCustomName })
+        : t('cmd.renameWindow.desc'),
+      keywords: [
+        'window',
+        'name',
+        'rename',
+        'label',
+        'title',
+        'okno',
+        'nazwa',
+        'nazwij',
+        'zmień',
+        'etykieta',
+      ],
+      icon: 'pencil',
+      disabled: targetWindowId === undefined || busy,
+      disabledReason: busy ? busyReason : t('cmd.reason.noWindow'),
+      run: () => {
+        if (targetWindowId !== undefined) {
+          ctx.onStartRenameWindow(targetWindowId);
+        }
+      },
+    },
+    {
+      id: 'clear-window-name',
+      label: t('cmd.clearWindowName.label'),
+      description: currentWindowCustomName
+        ? t('cmd.clearWindowName.desc', { name: currentWindowCustomName })
+        : t('cmd.clearWindowName.empty'),
+      keywords: ['window', 'name', 'clear', 'remove', 'reset', 'okno', 'nazwa', 'usuń', 'wyczyść'],
+      icon: 'x',
+      disabled: targetWindowId === undefined || !currentWindowCustomName || busy,
+      disabledReason: busy ? busyReason : t('cmd.clearWindowName.empty'),
+      run: () => {
+        if (targetWindowId !== undefined && currentWindowCustomName) {
+          ctx.onClearWindowName(targetWindowId);
+        }
+      },
     },
     {
       id: 'pin-latest-session',

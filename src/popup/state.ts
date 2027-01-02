@@ -101,6 +101,8 @@ export interface UiState {
   snapshotsExpandInitialized: boolean;
   editingSessionId: string | null;
   editingSessionDraft: string;
+  editingWindowId: number | null;
+  editingWindowDraft: string;
   collapsedWindowIds: Set<number>;
   collapsedTabGroupIds: Set<number>;
 }
@@ -124,6 +126,8 @@ export function createInitialUiState(): UiState {
     snapshotsExpandInitialized: false,
     editingSessionId: null,
     editingSessionDraft: '',
+    editingWindowId: null,
+    editingWindowDraft: '',
     collapsedWindowIds: new Set(),
     collapsedTabGroupIds: new Set(),
   };

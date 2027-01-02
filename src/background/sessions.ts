@@ -25,6 +25,7 @@ import {
   type TabSnapshot,
 } from '../shared/types';
 import { isSavableTabUrl } from '../shared/url-normalizer';
+import { normalizeWindowName } from '../shared/window-names';
 import { refreshBadge } from './badge';
 import { executeRestorePlan, resolveNormalTargetWindowId } from './restore-tabs';
 
@@ -267,13 +268,18 @@ export async function restoreSavedSession(
     ? undefined
     : await resolveNormalTargetWindowId(options?.windowId);
 
+  const openInNewWindow = Boolean(options?.openInNewWindow) || targetWindowId === undefined;
+  const restoredWindowName =
+    openInNewWindow && options?.tabIds === undefined ? normalizeWindowName(session.title) : '';
+
   const result = await executeRestorePlan({
     windows: [
       {
         tabs: tabsToOpen,
         groups: session.groups,
         targetWindowId,
-        openInNewWindow: Boolean(options?.openInNewWindow) || targetWindowId === undefined,
+        openInNewWindow,
+        ...(restoredWindowName ? { windowName: restoredWindowName } : {}),
       },
     ],
     skipAlreadyOpen,

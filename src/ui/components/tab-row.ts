@@ -201,7 +201,8 @@ export function createTabRow(options: TabRowOptions): HTMLElement {
   if (options.windowLabel) {
     metaItems.push(
       el('span', {
-        className: 'tab-row__meta-item',
+        className: 'tab-row__meta-item tab-row__meta-item--window',
+        title: options.windowLabel,
         text: options.windowLabel,
       })
     );

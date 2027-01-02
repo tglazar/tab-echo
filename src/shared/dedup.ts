@@ -397,7 +397,8 @@ export function getKeeperReasonLabel(
 export function buildWindowLabelMap(
   tabs: TabSnapshot[],
   currentWindowId: number,
-  locale?: ResolvedLocale
+  locale?: ResolvedLocale,
+  windowNames?: Readonly<Record<number, string>>
 ): Map<number, string> {
   const uniqueIds = Array.from(new Set(tabs.map((tab) => tab.windowId))).sort((a, b) => a - b);
   const map = new Map<number, string>();
@@ -405,10 +406,11 @@ export function buildWindowLabelMap(
 
   let nextNumber = hasCurrent ? 2 : 1;
   for (const id of uniqueIds) {
+    const customName = windowNames?.[id]?.trim();
     if (hasCurrent && id === currentWindowId) {
-      map.set(id, t('window.current', undefined, locale));
+      map.set(id, customName || t('window.current', undefined, locale));
     } else {
-      map.set(id, t('window.numbered', { index: nextNumber }, locale));
+      map.set(id, customName || t('window.numbered', { index: nextNumber }, locale));
       nextNumber += 1;
     }
   }

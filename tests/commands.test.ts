@@ -121,6 +121,8 @@ function makeContext(overrides?: Partial<CommandContext>): CommandContext {
     onSaveAndCloseSelected: vi.fn(),
     onSaveWindowSession: vi.fn(),
     onTogglePinSavedSession: vi.fn(),
+    onStartRenameWindow: vi.fn(),
+    onClearWindowName: vi.fn(),
     onDiscardSelected: vi.fn(),
     onDiscardInactiveTabs: vi.fn(),
     onOpenStalePreset: vi.fn(),
@@ -1162,5 +1164,30 @@ describe('command palette selection integration & keyboard guards', () => {
     expect(unpinCmd?.label).toBe('Unpin latest saved session');
     unpinCmd?.run();
     expect(onTogglePinSavedSession).toHaveBeenCalledWith('newest-unpinned', false);
+  });
+
+  it('exposes rename-current-window and clear-window-name commands with state guards', () => {
+    setLocale('en');
+    const onStartRenameWindow = vi.fn();
+    const onClearWindowName = vi.fn();
+
+    const unnamedCtx = makeContext({ onStartRenameWindow, onClearWindowName });
+    const unnamedCmds = buildCommands(unnamedCtx);
+    const renameCmd = unnamedCmds.find((c) => c.id === 'rename-current-window');
+    const clearUnnamedCmd = unnamedCmds.find((c) => c.id === 'clear-window-name');
+    expect(renameCmd?.disabled).toBe(false);
+    expect(clearUnnamedCmd?.disabled).toBe(true);
+    renameCmd?.run();
+    expect(onStartRenameWindow).toHaveBeenCalledWith(1);
+
+    const namedCtx = makeContext({ onStartRenameWindow, onClearWindowName });
+    namedCtx.data.windowNames = { 1: 'Sprint Review' };
+    const namedCmds = buildCommands(namedCtx);
+    const renameNamed = namedCmds.find((c) => c.id === 'rename-current-window');
+    const clearNamed = namedCmds.find((c) => c.id === 'clear-window-name');
+    expect(renameNamed?.description).toContain('Sprint Review');
+    expect(clearNamed?.disabled).toBe(false);
+    clearNamed?.run();
+    expect(onClearWindowName).toHaveBeenCalledWith(1);
   });
 });

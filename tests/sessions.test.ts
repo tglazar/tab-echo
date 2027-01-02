@@ -175,6 +175,7 @@ describe('saved sessions persistence & restore', () => {
   let windowsList: chrome.windows.Window[];
   let localSetMock: ReturnType<typeof vi.fn>;
   let localRemoveMock: ReturnType<typeof vi.fn>;
+  let sessionSetMock: ReturnType<typeof vi.fn>;
   let removeTabsMock: ReturnType<typeof vi.fn>;
   let tabUpdateMock: ReturnType<typeof vi.fn>;
   let windowCreateMock: ReturnType<typeof vi.fn>;
@@ -203,6 +204,7 @@ describe('saved sessions persistence & restore', () => {
         delete localStore[k];
       }
     });
+    sessionSetMock = vi.fn(async () => {});
     removeTabsMock = vi.fn(async (ids: number | number[]) => {
       removedIds.push(...(Array.isArray(ids) ? ids : [ids]));
     });
@@ -230,7 +232,7 @@ describe('saved sessions persistence & restore', () => {
         },
         session: {
           get: vi.fn(async () => ({})),
-          set: vi.fn(async () => {}),
+          set: sessionSetMock,
           remove: vi.fn(async () => {}),
         },
         sync: {
@@ -1471,5 +1473,28 @@ describe('saved sessions persistence & restore', () => {
     const stored = await getSavedSessions();
     expect(stored[0]?.id).toBe('s-pinned-undo');
     expect(stored[0]?.pinned).toBe(true);
+  });
+
+  it('sets custom window name to session title when restoring a full session in a new window', async () => {
+    const session: SavedSession = {
+      id: 's-named-win',
+      title: 'Design Sprint',
+      createdAt: 5000,
+      updatedAt: 5000,
+      tabs: [{ id: 'nw1', url: 'https://design.example/', pinned: false }],
+    };
+    localStore[LOCAL_SAVED_SESSIONS_KEY] = [session];
+
+    const res = await restoreSavedSession(session.id, { openInNewWindow: true });
+    expect(res.restoredCount).toBe(1);
+    expect(sessionSetMock).toHaveBeenCalledWith({
+      tabecho_window_names_v1: [
+        expect.objectContaining({
+          windowId: 99,
+          name: 'Design Sprint',
+          incognito: false,
+        }),
+      ],
+    });
   });
 });

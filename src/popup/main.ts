@@ -34,6 +34,7 @@ import {
   MAX_TABS_PER_SESSION,
   SESSION_IGNORED_GROUPS_KEY,
   SESSION_UNDO_KEY,
+  SESSION_WINDOW_NAMES_KEY,
   WINDOW_ID_NONE,
   type AutoSnapshot,
   type CaptureAutoSnapshotResult,
@@ -59,6 +60,7 @@ import {
   type RestoreSavedSessionResult,
   type SaveSessionResult,
   type SavedSession,
+  type SetWindowNameResult,
   type TabEchoSettings,
   type TabSnapshot,
   type ThemeMode,
@@ -81,6 +83,7 @@ import {
   runSavedSessionsExport,
 } from '../ui/session-io';
 import { formatExactDateTime } from '../ui/time';
+import { normalizeWindowName } from '../shared/window-names';
 import {
   applyDensity,
   applyTheme,
@@ -311,6 +314,14 @@ const callbacks: PopupRenderCallbacks = {
     else ui.collapsedWindowIds.add(windowId);
     render();
   },
+  onStartRenameWindow: (windowId) => startRenameWindow(windowId),
+  onUpdateWindowRenameDraft: (draft) => {
+    ui.editingWindowDraft = draft;
+  },
+  onCommitRenameWindow: (windowId, nextName) =>
+    void handleSetWindowName(windowId, nextName, { restoreFocus: true }),
+  onCancelRenameWindow: () => cancelRenameWindow(),
+  onClearWindowName: (windowId) => void handleSetWindowName(windowId, '', { restoreFocus: false }),
   onToggleGroupCollapse: (groupId) => {
     if (ui.collapsedTabGroupIds.has(groupId)) ui.collapsedTabGroupIds.delete(groupId);
     else ui.collapsedTabGroupIds.add(groupId);
@@ -546,6 +557,89 @@ function cancelRenameSession(): void {
     )
     ?.focus({ preventScroll: true });
   flushPendingLiveRefresh();
+}
+
+function startRenameWindow(windowId: number): void {
+  if (ui.busy) return;
+  ui.view = 'all';
+  if (ui.query.length > 0) {
+    ui.prePaletteQuery = null;
+    ui.query = '';
+    shell.searchInput.value = '';
+    syncSearchDecorations(shell, '');
+  }
+  ui.collapsedWindowIds.delete(windowId);
+  ui.editingSessionId = null;
+  ui.editingSessionDraft = '';
+  ui.editingWindowId = windowId;
+  ui.editingWindowDraft = ui.data?.windowNames?.[windowId] ?? '';
+  render();
+  const input = shell.contentPanel.querySelector<HTMLInputElement>(
+    `[data-rename-window-id="${CSS.escape(String(windowId))}"]`
+  );
+  if (input) {
+    input.focus({ preventScroll: true });
+    input.select();
+  }
+}
+
+function cancelRenameWindow(): void {
+  const windowId = ui.editingWindowId;
+  if (windowId === null) return;
+  ui.editingWindowId = null;
+  ui.editingWindowDraft = '';
+  render();
+  shell.contentPanel
+    .querySelector<HTMLElement>(`[data-all-window-rename="${CSS.escape(String(windowId))}"]`)
+    ?.focus({ preventScroll: true });
+  flushPendingLiveRefresh();
+}
+
+async function handleSetWindowName(
+  windowId: number,
+  rawName: string,
+  options?: { restoreFocus?: boolean }
+): Promise<void> {
+  const next = normalizeWindowName(rawName);
+  const prev = ui.data?.windowNames?.[windowId] ?? '';
+  ui.editingWindowId = null;
+  ui.editingWindowDraft = '';
+
+  if (next === prev) {
+    render();
+    if (options?.restoreFocus) {
+      shell.contentPanel
+        .querySelector<HTMLElement>(`[data-all-window-rename="${CSS.escape(String(windowId))}"]`)
+        ?.focus({ preventScroll: true });
+    }
+    flushPendingLiveRefresh();
+    return;
+  }
+
+  await runAction(
+    () =>
+      sendExtensionMessage<SetWindowNameResult>({
+        type: 'SET_WINDOW_NAME',
+        windowId,
+        name: next,
+      }),
+    (res) => {
+      if (res.name) {
+        toast.show(t('toast.renamedWindow', { name: res.name }), 'success', 1800);
+      } else if (!next) {
+        toast.show(t('toast.clearedWindowName'), 'info', 1800);
+      } else {
+        toast.show(t('error.renameWindow'), 'error', 2200);
+      }
+    },
+    t('error.renameWindow')
+  );
+
+  if (options?.restoreFocus && ui.view === 'all') {
+    shell.contentPanel
+      .querySelector<HTMLElement>(`[data-all-window-rename="${CSS.escape(String(windowId))}"]`)
+      ?.focus({ preventScroll: true });
+  }
 }
 
 async function handleSaveWindowSession(windowId?: number): Promise<void> {
@@ -1124,6 +1218,8 @@ function switchSavedSubView(next: SavedSubView, focusTabButton = false): void {
   ui.focusedRowIndex = -1;
   ui.editingSessionId = null;
   ui.editingSessionDraft = '';
+  ui.editingWindowId = null;
+  ui.editingWindowDraft = '';
   resetClearSnapshotsConfirmTimer();
   ui.confirmClearSnapshots = false;
   render();
@@ -1590,6 +1686,8 @@ function handleOpenStalePreset(days: StaleThresholdDays = DEFAULT_STALE_THRESHOL
   ui.focusedRowIndex = -1;
   ui.editingSessionId = null;
   ui.editingSessionDraft = '';
+  ui.editingWindowId = null;
+  ui.editingWindowDraft = '';
   resetClearHistoryConfirmTimer();
   ui.confirmClearHistory = false;
   resetClearSnapshotsConfirmTimer();
@@ -1955,6 +2053,8 @@ function applySearchFilter(filterToken: string): void {
   ui.focusedRowIndex = -1;
   ui.editingSessionId = null;
   ui.editingSessionDraft = '';
+  ui.editingWindowId = null;
+  ui.editingWindowDraft = '';
   resetClearHistoryConfirmTimer();
   ui.confirmClearHistory = false;
   resetClearSnapshotsConfirmTimer();
@@ -2068,10 +2168,12 @@ function handleExecuteCommand(command: CommandItem): void {
     if (renderCount === prevRenderCount && ui.data) {
       renderContent(shell, ui, ui.data, getEffectiveGroups(ui.data, ui.keeperOverrides), callbacks);
     }
-    shell.searchInput.focus();
-    const len = shell.searchInput.value.length;
-    if (len > 0) {
-      shell.searchInput.setSelectionRange(len, len);
+    if (ui.editingWindowId === null && ui.editingSessionId === null) {
+      shell.searchInput.focus();
+      const len = shell.searchInput.value.length;
+      if (len > 0) {
+        shell.searchInput.setSelectionRange(len, len);
+      }
     }
   }
 }
@@ -2128,6 +2230,8 @@ function switchView(next: ActiveView, focusTabButton = false): void {
   ui.focusedRowIndex = -1;
   ui.editingSessionId = null;
   ui.editingSessionDraft = '';
+  ui.editingWindowId = null;
+  ui.editingWindowDraft = '';
   resetClearHistoryConfirmTimer();
   ui.confirmClearHistory = false;
   resetClearSnapshotsConfirmTimer();
@@ -2157,6 +2261,8 @@ shell.searchInput.addEventListener('input', () => {
   ui.focusedRowIndex = -1;
   ui.editingSessionId = null;
   ui.editingSessionDraft = '';
+  ui.editingWindowId = null;
+  ui.editingWindowDraft = '';
   if (ui.confirmClearHistory) {
     resetClearHistoryConfirmTimer();
     ui.confirmClearHistory = false;
@@ -2208,6 +2314,7 @@ bindKeyboardShortcuts({
   onCancelClearHistory: () => cancelClearHistoryConfirm(true),
   onCancelClearSnapshots: () => cancelClearSnapshotsConfirm(true),
   onCancelRenameSession: () => cancelRenameSession(),
+  onCancelRenameWindow: () => cancelRenameWindow(),
 });
 
 subscribeExternalLanguageChanges((language) => {
@@ -2237,7 +2344,8 @@ let liveRefreshTimer: number | undefined;
 let pendingLiveRefresh = false;
 
 function flushPendingLiveRefresh(): void {
-  if (!pendingLiveRefresh || ui.busy || ui.editingSessionId !== null) return;
+  if (!pendingLiveRefresh || ui.busy || ui.editingSessionId !== null || ui.editingWindowId !== null)
+    return;
   pendingLiveRefresh = false;
   void refreshState();
 }
@@ -2248,7 +2356,7 @@ function scheduleLiveRefresh(): void {
   }
   liveRefreshTimer = window.setTimeout(() => {
     liveRefreshTimer = undefined;
-    if (ui.busy || ui.editingSessionId !== null) {
+    if (ui.busy || ui.editingSessionId !== null || ui.editingWindowId !== null) {
       pendingLiveRefresh = true;
       return;
     }
@@ -2296,7 +2404,9 @@ if (chrome.storage?.onChanged) {
     if (
       areaName === 'sync' ||
       (areaName === 'session' &&
-        (changes[SESSION_UNDO_KEY] || changes[SESSION_IGNORED_GROUPS_KEY])) ||
+        (changes[SESSION_UNDO_KEY] ||
+          changes[SESSION_IGNORED_GROUPS_KEY] ||
+          changes[SESSION_WINDOW_NAMES_KEY])) ||
       (areaName === 'local' &&
         (changes[LOCAL_SAVED_SESSIONS_KEY] || changes[LOCAL_AUTO_SNAPSHOTS_KEY]))
     ) {

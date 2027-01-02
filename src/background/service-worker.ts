@@ -86,6 +86,7 @@ import {
   recordUndoBatch,
   restoreClosedTabs,
 } from './undo';
+import { removeWindowName, setWindowName } from './window-names';
 
 let suppressNextSyncChange = false;
 
@@ -362,6 +363,10 @@ async function handleMessage(message: ExtensionMessage): Promise<ExtensionRespon
       await switchToTab(message.tabId, message.windowId);
       return { ok: true, data: null };
     }
+    case 'SET_WINDOW_NAME': {
+      const data = await setWindowName(message.windowId, message.name);
+      return { ok: true, data };
+    }
     case 'GROUP_BY_DOMAIN': {
       const data = await groupTabsByDomain(message.windowId);
       await refreshBadge(true);
@@ -502,6 +507,10 @@ chrome.windows.onFocusChanged.addListener((windowId) => {
   if (windowId !== chrome.windows.WINDOW_ID_NONE) {
     scheduleBadgeRefresh();
   }
+});
+
+chrome.windows.onRemoved?.addListener((windowId) => {
+  void removeWindowName(windowId);
 });
 
 chrome.storage.onChanged.addListener((changes, areaName) => {

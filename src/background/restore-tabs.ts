@@ -7,9 +7,11 @@ import {
   type TabSnapshot,
 } from '../shared/types';
 import { normalizeTabUrl } from '../shared/url-normalizer';
+import { normalizeWindowName } from '../shared/window-names';
 import { invalidatePopupCache } from './cache';
 import { getFocusedWindowId, queryTabSnapshots } from './snapshots';
 import { markRestoredTab, withRestoringGuard } from './undo';
+import { setWindowName } from './window-names';
 
 export interface RestoreWindowPlan {
   tabs: readonly SavedSessionTab[];
@@ -17,6 +19,7 @@ export interface RestoreWindowPlan {
   targetWindowId?: number;
   openInNewWindow: boolean;
   activateSingle?: boolean;
+  windowName?: string;
 }
 
 export interface ExecuteRestorePlanOptions {
@@ -39,6 +42,7 @@ export interface ExecuteRestorePlanResult {
   focusedExisting: boolean;
   allAlreadyOpen: boolean;
   windowsCreated: number;
+  createdWindowIds?: number[];
 }
 
 interface CreatedTabEntry {
@@ -61,6 +65,7 @@ interface ResolvedWindowPlan {
   targetWindowId?: number;
   openInNewWindow: boolean;
   activateSingle: boolean;
+  windowName?: string;
 }
 
 export async function resolveNormalTargetWindowId(
@@ -122,6 +127,7 @@ export async function executeRestorePlan(
     targetWindowId: plan.targetWindowId,
     openInNewWindow: plan.openInNewWindow || plan.targetWindowId === undefined,
     activateSingle: Boolean(plan.activateSingle),
+    ...(plan.windowName ? { windowName: plan.windowName } : {}),
   }));
 
   if (options.skipAlreadyOpen) {
@@ -245,10 +251,21 @@ export async function executeRestorePlan(
   let restoredCount = 0;
   let discardedCount = 0;
   let windowsCreated = 0;
+  const createdWindowIds: number[] = [];
 
   // Step 1: guard against autoDedup for the entire multi-window restore lifecycle.
   await withRestoringGuard(async () => {
     const createdBuckets: CreatedWindowBucket[] = [];
+
+    const applyCreatedWindowName = async (windowId: number, rawName?: string) => {
+      const normalizedName = normalizeWindowName(rawName);
+      if (!normalizedName) return;
+      try {
+        await setWindowName(windowId, normalizedName, { incognito: false });
+      } catch {
+        // Naming a newly created window must never break tab restoration.
+      }
+    };
 
     const recordCreated = (
       bucket: CreatedWindowBucket,
@@ -319,6 +336,8 @@ export async function executeRestorePlan(
         let bucket: CreatedWindowBucket | undefined;
         if (createdWin?.id !== undefined) {
           windowsCreated += 1;
+          createdWindowIds.push(createdWin.id);
+          await applyCreatedWindowName(createdWin.id, plan.windowName);
           bucket = {
             windowId: createdWin.id,
             entries: [],
@@ -364,6 +383,8 @@ export async function executeRestorePlan(
         await createInWindow(bucket, plan.tabs, true);
         if (restoredCount > countBefore) {
           windowsCreated += 1;
+          createdWindowIds.push(fallbackWin.id);
+          await applyCreatedWindowName(fallbackWin.id, plan.windowName);
           if (starterTabId !== undefined) {
             try {
               await chrome.tabs.remove(starterTabId);
@@ -492,5 +513,6 @@ export async function executeRestorePlan(
     focusedExisting: false,
     allAlreadyOpen: false,
     windowsCreated,
+    ...(createdWindowIds.length > 0 ? { createdWindowIds } : {}),
   };
 }
