@@ -1,5 +1,38 @@
 # Changelog
 
+## [0.9.0](https://github.com/tglazar/tab-echo/compare/v0.8.0...v0.9.0) (2027-01-02)
+
+
+### Features
+
+* **bulk:** add move selected tabs to existing group or new window ([#56](https://github.com/tglazar/tab-echo/issues/56)) ([22bd505](https://github.com/tglazar/tab-echo/commit/22bd50551fc4238696123fd4abc92bcdc70dad70))
+* **options:** add live URL normalizer tester and sticky table of contents ([#37](https://github.com/tglazar/tab-echo/issues/37)) ([fb8487a](https://github.com/tglazar/tab-echo/commit/fb8487ad835f71191c31cf2f0dec24905f6afffc))
+* **sessions:** add replace window with session action and undo ([#55](https://github.com/tglazar/tab-echo/issues/55)) ([f825325](https://github.com/tglazar/tab-echo/commit/f825325d6fe3bef2240dfb565722db408eeba6ee))
+* **sessions:** allow pinning saved sessions with eviction protection ([#53](https://github.com/tglazar/tab-echo/issues/53)) ([ff77212](https://github.com/tglazar/tab-echo/commit/ff77212c2b6c4193f974d70f848895240dd5a890))
+* **snapshots:** add crash backup UI, command palette actions, and EN/PL i18n ([#50](https://github.com/tglazar/tab-echo/issues/50)) ([4779e9e](https://github.com/tglazar/tab-echo/commit/4779e9ead19b88bdc468dd53153cfdc6f86420fd))
+* **snapshots:** add Options settings, JSON export, and privacy docs ([#51](https://github.com/tglazar/tab-echo/issues/51)) ([8e7cd3a](https://github.com/tglazar/tab-echo/commit/8e7cd3a03385abb5edfec2a78a438e0a619c5286))
+* **snapshots:** add periodic local crash backup core ([#48](https://github.com/tglazar/tab-echo/issues/48)) ([dfbd8ae](https://github.com/tglazar/tab-echo/commit/dfbd8ae2e988a8038b4bd79e9aadfa8705a83f38))
+* **snapshots:** add shared multi-window restore engine and session promote ([#49](https://github.com/tglazar/tab-echo/issues/49)) ([db188d1](https://github.com/tglazar/tab-echo/commit/db188d17f02c0ceb592b6c8e1fa385d319bbb26a))
+* **tabs:** add domain, title, and recency sorting for windows and groups with undo ([#57](https://github.com/tglazar/tab-echo/issues/57)) ([09caeec](https://github.com/tglazar/tab-echo/commit/09caeec66dbf67a78d234f99551f8ab5347aa9b9))
+* **ui:** add collapsible window/tab groups, calmer stale toolbar, and side-panel kbd hints ([#41](https://github.com/tglazar/tab-echo/issues/41)) ([f180908](https://github.com/tglazar/tab-echo/commit/f18090820c9fb9cf10bc5666574eaa21ff3fb2e2))
+* **ui:** add drag-to-select across tab checkboxes and instant uncheck ([#47](https://github.com/tglazar/tab-echo/issues/47)) ([9e2a6ea](https://github.com/tglazar/tab-echo/commit/9e2a6eac194754cf4cc94b474e2519f8c2b7c113))
+* **ui:** add sliding segmented tab indicator and width-stable text swap ([#46](https://github.com/tglazar/tab-echo/issues/46)) ([99c071f](https://github.com/tglazar/tab-echo/commit/99c071fc9222fb54c93907d50baf49cf1526aeaf))
+* **ui:** adopt container queries, scroll shadows, content-visibility, and view transitions ([#38](https://github.com/tglazar/tab-echo/issues/38)) ([892adfa](https://github.com/tglazar/tab-echo/commit/892adfa1fbda94884cdce2ffe6cf06a41b474354))
+* **ui:** redesign tab rows with two-line metadata, favicon contrast ring, and hover actions ([#39](https://github.com/tglazar/tab-echo/issues/39)) ([92b671a](https://github.com/tglazar/tab-echo/commit/92b671a27314b422341c5314d4a69092e2842a09))
+* **windows:** add custom window naming with inline rename and snapshot support ([#54](https://github.com/tglazar/tab-echo/issues/54)) ([5d658e2](https://github.com/tglazar/tab-echo/commit/5d658e2dd9fe69fca1bbfd2e541f0c5aa4560b87))
+
+
+### Bug Fixes
+
+* **options:** highlight inactive domain rules notice and align preset actions ([#42](https://github.com/tglazar/tab-echo/issues/42)) ([4ecab2e](https://github.com/tglazar/tab-echo/commit/4ecab2eb03a506e4623dd0d752964316cbfd7f3d))
+* **ui:** balance view-tab padding with content-proportional widths ([#44](https://github.com/tglazar/tab-echo/issues/44)) ([74459a5](https://github.com/tglazar/tab-echo/commit/74459a5ddec69ebf488470bd941da94372525f67))
+
+
+### Code Refactoring
+
+* **ui:** move stale filter thresholds to popover and unify bulk select-all ([#43](https://github.com/tglazar/tab-echo/issues/43)) ([0362410](https://github.com/tglazar/tab-echo/commit/036241051f37ef6d947677a3cc6de7ce99711bc6))
+* **ui:** replace colored accent borders with calmer surface hierarchy ([#45](https://github.com/tglazar/tab-echo/issues/45)) ([bd3b98a](https://github.com/tglazar/tab-echo/commit/bd3b98afbce0a3ee5c383e067a991d8678c45dfb))
+
 ## [0.8.0](https://github.com/tglazar/tab-echo/compare/v0.7.0...v0.8.0) (2026-12-29)
 
 
