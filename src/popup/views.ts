@@ -47,6 +47,7 @@ import {
 import { renderCommandPalette, setComboboxAria } from './command-palette';
 import { isCommandQuery, type CommandActions, type CommandItem } from './commands';
 import { buildFilterMenuModel, renderFilterPopover, type FilterMenuCallbacks } from './filter-menu';
+import { buildMoveMenuModel, renderMovePopover } from './move-menu';
 import { renderHistoryView } from './history-view';
 import { renderSavedView } from './saved-view';
 import type { EmptyStateIcon } from './snapshots-view';
@@ -104,6 +105,7 @@ export interface PopupShell {
   historyTabCount: HTMLElement;
   contentPanel: HTMLElement;
   bulkBar: BulkBarController;
+  movePopover: HTMLElement;
   kbdHintsBar: HTMLElement | null;
   scopeSelect: HTMLSelectElement;
   scopeSelectLabel: HTMLLabelElement;
@@ -114,6 +116,8 @@ export interface PopupShell {
 }
 
 export interface PopupRenderCallbacks extends CommandActions {
+  onMoveSelectedToWindow: (targetWindowId: number, windowLabel: string) => void;
+  onMoveSelectedToGroup: (groupId: number, groupTitle: string) => void;
   onHighlightGroup: (group: DuplicateGroup, currentWindowId: number) => void;
   onCloseGroup: (group: DuplicateGroup) => void;
   onIgnoreGroup: (group: DuplicateGroup) => void;
@@ -461,6 +465,15 @@ export function createPopupShell(
   });
 
   const bulkBar = createBulkBar(bulkBarCallbacks);
+  const movePopover = el('div', {
+    id: 'move-menu-popover',
+    className: 'move-popover',
+    attrs: {
+      popover: 'auto',
+      role: 'menu',
+      'aria-label': t('bulk.moveMenuAria'),
+    },
+  });
   const kbdHintsBar = isSidePanel
     ? el(
         'div',
@@ -475,9 +488,17 @@ export function createPopupShell(
   ]);
 
   if (kbdHintsBar) {
-    root.append(header, controlsStrip, contentPanel, bulkBar.element, kbdHintsBar, footer);
+    root.append(
+      header,
+      controlsStrip,
+      contentPanel,
+      bulkBar.element,
+      movePopover,
+      kbdHintsBar,
+      footer
+    );
   } else {
-    root.append(header, controlsStrip, contentPanel, bulkBar.element, footer);
+    root.append(header, controlsStrip, contentPanel, bulkBar.element, movePopover, footer);
   }
 
   const syncBottomChromeOffset = () => {
@@ -536,6 +557,7 @@ export function createPopupShell(
     historyTabCount,
     contentPanel,
     bulkBar,
+    movePopover,
     kbdHintsBar,
     scopeSelect,
     scopeSelectLabel,
@@ -595,6 +617,7 @@ export function syncPopupShellLocale(shell: PopupShell): void {
     shell.kbdHintsBar.replaceChildren(...buildKbdHintsContent());
   }
   shell.bulkBar.refreshLocale();
+  shell.movePopover.setAttribute('aria-label', t('bulk.moveMenuAria'));
   shell.tabsIndicator.sync({ instant: true });
 }
 
@@ -1237,6 +1260,15 @@ export function renderBulkBar(
         : t('popup.allSelectAllAria', { count: tCount(visibleIds.length, 'tab') })
     );
   }
+  if (!visible || ui.busy) {
+    if (isPopoverOpen(shell.movePopover)) {
+      try {
+        (shell.movePopover as HTMLElement & { hidePopover?: () => void }).hidePopover?.();
+      } catch {
+        // Ignore if popover API is unsupported
+      }
+    }
+  }
   document.body.classList.toggle('has-bulk-selection', visible);
   shell.syncBottomChromeOffset();
 
@@ -1321,6 +1353,21 @@ export function renderContent(
       shell.filterPopover,
       buildFilterMenuModel(data, effectiveGroups, parsed, now),
       shell.filterMenuCallbacks
+    );
+  }
+
+  if (isPopoverOpen(shell.movePopover)) {
+    const moveVisibleIds = getVisibleTabIds(ui, effectiveGroups);
+    const moveSummary = getSelectionSummary(ui.selectedTabIds, moveVisibleIds, data.allTabs);
+    renderMovePopover(
+      shell.movePopover,
+      buildMoveMenuModel(data, moveSummary.selectedTabs, windowLabels),
+      {
+        onMoveToNewWindow: callbacks.onMoveSelectedToNewWindow,
+        onMoveToWindow: callbacks.onMoveSelectedToWindow,
+        onCreateNewGroup: callbacks.onGroupSelected,
+        onMoveToGroup: callbacks.onMoveSelectedToGroup,
+      }
     );
   }
 

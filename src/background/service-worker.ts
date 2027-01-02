@@ -30,6 +30,9 @@ import {
   highlightTabs,
   invalidatePopupCache,
   maybeAutoDedup,
+  moveTabsToGroup,
+  moveTabsToNewWindow,
+  moveTabsToWindow,
   resolveWindowIncognito,
   saveAndCloseTabs,
   saveWindowSession,
@@ -226,6 +229,27 @@ async function handleMessage(message: ExtensionMessage): Promise<ExtensionRespon
     case 'GROUP_TABS': {
       const data = await groupSelectedTabs(message.tabIds, message.title);
       await refreshBadge(true);
+      return { ok: true, data };
+    }
+    case 'MOVE_TABS_TO_NEW_WINDOW': {
+      const data = await moveTabsToNewWindow(message.tabIds);
+      if (data.movedCount > 0) {
+        await refreshBadge(true);
+      }
+      return { ok: true, data };
+    }
+    case 'MOVE_TABS_TO_WINDOW': {
+      const data = await moveTabsToWindow(message.tabIds, message.targetWindowId);
+      if (data.movedCount > 0) {
+        await refreshBadge(true);
+      }
+      return { ok: true, data };
+    }
+    case 'MOVE_TABS_TO_GROUP': {
+      const data = await moveTabsToGroup(message.tabIds, message.groupId);
+      if (data.movedCount > 0) {
+        await refreshBadge(true);
+      }
       return { ok: true, data };
     }
     case 'SET_TABS_PINNED': {

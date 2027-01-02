@@ -10,7 +10,6 @@ export interface BulkBarCallbacks {
   onCloseSelected: () => void;
   onSaveAndCloseSelected: () => void;
   onDiscardSelected: () => void;
-  onGroupSelected: () => void;
   onTogglePinSelected: () => void;
   onCopySelectedUrls: () => void;
   onCopySelectedMarkdown: () => void;
@@ -25,6 +24,7 @@ export interface BulkBarState {
 
 export interface BulkBarController {
   element: HTMLElement;
+  moveBtn: HTMLButtonElement;
   update: (state: BulkBarState) => void;
   refreshLocale: () => void;
 }
@@ -206,15 +206,40 @@ export function createBulkBar(callbacks: BulkBarCallbacks): BulkBarController {
     onClick: callbacks.onDiscardSelected,
   });
 
-  const groupParts = createToolbarButton({
-    icon: 'folder',
-    label: t('bulk.groupLabel'),
-    title: t('bulk.groupTitle'),
-    ariaLabel: t('bulk.groupAria'),
-    className: 'btn--secondary',
-    collapsibleLabel: 'default',
-    onClick: callbacks.onGroupSelected,
+  const moveIconWrap = el('span', { className: 'btn__icon', attrs: { 'aria-hidden': 'true' } }, [
+    createIcon('folder-input', 13),
+  ]);
+  const moveLabelEl = el('span', {
+    className: 'bulk-bar__btn-label--collapsible',
+    text: t('bulk.moveLabel'),
   });
+  const moveChevronWrap = el(
+    'span',
+    { className: 'bulk-bar__move-chevron', attrs: { 'aria-hidden': 'true' } },
+    [createIcon('chevron-down', 11)]
+  );
+  const moveBtn = el(
+    'button',
+    {
+      className: 'btn btn--xs bulk-bar__btn btn--secondary bulk-bar__move-btn',
+      title: t('bulk.moveTitle'),
+      attrs: {
+        type: 'button',
+        popovertarget: 'move-menu-popover',
+        'aria-label': t('bulk.moveAria'),
+        'aria-haspopup': 'menu',
+        'aria-controls': 'move-menu-popover',
+        'aria-expanded': 'false',
+      },
+    },
+    [moveIconWrap, moveLabelEl, moveChevronWrap]
+  );
+  moveBtn.addEventListener('click', (event) => {
+    if (moveBtn.getAttribute('aria-disabled') === 'true') {
+      event.preventDefault();
+    }
+  });
+  const moveParts = { button: moveBtn, iconWrap: moveIconWrap, labelEl: moveLabelEl };
 
   const pinSwap = createTextSwapLabels(t('bulk.pinLabel'), t('bulk.unpinLabel'), {
     className: 'bulk-bar__btn-label--collapsible',
@@ -264,7 +289,7 @@ export function createBulkBar(callbacks: BulkBarCallbacks): BulkBarController {
       className: 'bulk-bar__group',
       attrs: { role: 'group', 'aria-label': t('bulk.manageGroupAria') },
     },
-    [closeParts.button, saveParts.button, discardParts.button, groupParts.button, pinParts.button]
+    [closeParts.button, saveParts.button, discardParts.button, moveParts.button, pinParts.button]
   );
 
   const separator = el('span', {
@@ -297,7 +322,7 @@ export function createBulkBar(callbacks: BulkBarCallbacks): BulkBarController {
     closeParts.button,
     saveParts.button,
     discardParts.button,
-    groupParts.button,
+    moveParts.button,
     pinParts.button,
     copyUrlsParts.button,
     copyMdParts.button,
@@ -333,9 +358,9 @@ export function createBulkBar(callbacks: BulkBarCallbacks): BulkBarController {
     discardParts.labelEl.textContent = t('bulk.discardLabel');
     discardParts.button.title = t('bulk.discardTitle');
     discardParts.button.setAttribute('aria-label', t('bulk.discardAria'));
-    groupParts.labelEl.textContent = t('bulk.groupLabel');
-    groupParts.button.title = t('bulk.groupTitle');
-    groupParts.button.setAttribute('aria-label', t('bulk.groupAria'));
+    moveParts.labelEl.textContent = t('bulk.moveLabel');
+    moveParts.button.title = t('bulk.moveTitle');
+    moveParts.button.setAttribute('aria-label', t('bulk.moveAria'));
     copyUrlsParts.labelEl.textContent = t('bulk.copyUrlsLabel');
     copyUrlsParts.button.title = t('bulk.copyUrlsTitle');
     copyUrlsParts.button.setAttribute('aria-label', t('bulk.copyUrlsAria'));
@@ -351,6 +376,7 @@ export function createBulkBar(callbacks: BulkBarCallbacks): BulkBarController {
 
   return {
     element,
+    moveBtn: moveParts.button,
     refreshLocale,
     update(state: BulkBarState) {
       if (renderedLocale !== getLocale()) {
@@ -402,10 +428,10 @@ export function createBulkBar(callbacks: BulkBarCallbacks): BulkBarController {
         discardParts.button.title = t('bulk.discardTitle');
       }
 
-      const cannotGroup = busy || summary.groupableCount === 0;
-      setToolbarButtonAriaDisabled(groupParts.button, cannotGroup);
-      groupParts.button.title =
-        summary.groupableCount === 0 ? t('bulk.groupDisabledTitle') : t('bulk.groupTitle');
+      const cannotMove = busy || !hasSelection;
+      setToolbarButtonAriaDisabled(moveParts.button, cannotMove);
+      moveParts.button.disabled = cannotMove;
+      moveParts.button.title = t('bulk.moveTitle');
 
       const nextPinIcon: 'pin' | 'pin-off' = summary.allSelectedPinned ? 'pin-off' : 'pin';
       const nextPinTitle = summary.allSelectedPinned ? t('bulk.unpinTitle') : t('bulk.pinTitle');

@@ -4,7 +4,13 @@ import { createInitialUiState } from '../src/popup/state';
 import type { PopupShell } from '../src/popup/views';
 import { setLocale } from '../src/shared/i18n';
 import { DEFAULT_SETTINGS } from '../src/shared/settings';
-import type { DiscardTabsResult, SaveSessionResult, TabSnapshot } from '../src/shared/types';
+import type {
+  DiscardTabsResult,
+  MoveTabsToGroupResult,
+  MoveTabsToWindowResult,
+  SaveSessionResult,
+  TabSnapshot,
+} from '../src/shared/types';
 import type { ToastController } from '../src/ui/components/toast';
 
 function makeTab(id: number, overrides?: Partial<TabSnapshot>): TabSnapshot {
@@ -22,7 +28,10 @@ function makeTab(id: number, overrides?: Partial<TabSnapshot>): TabSnapshot {
   };
 }
 
-function setupHarness(response: DiscardTabsResult | SaveSessionResult, selectedIds: number[]) {
+function setupHarness(
+  response: DiscardTabsResult | SaveSessionResult | MoveTabsToWindowResult | MoveTabsToGroupResult,
+  selectedIds: number[]
+) {
   const show = vi.fn();
   const sendMessage = vi.fn(async () => ({ ok: true, data: response }));
   vi.stubGlobal('chrome', {
@@ -181,5 +190,57 @@ describe('bulk-actions discardSelected', () => {
       'error',
       3600
     );
+  });
+
+  it('handles move to new window, existing window, and group with skipped-pinned feedback', async () => {
+    const newWin = setupHarness(
+      { movedCount: 2, windowId: 99, skippedIncognitoMismatchCount: 0 },
+      [1, 2]
+    );
+    newWin.handlers.onMoveSelectedToNewWindow();
+    await flushMicrotasks();
+    expect(newWin.sendMessage).toHaveBeenCalledWith({
+      type: 'MOVE_TABS_TO_NEW_WINDOW',
+      tabIds: [1, 2],
+    });
+    expect(newWin.ui.selectedTabIds.size).toBe(0);
+    expect(newWin.show).toHaveBeenCalledWith('Moved 2 tabs to a new window', 'success');
+
+    const toWin = setupHarness(
+      { movedCount: 1, windowId: 2, skippedIncognitoMismatchCount: 0 },
+      [1]
+    );
+    toWin.handlers.onMoveSelectedToWindow(2, 'Window 2');
+    await flushMicrotasks();
+    expect(toWin.sendMessage).toHaveBeenCalledWith({
+      type: 'MOVE_TABS_TO_WINDOW',
+      tabIds: [1],
+      targetWindowId: 2,
+    });
+    expect(toWin.show).toHaveBeenCalledWith('Moved 1 tab to Window 2', 'success');
+
+    const toGroup = setupHarness(
+      { movedCount: 1, groupId: 7, skippedPinnedCount: 1, skippedIncognitoMismatchCount: 0 },
+      [1, 2]
+    );
+    toGroup.handlers.onMoveSelectedToGroup(7, 'Docs');
+    await flushMicrotasks();
+    expect(toGroup.sendMessage).toHaveBeenCalledWith({
+      type: 'MOVE_TABS_TO_GROUP',
+      tabIds: [1, 2],
+      groupId: 7,
+    });
+    expect(toGroup.show).toHaveBeenCalledWith(
+      'Added 1 tab to group “Docs” (skipped 1 pinned)',
+      'success'
+    );
+
+    const pinnedOnly = setupHarness(
+      { movedCount: 0, groupId: 7, skippedPinnedCount: 1, skippedIncognitoMismatchCount: 0 },
+      [1]
+    );
+    pinnedOnly.handlers.onMoveSelectedToGroup(7, 'Docs');
+    await flushMicrotasks();
+    expect(pinnedOnly.show).toHaveBeenCalledWith('Pinned tabs cannot be grouped in Chrome', 'info');
   });
 });

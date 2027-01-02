@@ -357,6 +357,19 @@ export interface GroupTabsResult {
   skippedPinnedCount: number;
 }
 
+export interface MoveTabsToWindowResult {
+  movedCount: number;
+  windowId?: number;
+  skippedIncognitoMismatchCount: number;
+}
+
+export interface MoveTabsToGroupResult {
+  movedCount: number;
+  groupId?: number;
+  skippedPinnedCount: number;
+  skippedIncognitoMismatchCount: number;
+}
+
 export interface SetTabsPinnedResult {
   updatedCount: number;
   pinned: boolean;
@@ -416,6 +429,9 @@ export type ExtensionMessage =
   | { type: 'UNIGNORE_DUPLICATE_GROUP'; groupKey: string; windowId?: number }
   | { type: 'CLEAR_IGNORED_GROUPS'; windowId?: number }
   | { type: 'GROUP_TABS'; tabIds: number[]; title?: string }
+  | { type: 'MOVE_TABS_TO_NEW_WINDOW'; tabIds: number[] }
+  | { type: 'MOVE_TABS_TO_WINDOW'; tabIds: number[]; targetWindowId: number }
+  | { type: 'MOVE_TABS_TO_GROUP'; tabIds: number[]; groupId: number }
   | { type: 'SET_TABS_PINNED'; tabIds: number[]; pinned: boolean }
   | { type: 'DISCARD_TABS'; tabIds: number[] }
   | { type: 'DISCARD_INACTIVE_TABS'; windowId?: number }

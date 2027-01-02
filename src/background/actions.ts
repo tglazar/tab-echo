@@ -22,6 +22,8 @@ import {
   type GroupByDomainResult,
   type GroupTabsResult,
   type HighlightTabsResult,
+  type MoveTabsToGroupResult,
+  type MoveTabsToWindowResult,
   type PopupStatePayload,
   type SaveSessionResult,
   type SetTabsPinnedResult,
@@ -817,6 +819,281 @@ export async function groupSelectedTabs(
   }
 
   return { groupCount, tabCount, skippedPinnedCount };
+}
+
+async function moveTabsListToWindow(
+  tabs: readonly TabSnapshot[],
+  targetWindowId: number
+): Promise<number> {
+  if (tabs.length === 0 || !chrome.tabs?.move) return 0;
+  let movedCount = 0;
+
+  const pinnedTabs = tabs.filter((tab) => tab.pinned);
+  const unpinnedTabs = tabs.filter((tab) => !tab.pinned);
+
+  for (const tab of pinnedTabs) {
+    try {
+      await chrome.tabs.move(tab.id, { windowId: targetWindowId, index: -1 });
+      movedCount += 1;
+      try {
+        await chrome.tabs.update(tab.id, { pinned: true });
+      } catch {
+        // Ignore pin restore error
+      }
+    } catch {
+      // Tab closed or could not move
+    }
+  }
+
+  if (unpinnedTabs.length > 0) {
+    const unpinnedIds = unpinnedTabs.map((tab) => tab.id);
+    try {
+      await chrome.tabs.move(unpinnedIds, { windowId: targetWindowId, index: -1 });
+      movedCount += unpinnedIds.length;
+    } catch {
+      for (const id of unpinnedIds) {
+        try {
+          await chrome.tabs.move(id, { windowId: targetWindowId, index: -1 });
+          movedCount += 1;
+        } catch {
+          // Tab closed or could not move
+        }
+      }
+    }
+  }
+
+  return movedCount;
+}
+
+export async function moveTabsToNewWindow(tabIds: number[]): Promise<MoveTabsToWindowResult> {
+  const uniqueIds = new Set(tabIds);
+  if (uniqueIds.size === 0) {
+    return { movedCount: 0, skippedIncognitoMismatchCount: 0 };
+  }
+
+  const allTabs = await queryTabSnapshots({});
+  const selectedTabs = allTabs
+    .filter((tab) => uniqueIds.has(tab.id))
+    .sort((a, b) => {
+      if (a.windowId !== b.windowId) return a.windowId - b.windowId;
+      return a.index - b.index;
+    });
+  if (selectedTabs.length === 0) {
+    return { movedCount: 0, skippedIncognitoMismatchCount: 0 };
+  }
+
+  // Strict Incognito isolation: never mix Incognito and normal tabs in a new window.
+  const targetIncognito = Boolean(selectedTabs[0]!.incognito);
+  const eligible = selectedTabs.filter((tab) => Boolean(tab.incognito) === targetIncognito);
+  const skippedIncognitoMismatchCount = selectedTabs.length - eligible.length;
+
+  const first = eligible[0]!;
+  let createdWin: chrome.windows.Window | undefined;
+  try {
+    createdWin = await chrome.windows.create({
+      tabId: first.id,
+      incognito: targetIncognito,
+      focused: true,
+    });
+  } catch (err) {
+    console.warn('[TabEcho] moveTabsToNewWindow create error:', err);
+    return { movedCount: 0, skippedIncognitoMismatchCount };
+  }
+  if (createdWin?.id === undefined) {
+    return { movedCount: 0, skippedIncognitoMismatchCount };
+  }
+
+  const newWindowId = createdWin.id;
+  if (first.pinned) {
+    try {
+      await chrome.tabs.update(first.id, { pinned: true });
+    } catch {
+      // Ignore pin restore error
+    }
+  }
+
+  const restMoved = await moveTabsListToWindow(eligible.slice(1), newWindowId);
+  const movedCount = 1 + restMoved;
+  await invalidatePopupCache();
+  return { movedCount, windowId: newWindowId, skippedIncognitoMismatchCount };
+}
+
+async function resolveExistingNormalWindow(
+  windowId: number
+): Promise<chrome.windows.Window | null> {
+  if (chrome.windows?.get) {
+    try {
+      const win = await chrome.windows.get(windowId);
+      if (!win || (win.type !== undefined && win.type !== 'normal')) return null;
+      return win;
+    } catch {
+      return null;
+    }
+  }
+  if (chrome.windows?.getAll) {
+    try {
+      const all = await chrome.windows.getAll({ populate: false });
+      const win = all.find((item) => item.id === windowId);
+      if (!win || (win.type !== undefined && win.type !== 'normal')) return null;
+      return win;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+export async function moveTabsToWindow(
+  tabIds: number[],
+  targetWindowId: number
+): Promise<MoveTabsToWindowResult> {
+  const uniqueIds = new Set(tabIds);
+  if (uniqueIds.size === 0) {
+    return { movedCount: 0, skippedIncognitoMismatchCount: 0 };
+  }
+
+  const targetWin = await resolveExistingNormalWindow(targetWindowId);
+  if (!targetWin) {
+    return { movedCount: 0, skippedIncognitoMismatchCount: 0 };
+  }
+
+  const targetIncognito = Boolean(targetWin.incognito);
+  const allTabs = await queryTabSnapshots({});
+  const selectedTabs = allTabs
+    .filter((tab) => uniqueIds.has(tab.id))
+    .sort((a, b) => {
+      if (a.windowId !== b.windowId) return a.windowId - b.windowId;
+      return a.index - b.index;
+    });
+
+  // Strict Incognito isolation: never move tabs across profile boundaries.
+  const sameProfile = selectedTabs.filter((tab) => Boolean(tab.incognito) === targetIncognito);
+  const skippedIncognitoMismatchCount = selectedTabs.length - sameProfile.length;
+  const toMove = sameProfile.filter((tab) => tab.windowId !== targetWindowId);
+
+  if (toMove.length === 0) {
+    return { movedCount: 0, windowId: targetWindowId, skippedIncognitoMismatchCount };
+  }
+
+  const movedCount = await moveTabsListToWindow(toMove, targetWindowId);
+  if (movedCount > 0) {
+    try {
+      await chrome.windows.update?.(targetWindowId, { focused: true });
+    } catch {
+      // Ignore window focus errors
+    }
+    await invalidatePopupCache();
+  }
+
+  return { movedCount, windowId: targetWindowId, skippedIncognitoMismatchCount };
+}
+
+export async function moveTabsToGroup(
+  tabIds: number[],
+  groupId: number
+): Promise<MoveTabsToGroupResult> {
+  const uniqueIds = new Set(tabIds);
+  if (uniqueIds.size === 0 || !chrome.tabs?.group) {
+    return { movedCount: 0, skippedPinnedCount: 0, skippedIncognitoMismatchCount: 0 };
+  }
+
+  let targetGroup: chrome.tabGroups.TabGroup | undefined;
+  if (chrome.tabGroups?.get) {
+    try {
+      targetGroup = await chrome.tabGroups.get(groupId);
+    } catch {
+      targetGroup = undefined;
+    }
+  } else if (chrome.tabGroups?.query) {
+    try {
+      const queried = await chrome.tabGroups.query({});
+      targetGroup = queried.find((g) => g.id === groupId);
+    } catch {
+      targetGroup = undefined;
+    }
+  }
+
+  if (!targetGroup) {
+    return { movedCount: 0, skippedPinnedCount: 0, skippedIncognitoMismatchCount: 0 };
+  }
+
+  const targetWindowId = targetGroup.windowId;
+  const allTabs = await queryTabSnapshots({});
+  const targetWin = await resolveExistingNormalWindow(targetWindowId);
+  if (!targetWin) {
+    return { movedCount: 0, skippedPinnedCount: 0, skippedIncognitoMismatchCount: 0 };
+  }
+  const targetIncognito = Boolean(targetWin.incognito);
+
+  const selectedTabs = allTabs
+    .filter((tab) => uniqueIds.has(tab.id))
+    .sort((a, b) => {
+      if (a.windowId !== b.windowId) return a.windowId - b.windowId;
+      return a.index - b.index;
+    });
+
+  // Strict Incognito isolation: never move/group tabs across profile boundaries.
+  const sameProfile = selectedTabs.filter((tab) => Boolean(tab.incognito) === targetIncognito);
+  const skippedIncognitoMismatchCount = selectedTabs.length - sameProfile.length;
+
+  // Chrome rejects pinned tabs in chrome.tabs.group().
+  const unpinned = sameProfile.filter((tab) => !tab.pinned);
+  const skippedPinnedCount = sameProfile.length - unpinned.length;
+  const toGroup = unpinned.filter((tab) => tab.groupId !== groupId);
+
+  if (toGroup.length === 0) {
+    return { movedCount: 0, groupId, skippedPinnedCount, skippedIncognitoMismatchCount };
+  }
+
+  // Critical MV3 order: move cross-window tabs into targetWindowId BEFORE calling tabs.group().
+  const readyIdSet = new Set<number>();
+  const crossWindowIds: number[] = [];
+  for (const tab of toGroup) {
+    if (tab.windowId === targetWindowId) {
+      readyIdSet.add(tab.id);
+    } else {
+      crossWindowIds.push(tab.id);
+    }
+  }
+
+  if (crossWindowIds.length > 0 && chrome.tabs?.move) {
+    try {
+      await chrome.tabs.move(crossWindowIds, { windowId: targetWindowId, index: -1 });
+      for (const id of crossWindowIds) readyIdSet.add(id);
+    } catch {
+      for (const id of crossWindowIds) {
+        try {
+          await chrome.tabs.move(id, { windowId: targetWindowId, index: -1 });
+          readyIdSet.add(id);
+        } catch {
+          // Tab closed or could not move
+        }
+      }
+    }
+  }
+
+  const readyIds = toGroup.filter((tab) => readyIdSet.has(tab.id)).map((tab) => tab.id);
+  if (readyIds.length === 0) {
+    return { movedCount: 0, groupId, skippedPinnedCount, skippedIncognitoMismatchCount };
+  }
+
+  try {
+    await chrome.tabs.group({
+      tabIds: readyIds as [number, ...number[]],
+      groupId,
+    });
+  } catch (err) {
+    console.warn(`[TabEcho] moveTabsToGroup error for group ${groupId}:`, err);
+    return { movedCount: 0, groupId, skippedPinnedCount, skippedIncognitoMismatchCount };
+  }
+
+  await invalidatePopupCache();
+  return {
+    movedCount: readyIds.length,
+    groupId,
+    skippedPinnedCount,
+    skippedIncognitoMismatchCount,
+  };
 }
 
 export async function setTabsPinned(

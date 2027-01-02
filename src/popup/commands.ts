@@ -104,6 +104,7 @@ export interface CommandActions {
   ) => void;
   onCloseStaleTabs: (tabIds: number[]) => void;
   onGroupSelected: () => void;
+  onMoveSelectedToNewWindow: () => void;
   onTogglePinSelected: () => void;
   onCopySelectedUrls: () => void;
   onCopySelectedMarkdown: () => void;
@@ -1108,6 +1109,29 @@ export function buildCommands(ctx: CommandContext): CommandItem[] {
           ? noSelectionReason
           : t('toast.cannotGroupPinned'),
       run: () => ctx.onGroupSelected(),
+    },
+    {
+      id: 'bulk-move-new-window',
+      label: t('cmd.bulkMoveNewWindow.label'),
+      description: hasSelection
+        ? t('cmd.bulkMoveNewWindow.desc', { count: tCount(selection.selectedCount, 'tab') })
+        : noSelectionReason,
+      keywords: [
+        'move',
+        'detach',
+        'new',
+        'window',
+        'selected',
+        'bulk',
+        'przenieś',
+        'nowe',
+        'okno',
+        'zaznaczone',
+      ],
+      icon: 'external',
+      disabled: !hasSelection || busy,
+      disabledReason: busy ? busyReason : noSelectionReason,
+      run: () => ctx.onMoveSelectedToNewWindow(),
     },
     {
       id: 'save-close-selected',

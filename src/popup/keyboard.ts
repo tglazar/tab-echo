@@ -155,7 +155,10 @@ export function bindKeyboardShortcuts(options: KeyboardBindingOptions): void {
 
     if (event.key === 'Escape') {
       try {
-        if (shell.filterPopover.matches(':popover-open')) {
+        if (
+          shell.filterPopover.matches(':popover-open') ||
+          shell.movePopover.matches(':popover-open')
+        ) {
           return;
         }
       } catch {
@@ -229,7 +232,10 @@ export function bindKeyboardShortcuts(options: KeyboardBindingOptions): void {
 
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       try {
-        if (shell.filterPopover.matches(':popover-open')) {
+        if (
+          shell.filterPopover.matches(':popover-open') ||
+          shell.movePopover.matches(':popover-open')
+        ) {
           return;
         }
       } catch {

@@ -131,6 +131,7 @@ function makeContext(overrides?: Partial<CommandContext>): CommandContext {
     onSaveAndCloseStaleTabs: vi.fn(),
     onCloseStaleTabs: vi.fn(),
     onGroupSelected: vi.fn(),
+    onMoveSelectedToNewWindow: vi.fn(),
     onTogglePinSelected: vi.fn(),
     onCopySelectedUrls: vi.fn(),
     onCopySelectedMarkdown: vi.fn(),
@@ -1206,5 +1207,22 @@ describe('command palette selection integration & keyboard guards', () => {
     incCtx.data.allTabs = incCtx.data.allTabs.map((t) => ({ ...t, incognito: true }));
     const incCmd = buildCommands(incCtx).find((c) => c.id === 'replace-window-with-session');
     expect(incCmd?.disabled).toBe(true);
+  });
+
+  it('exposes bulk-move-new-window command when tabs are selected', () => {
+    setLocale('en');
+    const onMoveSelectedToNewWindow = vi.fn();
+
+    const emptyCmd = buildCommands(makeContext({ onMoveSelectedToNewWindow })).find(
+      (c) => c.id === 'bulk-move-new-window'
+    );
+    expect(emptyCmd?.disabled).toBe(true);
+
+    const selCmd = buildCommands(
+      makeContext({ selectedTabIds: new Set([1, 2]), onMoveSelectedToNewWindow })
+    ).find((c) => c.id === 'bulk-move-new-window');
+    expect(selCmd?.disabled).toBe(false);
+    selCmd?.run();
+    expect(onMoveSelectedToNewWindow).toHaveBeenCalledTimes(1);
   });
 });
