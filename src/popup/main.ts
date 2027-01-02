@@ -24,7 +24,8 @@ import {
   toggleFilterToken,
   type SearchFilterToken,
 } from '../shared/search-query';
-import { getOrderedSelectedTabs, pruneSelection } from '../shared/selection';
+import { buildWindowLabelMap } from '../shared/dedup';
+import { getOrderedSelectedTabs, getSelectionSummary, pruneSelection } from '../shared/selection';
 import { DEFAULT_STALE_THRESHOLD_DAYS, type StaleThresholdDays } from '../shared/stale-tabs';
 import {
   DEFAULT_LAZY_RESTORE_THRESHOLD,
@@ -100,6 +101,7 @@ import {
   positionFilterPopoverFallback,
   renderFilterPopover,
 } from './filter-menu';
+import { buildMoveMenuModel, positionMovePopoverFallback, renderMovePopover } from './move-menu';
 import { bindKeyboardShortcuts } from './keyboard';
 import {
   createInitialUiState,
@@ -403,6 +405,29 @@ function syncFilterPopover(): void {
     shell.filterPopover,
     buildFilterMenuModel(ui.data, effectiveGroups, parsed),
     shell.filterMenuCallbacks
+  );
+}
+
+function syncMovePopover(): void {
+  if (!ui.data) return;
+  const effectiveGroups = getEffectiveGroups(ui.data, ui.keeperOverrides);
+  const visibleIds = getVisibleTabIds(ui, effectiveGroups);
+  const summary = getSelectionSummary(ui.selectedTabIds, visibleIds, ui.data.allTabs);
+  const windowLabels = buildWindowLabelMap(
+    ui.data.allTabs,
+    ui.data.currentWindowId,
+    undefined,
+    ui.data.windowNames
+  );
+  renderMovePopover(
+    shell.movePopover,
+    buildMoveMenuModel(ui.data, summary.selectedTabs, windowLabels),
+    {
+      onMoveToNewWindow: bulkActions.onMoveSelectedToNewWindow,
+      onMoveToWindow: bulkActions.onMoveSelectedToWindow,
+      onCreateNewGroup: bulkActions.onGroupSelected,
+      onMoveToGroup: bulkActions.onMoveSelectedToGroup,
+    }
   );
 }
 
@@ -2376,6 +2401,18 @@ shell.filterPopover.addEventListener('toggle', (event) => {
   if (isOpen) {
     syncFilterPopover();
     positionFilterPopoverFallback(shell.filterBtn, shell.filterPopover);
+  }
+});
+
+shell.movePopover.addEventListener('toggle', (event) => {
+  const isOpen = (event as ToggleEvent).newState === 'open';
+  shell.bulkBar.moveBtn.setAttribute('aria-expanded', String(isOpen));
+  if (isOpen) {
+    syncMovePopover();
+    positionMovePopoverFallback(shell.bulkBar.moveBtn, shell.movePopover);
+    shell.movePopover
+      .querySelector<HTMLButtonElement>('button[role="menuitem"]:not(:disabled)')
+      ?.focus({ preventScroll: true });
   }
 });
 

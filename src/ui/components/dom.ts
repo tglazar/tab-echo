@@ -16,6 +16,7 @@ import {
   FileText,
   Filter,
   Folder,
+  FolderInput,
   FolderOpen,
   Globe,
   GlobeX,
@@ -137,7 +138,8 @@ export type IconName =
   | 'columns'
   | 'snowflake'
   | 'alert-triangle'
-  | 'archive';
+  | 'archive'
+  | 'folder-input';
 
 const ICONS: Record<IconName, IconNode> = {
   search: Search,
@@ -188,6 +190,7 @@ const ICONS: Record<IconName, IconNode> = {
   snowflake: Snowflake,
   'alert-triangle': TriangleAlert,
   archive: Archive,
+  'folder-input': FolderInput,
 };
 
 export function createIcon(name: IconName, size = 14): SVGElement {

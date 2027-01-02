@@ -12,6 +12,8 @@ import {
   type CloseTabsResult,
   type DiscardTabsResult,
   type GroupTabsResult,
+  type MoveTabsToGroupResult,
+  type MoveTabsToWindowResult,
   type SaveSessionResult,
   type SetTabsPinnedResult,
   type TabSnapshot,
@@ -30,6 +32,9 @@ export interface BulkActionHandlers {
   onSaveAndCloseSelected: () => void;
   onDiscardSelected: () => void;
   onGroupSelected: () => void;
+  onMoveSelectedToNewWindow: () => void;
+  onMoveSelectedToWindow: (targetWindowId: number, windowLabel: string) => void;
+  onMoveSelectedToGroup: (groupId: number, groupTitle: string) => void;
   onTogglePinSelected: () => void;
   onCopySelectedUrls: () => void;
   onCopySelectedMarkdown: () => void;
@@ -240,6 +245,96 @@ export function createBulkActionHandlers(deps: BulkActionDeps): BulkActionHandle
     );
   };
 
+  const moveSelectedToNewWindow = async (): Promise<void> => {
+    if (!ui.data || ui.selectedTabIds.size === 0) return;
+    const tabIds = Array.from(ui.selectedTabIds);
+
+    await runAction(
+      () =>
+        sendExtensionMessage<MoveTabsToWindowResult>({ type: 'MOVE_TABS_TO_NEW_WINDOW', tabIds }),
+      (res) => {
+        if (res.movedCount > 0) {
+          ui.selectedTabIds.clear();
+          ui.selectionAnchorId = null;
+          toast.show(
+            t('toast.movedToNewWindow', { count: tCount(res.movedCount, 'tab') }),
+            'success'
+          );
+        } else {
+          toast.show(t('toast.couldNotMoveTabs'), 'info');
+        }
+      }
+    );
+  };
+
+  const moveSelectedToWindow = async (
+    targetWindowId: number,
+    windowLabel: string
+  ): Promise<void> => {
+    if (!ui.data || ui.selectedTabIds.size === 0) return;
+    const tabIds = Array.from(ui.selectedTabIds);
+
+    await runAction(
+      () =>
+        sendExtensionMessage<MoveTabsToWindowResult>({
+          type: 'MOVE_TABS_TO_WINDOW',
+          tabIds,
+          targetWindowId,
+        }),
+      (res) => {
+        if (res.movedCount > 0) {
+          ui.selectedTabIds.clear();
+          ui.selectionAnchorId = null;
+          toast.show(
+            t('toast.movedToWindow', {
+              count: tCount(res.movedCount, 'tab'),
+              window: windowLabel,
+            }),
+            'success'
+          );
+        } else {
+          toast.show(t('toast.alreadyInTargetWindow'), 'info');
+        }
+      }
+    );
+  };
+
+  const moveSelectedToGroup = async (groupId: number, groupTitle: string): Promise<void> => {
+    if (!ui.data || ui.selectedTabIds.size === 0) return;
+    const tabIds = Array.from(ui.selectedTabIds);
+
+    await runAction(
+      () =>
+        sendExtensionMessage<MoveTabsToGroupResult>({
+          type: 'MOVE_TABS_TO_GROUP',
+          tabIds,
+          groupId,
+        }),
+      (res) => {
+        if (res.movedCount > 0) {
+          ui.selectedTabIds.clear();
+          ui.selectionAnchorId = null;
+          const base = t('toast.movedToGroup', {
+            count: tCount(res.movedCount, 'tab'),
+            group: groupTitle,
+          });
+          const message =
+            res.skippedPinnedCount > 0
+              ? t('toast.skippedPinnedSuffix', {
+                  base,
+                  count: tCount(res.skippedPinnedCount, 'pinnedSkipped'),
+                })
+              : base;
+          toast.show(message, 'success');
+        } else if (res.skippedPinnedCount > 0) {
+          toast.show(t('toast.cannotGroupPinned'), 'info');
+        } else {
+          toast.show(t('toast.alreadyInTargetGroup'), 'info');
+        }
+      }
+    );
+  };
+
   const togglePinSelected = async (): Promise<void> => {
     if (!ui.data || ui.selectedTabIds.size === 0) return;
     const effectiveGroups = getEffectiveGroups(ui.data, ui.keeperOverrides);
@@ -300,6 +395,10 @@ export function createBulkActionHandlers(deps: BulkActionDeps): BulkActionHandle
     onSaveAndCloseSelected: () => void saveAndCloseSelected(),
     onDiscardSelected: () => void discardSelected(),
     onGroupSelected: () => void groupSelected(),
+    onMoveSelectedToNewWindow: () => void moveSelectedToNewWindow(),
+    onMoveSelectedToWindow: (targetWindowId, windowLabel) =>
+      void moveSelectedToWindow(targetWindowId, windowLabel),
+    onMoveSelectedToGroup: (groupId, groupTitle) => void moveSelectedToGroup(groupId, groupTitle),
     onTogglePinSelected: () => void togglePinSelected(),
     onCopySelectedUrls: () => void copySelectedTabs('urls'),
     onCopySelectedMarkdown: () => void copySelectedTabs('markdown'),
