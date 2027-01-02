@@ -252,6 +252,15 @@ export interface SaveSessionResult {
   skippedIncognitoCount: number;
   truncatedTabCount?: number;
   limitReachedPinned?: boolean;
+  closedWindow?: boolean;
+  replacedWithNewTab?: boolean;
+  previousWindowName?: string;
+}
+
+export interface UndoReplaceWindowSessionResult {
+  restoredCount: number;
+  deletedSession: boolean;
+  windowsCreated: number;
 }
 
 export interface RestoreSavedSessionResult {
@@ -414,7 +423,21 @@ export type ExtensionMessage =
   | { type: 'DELETE_UNDO_BATCH'; batchId: string; windowId?: number }
   | { type: 'CLEAR_UNDO_HISTORY'; windowId?: number }
   | { type: 'SAVE_AND_CLOSE_TABS'; tabIds: number[]; title?: string; closeTabs?: boolean }
-  | { type: 'SAVE_WINDOW_SESSION'; windowId?: number; title?: string; closeTabs?: boolean }
+  | {
+      type: 'SAVE_WINDOW_SESSION';
+      windowId?: number;
+      title?: string;
+      closeTabs?: boolean;
+      closeWindow?: boolean;
+    }
+  | {
+      type: 'UNDO_REPLACE_WINDOW_SESSION';
+      sessionId: string;
+      closedWindow: boolean;
+      replacedWithNewTab: boolean;
+      previousWindowName?: string;
+      targetWindowId?: number;
+    }
   | {
       type: 'RESTORE_SAVED_SESSION';
       sessionId: string;

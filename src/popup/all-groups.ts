@@ -142,6 +142,8 @@ export interface CollapsibleWindowHeaderOptions {
   onUpdateRenameDraft: (draft: string) => void;
   onCommitRenameWindow: (windowId: number, nextName: string) => void;
   onCancelRenameWindow: () => void;
+  canReplaceWindow?: boolean;
+  onReplaceWindow?: (windowId: number) => void;
 }
 
 export function createCollapsibleWindowHeader(
@@ -164,6 +166,8 @@ export function createCollapsibleWindowHeader(
     onUpdateRenameDraft,
     onCommitRenameWindow,
     onCancelRenameWindow,
+    canReplaceWindow,
+    onReplaceWindow,
   } = options;
 
   if (isEditing) {
@@ -252,6 +256,25 @@ export function createCollapsibleWindowHeader(
   });
   renameBtn.dataset.allWindowRename = String(windowId);
 
+  const replaceBtn =
+    canReplaceWindow && onReplaceWindow
+      ? (() => {
+          const btn = createButton({
+            icon: 'archive',
+            iconSize: 12,
+            variant: 'icon',
+            size: 'xs',
+            className: 'window-header__action',
+            disabled: busy,
+            title: t('saved.replaceWindowTitle'),
+            ariaLabel: t('saved.replaceWindowAria', { label }),
+            onClick: () => onReplaceWindow(windowId),
+          });
+          btn.dataset.allWindowReplace = String(windowId);
+          return btn;
+        })()
+      : null;
+
   const currentBadge =
     isCurrentWindow && hasCustomName
       ? el('span', {
@@ -267,6 +290,7 @@ export function createCollapsibleWindowHeader(
       ]),
       currentBadge,
       renameBtn,
+      replaceBtn,
     ]),
     actions ?? null,
   ]);

@@ -213,6 +213,7 @@ export interface RenderSavedViewParams {
   onToggleLazyRestore: (enabled: boolean) => void;
   onSwitchSavedSubView: (subView: SavedSubView) => void;
   onSaveCurrentWindow: () => void;
+  onReplaceWindowWithSession: () => void;
   onExportSessions: () => void;
   onImportSessions: () => void;
   onRestoreSavedSession: (
@@ -265,6 +266,7 @@ export function renderSavedView(params: RenderSavedViewParams): Node[] {
     onToggleLazyRestore,
     onSwitchSavedSubView,
     onSaveCurrentWindow,
+    onReplaceWindowWithSession,
     onExportSessions,
     onImportSessions,
     onRestoreSavedSession,
@@ -371,6 +373,17 @@ export function renderSavedView(params: RenderSavedViewParams): Node[] {
     });
     cta.dataset.savedAction = 'save-window-empty';
 
+    const replaceEmptyBtn = createButton({
+      label: t('saved.replaceWindowBtn'),
+      icon: 'archive',
+      variant: 'secondary',
+      size: 'sm',
+      disabled: ui.busy || !canSaveCurrentWindow,
+      title: canSaveCurrentWindow ? t('saved.replaceWindowTitle') : t('toast.incognitoCannotSave'),
+      onClick: onReplaceWindowWithSession,
+    });
+    replaceEmptyBtn.dataset.savedAction = 'replace-window-empty';
+
     const importEmptyBtn = createButton({
       label: t('saved.importBtnLabel'),
       icon: 'upload',
@@ -383,7 +396,9 @@ export function renderSavedView(params: RenderSavedViewParams): Node[] {
     });
     importEmptyBtn.dataset.savedAction = 'import-sessions-empty';
 
-    empty.append(el('div', { className: 'saved-empty__actions' }, [cta, importEmptyBtn]));
+    empty.append(
+      el('div', { className: 'saved-empty__actions' }, [cta, replaceEmptyBtn, importEmptyBtn])
+    );
     return wrapSessionsPanel([empty]);
   }
 
@@ -426,6 +441,18 @@ export function renderSavedView(params: RenderSavedViewParams): Node[] {
     });
     importBtn.dataset.savedAction = 'import-sessions';
 
+    const replaceBtn = createButton({
+      icon: 'archive',
+      iconSize: 13,
+      variant: 'icon',
+      size: 'xs',
+      disabled: ui.busy || !canSaveCurrentWindow,
+      title: canSaveCurrentWindow ? t('saved.replaceWindowTitle') : t('toast.incognitoCannotSave'),
+      ariaLabel: t('saved.replaceWindowBtn'),
+      onClick: onReplaceWindowWithSession,
+    });
+    replaceBtn.dataset.savedAction = 'replace-window';
+
     const saveBtn = createButton({
       label: t('saved.saveWindowBtn'),
       icon: 'bookmark-plus',
@@ -446,7 +473,12 @@ export function renderSavedView(params: RenderSavedViewParams): Node[] {
             tabs: tCount(totalTabs, 'tabNom'),
           }),
         }),
-        el('div', { className: 'history-summary__actions' }, [exportBtn, importBtn, saveBtn]),
+        el('div', { className: 'history-summary__actions' }, [
+          exportBtn,
+          importBtn,
+          replaceBtn,
+          saveBtn,
+        ]),
       ])
     );
   }

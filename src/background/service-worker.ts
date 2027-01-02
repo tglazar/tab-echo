@@ -35,6 +35,7 @@ import {
   saveWindowSession,
   setTabsPinned,
   switchToTab,
+  undoReplaceWindowSession,
   ungroupAllTabs,
 } from './actions';
 import {
@@ -273,10 +274,21 @@ async function handleMessage(message: ExtensionMessage): Promise<ExtensionRespon
       const data = await saveWindowSession(message.windowId, {
         title: message.title,
         closeTabs: message.closeTabs,
+        closeWindow: message.closeWindow,
       });
-      if (data.closedCount > 0) {
+      if (data.closedCount > 0 || data.closedWindow) {
         await refreshBadge(true);
       }
+      return { ok: true, data };
+    }
+    case 'UNDO_REPLACE_WINDOW_SESSION': {
+      const data = await undoReplaceWindowSession({
+        sessionId: message.sessionId,
+        closedWindow: message.closedWindow,
+        replacedWithNewTab: message.replacedWithNewTab,
+        previousWindowName: message.previousWindowName,
+        targetWindowId: message.targetWindowId,
+      });
       return { ok: true, data };
     }
     case 'RESTORE_SAVED_SESSION': {
