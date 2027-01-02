@@ -580,13 +580,14 @@ export async function restoreAutoSnapshot(
       : await resolveNormalTargetWindowId(params.windowId);
 
     // Pass snapshot tabs directly without converting through SavedSession (preserves up to 500 tabs).
+    const willOpenInNewWindow = openInNewWindow || preferredWindowId === undefined;
     plans = [
       {
         tabs: win.tabs,
         groups: win.groups,
         targetWindowId: preferredWindowId,
-        openInNewWindow: openInNewWindow || preferredWindowId === undefined,
-        ...(openInNewWindow && win.customName ? { windowName: win.customName } : {}),
+        openInNewWindow: willOpenInNewWindow,
+        ...(willOpenInNewWindow && win.customName ? { windowName: win.customName } : {}),
       },
     ];
   } else {

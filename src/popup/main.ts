@@ -327,8 +327,11 @@ const callbacks: PopupRenderCallbacks = {
   onUpdateWindowRenameDraft: (draft) => {
     ui.editingWindowDraft = draft;
   },
-  onCommitRenameWindow: (windowId, nextName) =>
-    void handleSetWindowName(windowId, nextName, { restoreFocus: true }),
+  onCommitRenameWindow: (windowId, nextName, viaKeyboard = false) =>
+    void handleSetWindowName(windowId, nextName, {
+      restoreFocus: viaKeyboard,
+      deferNoopRender: !viaKeyboard,
+    }),
   onCancelRenameWindow: () => cancelRenameWindow(),
   onClearWindowName: (windowId) => void handleSetWindowName(windowId, '', { restoreFocus: false }),
   onSortWindowTabs: (windowId, sortBy, direction) =>
@@ -620,8 +623,29 @@ function startRenameWindow(windowId: number): void {
   }
 }
 
+let activeSortTriggerSelector: string | null = null;
+
+function setSortTriggersExpanded(activeSelector: string | null): void {
+  const buttons = shell.contentPanel.querySelectorAll<HTMLElement>(
+    '[data-all-window-sort], [data-all-group-sort]'
+  );
+  for (const btn of buttons) {
+    btn.setAttribute('aria-expanded', 'false');
+  }
+  if (activeSelector) {
+    shell.contentPanel
+      .querySelector<HTMLElement>(activeSelector)
+      ?.setAttribute('aria-expanded', 'true');
+  }
+}
+
 function openSortPopover(target: SortTarget, triggerEl: HTMLButtonElement): void {
   if (ui.busy) return;
+  activeSortTriggerSelector =
+    target.groupId !== undefined
+      ? `[data-all-group-sort="${CSS.escape(String(target.groupId))}"]`
+      : `[data-all-window-sort="${CSS.escape(String(target.windowId))}"]`;
+  setSortTriggersExpanded(activeSortTriggerSelector);
   renderSortPopover(shell.sortPopover, target, {
     onSort: (chosen, sortBy, direction) => {
       void handleSortTabs({
@@ -714,7 +738,7 @@ function cancelRenameWindow(): void {
 async function handleSetWindowName(
   windowId: number,
   rawName: string,
-  options?: { restoreFocus?: boolean }
+  options?: { restoreFocus?: boolean; deferNoopRender?: boolean }
 ): Promise<void> {
   const next = normalizeWindowName(rawName);
   const prev = ui.data?.windowNames?.[windowId] ?? '';
@@ -722,8 +746,17 @@ async function handleSetWindowName(
   ui.editingWindowDraft = '';
 
   if (next === prev) {
+    if (options?.deferNoopRender) {
+      setTimeout(() => {
+        if (ui.editingWindowId === null) {
+          render();
+          flushPendingLiveRefresh();
+        }
+      }, 0);
+      return;
+    }
     render();
-    if (options?.restoreFocus) {
+    if (options?.restoreFocus && ui.view === 'all') {
       shell.contentPanel
         .querySelector<HTMLElement>(`[data-all-window-rename="${CSS.escape(String(windowId))}"]`)
         ?.focus({ preventScroll: true });
@@ -2374,6 +2407,10 @@ function handleExecuteCommand(command: CommandItem): void {
 }
 
 function openCommandPalette(): void {
+  ui.editingWindowId = null;
+  ui.editingWindowDraft = '';
+  ui.editingSessionId = null;
+  ui.editingSessionDraft = '';
   if (!isCommandQuery(ui.query)) {
     ui.prePaletteQuery = ui.query.length > 0 ? ui.query : null;
     shell.searchInput.value = '>';
@@ -2495,6 +2532,15 @@ shell.filterPopover.addEventListener('toggle', (event) => {
 
 shell.movePopover.addEventListener('toggle', (event) => {
   const isOpen = (event as ToggleEvent).newState === 'open';
+  if (isOpen && (ui.busy || ui.selectedTabIds.size === 0)) {
+    try {
+      (shell.movePopover as HTMLElement & { hidePopover?: () => void }).hidePopover?.();
+    } catch {
+      // Ignore if popover API is unsupported
+    }
+    shell.bulkBar.moveBtn.setAttribute('aria-expanded', 'false');
+    return;
+  }
   shell.bulkBar.moveBtn.setAttribute('aria-expanded', String(isOpen));
   if (isOpen) {
     syncMovePopover();
@@ -2502,6 +2548,24 @@ shell.movePopover.addEventListener('toggle', (event) => {
     shell.movePopover
       .querySelector<HTMLButtonElement>('button[role="menuitem"]:not(:disabled)')
       ?.focus({ preventScroll: true });
+  }
+});
+
+shell.sortPopover.addEventListener('toggle', (event) => {
+  const isOpen = (event as ToggleEvent).newState === 'open';
+  if (isOpen) {
+    setSortTriggersExpanded(activeSortTriggerSelector);
+    return;
+  }
+  const selector = activeSortTriggerSelector;
+  setSortTriggersExpanded(null);
+  activeSortTriggerSelector = null;
+  if (!selector || ui.busy) return;
+  const active = document.activeElement;
+  const focusLost =
+    active === null || active === document.body || shell.sortPopover.contains(active);
+  if (focusLost && ui.view === 'all') {
+    shell.contentPanel.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true });
   }
 });
 

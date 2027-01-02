@@ -87,10 +87,12 @@ export function renderSortPopover(
       const activeIdx = enabled.indexOf(document.activeElement as HTMLButtonElement);
       if (event.key === 'ArrowDown') {
         event.preventDefault();
-        enabled[(activeIdx + 1) % enabled.length]?.focus({ preventScroll: true });
+        const nextIdx = activeIdx < 0 ? 0 : (activeIdx + 1) % enabled.length;
+        enabled[nextIdx]?.focus({ preventScroll: true });
       } else if (event.key === 'ArrowUp') {
         event.preventDefault();
-        enabled[(activeIdx - 1 + enabled.length) % enabled.length]?.focus({ preventScroll: true });
+        const nextIdx = activeIdx <= 0 ? enabled.length - 1 : activeIdx - 1;
+        enabled[nextIdx]?.focus({ preventScroll: true });
       } else if (event.key === 'Home') {
         event.preventDefault();
         enabled[0]?.focus({ preventScroll: true });

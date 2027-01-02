@@ -298,6 +298,49 @@ describe('replace window with session and undo', () => {
     expect(removedWindowIds).toEqual([]);
     expect(tabs.some((t) => t.id === 99)).toBe(true);
 
+    // Unsavable non-blank tab (e.g. view-source:) must prevent windows.remove
+    tabs = [
+      {
+        id: 97,
+        windowId: 1,
+        index: 0,
+        url: 'https://keep-saved.example/',
+        title: 'Keep Saved',
+        active: true,
+        pinned: false,
+        audible: false,
+        highlighted: false,
+        incognito: false,
+        selected: false,
+        discarded: false,
+        autoDiscardable: true,
+        frozen: false,
+        groupId: -1,
+      },
+      {
+        id: 98,
+        windowId: 1,
+        index: 1,
+        url: 'view-source:https://example.com/',
+        title: 'Source',
+        active: false,
+        pinned: false,
+        audible: false,
+        highlighted: false,
+        incognito: false,
+        selected: false,
+        discarded: false,
+        autoDiscardable: true,
+        frozen: false,
+        groupId: -1,
+      },
+    ];
+    const withUnsavable = await saveWindowSession(1, { closeWindow: true });
+    expect(withUnsavable.closedWindow).toBe(false);
+    expect(withUnsavable.replacedWithNewTab).toBe(false);
+    expect(removedWindowIds).toEqual([]);
+    expect(tabs.some((t) => t.id === 98)).toBe(true);
+
     // >200 savable tabs case
     tabs = Array.from({ length: MAX_TABS_PER_SESSION + 2 }, (_, idx) => ({
       id: 1000 + idx,

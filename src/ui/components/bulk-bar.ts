@@ -430,7 +430,6 @@ export function createBulkBar(callbacks: BulkBarCallbacks): BulkBarController {
 
       const cannotMove = busy || !hasSelection;
       setToolbarButtonAriaDisabled(moveParts.button, cannotMove);
-      moveParts.button.disabled = cannotMove;
       moveParts.button.title = t('bulk.moveTitle');
 
       const nextPinIcon: 'pin' | 'pin-off' = summary.allSelectedPinned ? 'pin-off' : 'pin';

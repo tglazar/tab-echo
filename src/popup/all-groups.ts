@@ -140,7 +140,7 @@ export interface CollapsibleWindowHeaderOptions {
   onToggle: (windowId: number) => void;
   onStartRenameWindow: (windowId: number) => void;
   onUpdateRenameDraft: (draft: string) => void;
-  onCommitRenameWindow: (windowId: number, nextName: string) => void;
+  onCommitRenameWindow: (windowId: number, nextName: string, viaKeyboard?: boolean) => void;
   onCancelRenameWindow: () => void;
   canReplaceWindow?: boolean;
   onReplaceWindow?: (windowId: number) => void;
@@ -195,7 +195,7 @@ export function createCollapsibleWindowHeader(
         event.preventDefault();
         if (event.isComposing || event.keyCode === 229) return;
         handled = true;
-        onCommitRenameWindow(windowId, input.value);
+        onCommitRenameWindow(windowId, input.value, true);
       } else if (event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();
@@ -206,7 +206,7 @@ export function createCollapsibleWindowHeader(
     input.addEventListener('blur', () => {
       if (handled || !input.isConnected) return;
       handled = true;
-      onCommitRenameWindow(windowId, input.value);
+      onCommitRenameWindow(windowId, input.value, false);
     });
 
     return el('div', { className: 'section-header collapsible-header' }, [
@@ -276,6 +276,7 @@ export function createCollapsibleWindowHeader(
           });
           btn.setAttribute('aria-haspopup', 'menu');
           btn.setAttribute('aria-controls', 'sort-menu-popover');
+          btn.setAttribute('aria-expanded', 'false');
           btn.dataset.allWindowSort = String(windowId);
           return btn;
         })()
@@ -409,6 +410,7 @@ export function createCollapsibleGroupHeader(options: CollapsibleGroupHeaderOpti
     });
     sortBtn.setAttribute('aria-haspopup', 'menu');
     sortBtn.setAttribute('aria-controls', 'sort-menu-popover');
+    sortBtn.setAttribute('aria-expanded', 'false');
     sortBtn.dataset.allGroupSort = String(group.id);
     groupActions.push(sortBtn);
   }

@@ -302,6 +302,11 @@ export interface CloseDomainTabsResult {
   undoBatchId?: string;
 }
 
+export interface ProfileWindowSummary {
+  id: number;
+  tabCount: number;
+}
+
 export interface PopupStatePayload {
   settings: TabEchoSettings;
   currentWindowId: number;
@@ -316,6 +321,9 @@ export interface PopupStatePayload {
   ignoredGroups?: IgnoredDuplicateGroupRecord[];
   tabGroups?: TabGroupSnapshot[];
   windowNames?: Record<number, string>;
+  profileWindows?: ProfileWindowSummary[];
+  profileTabGroups?: TabGroupSnapshot[];
+  profileWindowNames?: Record<number, string>;
 }
 
 export interface SetWindowNameResult {

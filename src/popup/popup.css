@@ -312,7 +312,7 @@ html.is-sidepanel body,
 }
 
 @supports (position-area: block-start) {
-  .move-popover {
+  #move-menu-popover {
     position-anchor: --move-trigger;
     inset: auto;
     margin: 0 0 6px;
@@ -325,7 +325,7 @@ html.is-sidepanel body,
 }
 
 @supports not (position-area: block-start) {
-  .move-popover {
+  #move-menu-popover {
     position: fixed;
     inset: auto;
     margin: 0;
@@ -435,6 +435,9 @@ html.is-sidepanel body,
 
 .sort-popover {
   position: fixed;
+  position-anchor: auto;
+  position-area: none;
+  position-try-fallbacks: none;
   inset: auto;
   margin: 0;
   width: min(220px, calc(100vw - 24px));

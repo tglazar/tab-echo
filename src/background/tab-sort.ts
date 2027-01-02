@@ -150,9 +150,9 @@ async function moveTabsSequentially(
   startIndex: number
 ): Promise<number> {
   let moved = 0;
-  for (let i = 0; i < tabIds.length; i += 1) {
+  for (const tabId of tabIds) {
     try {
-      await chrome.tabs.move(tabIds[i]!, { index: startIndex + i });
+      await chrome.tabs.move(tabId, { index: startIndex + moved });
       moved += 1;
     } catch {
       // Ignore tabs closed mid-sort
@@ -164,9 +164,10 @@ async function moveTabsSequentially(
 async function moveGroupBlock(
   groupId: number,
   tabIds: readonly number[],
-  targetIndex: number
-): Promise<void> {
-  if (tabIds.length === 0) return;
+  targetIndex: number,
+  windowId: number
+): Promise<{ moved: number; occupied: number }> {
+  if (tabIds.length === 0) return { moved: 0, occupied: 0 };
   let movedGroup = false;
   if (chrome.tabGroups?.move) {
     try {
@@ -177,9 +178,12 @@ async function moveGroupBlock(
     }
   }
 
-  if (!movedGroup) {
-    await moveTabsSequentially(tabIds, targetIndex);
-    if (chrome.tabs?.group) {
+  let moved = 0;
+  if (movedGroup) {
+    moved = await moveTabsSequentially(tabIds, targetIndex);
+  } else {
+    moved = await moveTabsSequentially(tabIds, targetIndex);
+    if (chrome.tabs?.group && moved > 0) {
       try {
         await chrome.tabs.group({
           tabIds: tabIds as [number, ...number[]],
@@ -191,7 +195,10 @@ async function moveGroupBlock(
     }
   }
 
-  await moveTabsSequentially(tabIds, targetIndex);
+  const liveInGroup = (await queryTabSnapshots({ windowId })).filter(
+    (tab) => !tab.pinned && tab.groupId === groupId
+  ).length;
+  return { moved, occupied: liveInGroup > 0 ? liveInGroup : moved };
 }
 
 export async function sortTabs(params: {
@@ -268,14 +275,18 @@ export async function sortTabs(params: {
     entries: preSortEntries,
   });
 
+  let cursor = plan.baseIndex;
+  let movedCount = 0;
   for (const group of plan.groups) {
-    await moveGroupBlock(group.groupId, group.tabIds, group.targetIndex);
+    const res = await moveGroupBlock(group.groupId, group.tabIds, cursor, params.windowId);
+    movedCount += res.moved;
+    cursor += res.occupied;
   }
-  await moveTabsSequentially(plan.ungroupedTabIds, plan.ungroupedStartIndex);
+  movedCount += await moveTabsSequentially(plan.ungroupedTabIds, cursor);
 
   await invalidatePopupCache();
   await refreshBadge(true);
-  return { movedCount: plan.finalUnpinnedOrder.length, undoId };
+  return { movedCount, undoId };
 }
 
 export async function undoSortTabs(
@@ -298,7 +309,9 @@ export async function undoSortTabs(
 
   const surviving = record.entries.filter((entry) => {
     const live = currentById.get(entry.tabId);
-    return Boolean(live && !live.pinned);
+    if (!live || live.pinned) return false;
+    if (record.groupId !== undefined && live.groupId !== record.groupId) return false;
+    return true;
   });
   if (surviving.length === 0) {
     return { restoredCount: 0 };
@@ -323,17 +336,31 @@ export async function undoSortTabs(
           runIds.push(surviving[i]!.tabId);
           i += 1;
         }
-        await moveGroupBlock(current.groupId, runIds, cursor);
-        restoredCount += runIds.length;
-        cursor += runIds.length;
+        const res = await moveGroupBlock(current.groupId, runIds, cursor, record.windowId);
+        restoredCount += res.moved;
+        cursor += res.occupied;
       } else {
         try {
-          await chrome.tabs.move(current.tabId, { index: cursor });
+          const movedTab = (await chrome.tabs.move(current.tabId, {
+            index: cursor,
+          })) as chrome.tabs.Tab | undefined;
+          const previousGroupId = currentById.get(current.tabId)?.groupId ?? -1;
+          const movedGroupId =
+            movedTab && typeof movedTab === 'object' && typeof movedTab.groupId === 'number'
+              ? movedTab.groupId
+              : -1;
+          if (chrome.tabs?.ungroup && (previousGroupId > -1 || movedGroupId > -1)) {
+            try {
+              await chrome.tabs.ungroup(current.tabId);
+            } catch {
+              // Ignore ungroup errors if tab cannot be ungrouped
+            }
+          }
           restoredCount += 1;
+          cursor += 1;
         } catch {
           // Ignore tabs closed before undo
         }
-        cursor += 1;
         i += 1;
       }
     }

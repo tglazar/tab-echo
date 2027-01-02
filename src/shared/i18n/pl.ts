@@ -921,7 +921,7 @@ export const PL_MESSAGES: Record<keyof typeof EN_MESSAGES, string> = {
   'toast.pinnedSession': 'Przypięto sesję',
   'toast.unpinnedSession': 'Odpięto sesję',
   'toast.savedLimitPinned':
-    'Wszystkie {max} miejsc na zapisane sesje jest przypiętych. Najpierw odepnij lub usuń jedną z nich.',
+    'Wszystkie miejsca na zapisane sesje ({max}) są zajęte przez przypięte sesje. Najpierw odepnij lub usuń jedną z nich.',
   'error.pinSession': 'Nie udało się zmienić przypięcia sesji.',
   'cmd.pinLatestSession.pinLabel': 'Przypnij ostatnią zapisaną sesję',
   'cmd.pinLatestSession.unpinLabel': 'Odepnij ostatnią zapisaną sesję',

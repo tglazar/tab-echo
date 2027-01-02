@@ -292,6 +292,8 @@ export function createBulkActionHandlers(deps: BulkActionDeps): BulkActionHandle
             }),
             'success'
           );
+        } else if (!res.windowId || res.skippedIncognitoMismatchCount > 0) {
+          toast.show(t('toast.couldNotMoveTabs'), 'error');
         } else {
           toast.show(t('toast.alreadyInTargetWindow'), 'info');
         }
@@ -328,6 +330,8 @@ export function createBulkActionHandlers(deps: BulkActionDeps): BulkActionHandle
           toast.show(message, 'success');
         } else if (res.skippedPinnedCount > 0) {
           toast.show(t('toast.cannotGroupPinned'), 'info');
+        } else if (!res.groupId || res.skippedIncognitoMismatchCount > 0) {
+          toast.show(t('toast.couldNotMoveTabs'), 'error');
         } else {
           toast.show(t('toast.alreadyInTargetGroup'), 'info');
         }

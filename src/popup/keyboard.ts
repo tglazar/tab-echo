@@ -165,12 +165,12 @@ export function bindKeyboardShortcuts(options: KeyboardBindingOptions): void {
       } catch {
         // Ignore if popover API is unsupported
       }
-      if (ui.view === 'saved' && ui.editingSessionId !== null) {
+      if (!isCommandQuery(ui.query) && ui.view === 'saved' && ui.editingSessionId !== null) {
         event.preventDefault();
         onCancelRenameSession();
         return;
       }
-      if (ui.view === 'all' && ui.editingWindowId !== null) {
+      if (!isCommandQuery(ui.query) && ui.view === 'all' && ui.editingWindowId !== null) {
         event.preventDefault();
         onCancelRenameWindow();
         return;

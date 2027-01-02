@@ -25,6 +25,7 @@ import {
   normalizeAutoSnapshots,
   trimAutoSnapshotsToBudget,
 } from '../src/shared/auto-snapshots';
+import { getFilteredAutoSnapshots } from '../src/popup/state';
 import { DEFAULT_SETTINGS, STORAGE_KEY } from '../src/shared/settings';
 import {
   MAX_SESSION_TITLE_LEN,
@@ -1022,5 +1023,10 @@ describe('background auto-snapshots', () => {
     expect(autoSnapshotToSavedSessions(normalized[0]!, 'Explicit Label')[0]?.title).toBe(
       'Explicit Label'
     );
+
+    const filtered = getFilteredAutoSnapshots([normalized[0]!], 'deep focus');
+    expect(filtered).toHaveLength(1);
+    expect(filtered[0]?.windows[0]?.tabs).toHaveLength(1);
+    expect(getFilteredAutoSnapshots([normalized[0]!], 'nonexistent window')).toHaveLength(0);
   });
 });

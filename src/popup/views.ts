@@ -170,7 +170,7 @@ export interface PopupRenderCallbacks extends CommandActions {
   onToggleWindowCollapse: (windowId: number) => void;
   onToggleGroupCollapse: (groupId: number) => void;
   onUpdateWindowRenameDraft: (draft: string) => void;
-  onCommitRenameWindow: (windowId: number, nextName: string) => void;
+  onCommitRenameWindow: (windowId: number, nextName: string, viaKeyboard?: boolean) => void;
   onCancelRenameWindow: () => void;
 }
 

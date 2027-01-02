@@ -25,6 +25,7 @@ import {
   type MoveTabsToGroupResult,
   type MoveTabsToWindowResult,
   type PopupStatePayload,
+  type ProfileWindowSummary,
   type SaveSessionResult,
   type SetTabsPinnedResult,
   type TabGroupColor,
@@ -131,15 +132,61 @@ export async function buildPopupState(requestedWindowId?: number): Promise<Popup
         );
 
   const visibleWindowIds = new Set(visibleTabs.map((tab) => tab.windowId));
-  const [undoBatches, savedSessions, autoSnapshots, ignoredRecords, tabGroups, windowNames] =
+  const normalProfileWindowIds = new Set<number>();
+  try {
+    if (chrome.windows?.getAll) {
+      const allWindows = await chrome.windows.getAll({ populate: false });
+      for (const win of allWindows) {
+        if (
+          win.id !== undefined &&
+          Boolean(win.incognito) === isIncognitoWindow &&
+          (win.type === undefined || win.type === 'normal')
+        ) {
+          normalProfileWindowIds.add(win.id);
+        }
+      }
+    }
+  } catch {
+    // Fallback below derives window IDs from profileTabs.
+  }
+  if (normalProfileWindowIds.size === 0 && profileTabs.length > 0) {
+    for (const tab of profileTabs) {
+      normalProfileWindowIds.add(tab.windowId);
+    }
+  }
+
+  const profileTabCounts = new Map<number, number>();
+  for (const tab of profileTabs) {
+    if (normalProfileWindowIds.has(tab.windowId)) {
+      profileTabCounts.set(tab.windowId, (profileTabCounts.get(tab.windowId) ?? 0) + 1);
+    }
+  }
+  const profileWindows: ProfileWindowSummary[] = Array.from(normalProfileWindowIds)
+    .sort((a, b) => a - b)
+    .map((id) => ({ id, tabCount: profileTabCounts.get(id) ?? 0 }));
+
+  const allQueryWindowIds = new Set<number>([...visibleWindowIds, ...normalProfileWindowIds]);
+  const [undoBatches, savedSessions, autoSnapshots, ignoredRecords, allTabGroups, allWindowNames] =
     await Promise.all([
       getUndoBatches(isIncognitoWindow),
       getSavedSessions(),
       getAutoSnapshots(),
       getIgnoredGroups(isIncognitoWindow),
-      queryVisibleTabGroups(visibleWindowIds),
-      getWindowNames(isIncognitoWindow, visibleWindowIds),
+      queryVisibleTabGroups(allQueryWindowIds),
+      getWindowNames(isIncognitoWindow, allQueryWindowIds),
     ]);
+
+  const tabGroups = allTabGroups.filter((group) => visibleWindowIds.has(group.windowId));
+  const profileTabGroups = allTabGroups.filter((group) =>
+    normalProfileWindowIds.has(group.windowId)
+  );
+  const windowNames: Record<number, string> = {};
+  const profileWindowNames: Record<number, string> = {};
+  for (const [key, value] of Object.entries(allWindowNames)) {
+    const winId = Number(key);
+    if (visibleWindowIds.has(winId)) windowNames[winId] = value;
+    if (normalProfileWindowIds.has(winId)) profileWindowNames[winId] = value;
+  }
 
   const ignoredKeySet = new Set(ignoredRecords.map((rec) => rec.key));
   const rawGroups = findDuplicateGroups(profileTabs, settings, scopedWindowId);
@@ -183,6 +230,9 @@ export async function buildPopupState(requestedWindowId?: number): Promise<Popup
     ignoredGroups,
     tabGroups,
     windowNames,
+    profileWindows,
+    profileTabGroups,
+    profileWindowNames,
   };
 }
 
@@ -480,6 +530,9 @@ export async function saveWindowSession(
 
   const hasOptionsTab = tabs.some((tab) => isOptionsPageUrl(tab.url));
   const filtered = tabs.filter((tab) => !isOptionsPageUrl(tab.url));
+  const hasUnsavableNonBlankTab = filtered.some(
+    (tab) => !isSavableTabUrl(tab.url) && !BLANK_NEWTAB_URLS.has(tab.url.trim().toLowerCase())
+  );
   const savableTabs = filtered.filter((tab) => tab.incognito !== true && isSavableTabUrl(tab.url));
   const hasTruncatedTabs = savableTabs.length > MAX_TABS_PER_SESSION;
   const fallbackTitle = t('saved.defaultTitle', undefined, resolveLocale(settings.language));
@@ -499,7 +552,8 @@ export async function saveWindowSession(
     otherNormalWindowCount = 0;
   }
 
-  const canRemoveWindow = otherNormalWindowCount > 0 && !hasOptionsTab && !hasTruncatedTabs;
+  const canRemoveWindow =
+    otherNormalWindowCount > 0 && !hasOptionsTab && !hasTruncatedTabs && !hasUnsavableNonBlankTab;
   if (canRemoveWindow) {
     const res = await saveTabsAsSession(filtered, {
       title: options?.title ?? previousWindowName,
@@ -549,7 +603,11 @@ export async function saveWindowSession(
   }
 
   const replacedWithNewTab =
-    otherNormalWindowCount === 0 && !hasOptionsTab && !hasTruncatedTabs && res.closedCount > 0;
+    otherNormalWindowCount === 0 &&
+    !hasOptionsTab &&
+    !hasTruncatedTabs &&
+    !hasUnsavableNonBlankTab &&
+    res.closedCount > 0;
   if (replacedWithNewTab) {
     await removeWindowName(targetWindowId);
   }
@@ -1056,14 +1114,17 @@ export async function moveTabsToGroup(
     }
   }
 
+  let crossWindowMoved = false;
   if (crossWindowIds.length > 0 && chrome.tabs?.move) {
     try {
       await chrome.tabs.move(crossWindowIds, { windowId: targetWindowId, index: -1 });
+      crossWindowMoved = true;
       for (const id of crossWindowIds) readyIdSet.add(id);
     } catch {
       for (const id of crossWindowIds) {
         try {
           await chrome.tabs.move(id, { windowId: targetWindowId, index: -1 });
+          crossWindowMoved = true;
           readyIdSet.add(id);
         } catch {
           // Tab closed or could not move
@@ -1083,8 +1144,11 @@ export async function moveTabsToGroup(
       groupId,
     });
   } catch (err) {
+    if (crossWindowMoved) {
+      await invalidatePopupCache();
+    }
     console.warn(`[TabEcho] moveTabsToGroup error for group ${groupId}:`, err);
-    return { movedCount: 0, groupId, skippedPinnedCount, skippedIncognitoMismatchCount };
+    return { movedCount: 0, skippedPinnedCount, skippedIncognitoMismatchCount };
   }
 
   await invalidatePopupCache();
