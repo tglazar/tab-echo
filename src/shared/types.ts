@@ -2,6 +2,9 @@ export const WINDOW_ID_NONE = -1;
 export const SPLIT_VIEW_ID_NONE = -1;
 export const SESSION_UNDO_KEY = 'tabecho_undo_batches';
 export const SESSION_IGNORED_GROUPS_KEY = 'tabecho_ignored_groups_v1';
+export const SESSION_WINDOW_NAMES_KEY = 'tabecho_window_names_v1';
+export const MAX_WINDOW_NAME_LEN = 48;
+export const MAX_STORED_WINDOW_NAMES = 100;
 export const MAX_IGNORED_GROUPS = 100;
 export const LOCAL_SAVED_SESSIONS_KEY = 'tabecho_saved_sessions_v1';
 export const LOCAL_AUTO_SNAPSHOTS_KEY = 'tabecho_auto_snapshots_v1';
@@ -81,6 +84,7 @@ export interface AutoSnapshotSettings {
 export interface AutoSnapshotWindow {
   tabs: SavedSessionTab[];
   groups?: SavedSessionGroup[];
+  customName?: string;
 }
 
 export interface AutoSnapshot {
@@ -300,6 +304,12 @@ export interface PopupStatePayload {
   autoSnapshots?: AutoSnapshot[];
   ignoredGroups?: IgnoredDuplicateGroupRecord[];
   tabGroups?: TabGroupSnapshot[];
+  windowNames?: Record<number, string>;
+}
+
+export interface SetWindowNameResult {
+  windowId: number;
+  name: string | null;
 }
 
 export interface ClosedTabRecord {
@@ -444,6 +454,7 @@ export type ExtensionMessage =
     }
   | { type: 'GET_EXPORT_DATA'; scope: 'all' | 'duplicates'; windowId?: number }
   | { type: 'SWITCH_TO_TAB'; tabId: number; windowId: number }
+  | { type: 'SET_WINDOW_NAME'; windowId: number; name: string }
   | { type: 'GROUP_BY_DOMAIN'; windowId?: number }
   | { type: 'UNGROUP_ALL'; windowId?: number }
   | { type: 'UPDATE_SETTINGS'; patch: TabEchoSettingsPatch }

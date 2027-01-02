@@ -84,6 +84,9 @@ function makePayload(windowId: number, overrides?: Partial<PopupStatePayload>): 
         createdAt: 1_000_000,
       },
     ],
+    windowNames: {
+      1: 'Private Window Name',
+    },
     ...overrides,
   };
 }
@@ -93,13 +96,14 @@ describe('popup zero-latency cache', () => {
     vi.unstubAllGlobals();
   });
 
-  it('stores and reads valid cached payloads while stripping undoBatches, savedSessions, autoSnapshots, and ignoredGroups', () => {
+  it('stores and reads valid cached payloads while stripping undoBatches, savedSessions, autoSnapshots, ignoredGroups, and windowNames', () => {
     const now = 1_000_000;
     const map = buildNextCacheMap(undefined, 1, makePayload(1), now);
     expect(map['1']?.payload).not.toHaveProperty('undoBatches');
     expect(map['1']?.payload).not.toHaveProperty('savedSessions');
     expect(map['1']?.payload).not.toHaveProperty('autoSnapshots');
     expect(map['1']?.payload).not.toHaveProperty('ignoredGroups');
+    expect(map['1']?.payload).not.toHaveProperty('windowNames');
     const cached = readValidCachedPayload(map, 1, now + 5_000);
 
     expect(cached).not.toBeNull();
@@ -108,6 +112,7 @@ describe('popup zero-latency cache', () => {
     expect(cached?.savedSessions).toBeUndefined();
     expect(cached?.autoSnapshots).toBeUndefined();
     expect(cached?.ignoredGroups).toBeUndefined();
+    expect(cached?.windowNames).toBeUndefined();
   });
 
   it('normalizes partial or legacy settings schemas with mergeSettings', () => {

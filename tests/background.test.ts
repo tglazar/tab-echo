@@ -876,6 +876,15 @@ describe('background actions and concurrency', () => {
     expect(popupState.savedSessions).toHaveLength(1);
     expect(popupState.savedSessions![0]!.id).toBe(winRes.session!.id);
 
+    // Custom non-incognito window name propagates into buildPopupState and saveWindowSession default title
+    state.session['tabecho_window_names_v1'] = [
+      { windowId: 1, name: 'Repo Work', incognito: false, updatedAt: 100 },
+    ];
+    const namedPopupState = await buildPopupState(1);
+    expect(namedPopupState.windowNames).toEqual({ 1: 'Repo Work' });
+    const namedWinRes = await saveWindowSession(1);
+    expect(namedWinRes.session?.title).toBe('Repo Work');
+
     const selRes = await saveAndCloseTabs([2, 2], { closeTabs: true });
     expect(selRes.session?.tabs).toHaveLength(1);
     expect(selRes.closedCount).toBe(1);

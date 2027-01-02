@@ -42,6 +42,7 @@ import { invalidatePopupCache } from './cache';
 import { getSavedSessions, saveTabsAsSession } from './sessions';
 import { getFocusedWindowId, queryTabSnapshots, toTabSnapshot } from './snapshots';
 import { getUndoBatches, isRecentlyRestoredTab, recordUndoBatch } from './undo';
+import { getWindowName, getWindowNames } from './window-names';
 
 export { invalidatePopupCache };
 
@@ -119,13 +120,15 @@ export async function buildPopupState(requestedWindowId?: number): Promise<Popup
         );
 
   const visibleWindowIds = new Set(visibleTabs.map((tab) => tab.windowId));
-  const [undoBatches, savedSessions, autoSnapshots, ignoredRecords, tabGroups] = await Promise.all([
-    getUndoBatches(isIncognitoWindow),
-    getSavedSessions(),
-    getAutoSnapshots(),
-    getIgnoredGroups(isIncognitoWindow),
-    queryVisibleTabGroups(visibleWindowIds),
-  ]);
+  const [undoBatches, savedSessions, autoSnapshots, ignoredRecords, tabGroups, windowNames] =
+    await Promise.all([
+      getUndoBatches(isIncognitoWindow),
+      getSavedSessions(),
+      getAutoSnapshots(),
+      getIgnoredGroups(isIncognitoWindow),
+      queryVisibleTabGroups(visibleWindowIds),
+      getWindowNames(isIncognitoWindow, visibleWindowIds),
+    ]);
 
   const ignoredKeySet = new Set(ignoredRecords.map((rec) => rec.key));
   const rawGroups = findDuplicateGroups(profileTabs, settings, scopedWindowId);
@@ -168,6 +171,7 @@ export async function buildPopupState(requestedWindowId?: number): Promise<Popup
     autoSnapshots,
     ignoredGroups,
     tabGroups,
+    windowNames,
   };
 }
 
@@ -398,9 +402,11 @@ export async function saveWindowSession(
   ]);
   const filtered = tabs.filter((tab) => !isOptionsPageUrl(tab.url));
   const fallbackTitle = t('saved.defaultTitle', undefined, resolveLocale(settings.language));
+  // Strictly query non-incognito names so Incognito window names never leak to disk.
+  const customWindowName = !options?.title ? await getWindowName(targetWindowId, false) : undefined;
 
   return saveTabsAsSession(filtered, {
-    title: options?.title,
+    title: options?.title ?? customWindowName,
     closeTabs: options?.closeTabs ?? false,
     fallbackTitle,
   });

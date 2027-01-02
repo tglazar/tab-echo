@@ -44,6 +44,7 @@ import {
   type RestoreWindowPlan,
 } from './restore-tabs';
 import { importSavedSessions } from './sessions';
+import { getWindowNames } from './window-names';
 
 export {
   AUTO_SNAPSHOT_ALARM,
@@ -202,6 +203,9 @@ async function collectNormalWindowSnapshots(snapshotId: string): Promise<{
     return { windows: [], totalTabs: 0 };
   }
 
+  // Strictly read non-incognito names so Incognito window names never leak to disk.
+  const normalWindowNames = await getWindowNames(false);
+
   const noneGroupId = chrome.tabGroups?.TAB_GROUP_ID_NONE ?? -1;
   let allChromeGroups: chrome.tabGroups.TabGroup[] = [];
   if (chrome.tabGroups?.query) {
@@ -291,9 +295,11 @@ async function collectNormalWindowSnapshots(snapshotId: string): Promise<{
     if (savedTabs.length === 0) continue;
 
     const groups = pruneUnusedSessionGroups(savedTabs, savedGroups);
+    const customName = normalWindowNames[win.id];
     windows.push({
       tabs: savedTabs,
       ...(groups ? { groups } : {}),
+      ...(customName ? { customName } : {}),
     });
     totalTabs += savedTabs.length;
   }
@@ -580,6 +586,7 @@ export async function restoreAutoSnapshot(
         groups: win.groups,
         targetWindowId: preferredWindowId,
         openInNewWindow: openInNewWindow || preferredWindowId === undefined,
+        ...(openInNewWindow && win.customName ? { windowName: win.customName } : {}),
       },
     ];
   } else {
@@ -588,6 +595,7 @@ export async function restoreAutoSnapshot(
       tabs: win.tabs,
       groups: win.groups,
       openInNewWindow: true,
+      ...(win.customName ? { windowName: win.customName } : {}),
     }));
     compareAllWindows = true;
   }

@@ -963,4 +963,64 @@ describe('background auto-snapshots', () => {
       'QuotaExceededError'
     );
   });
+
+  it('preserves normal customName in snapshots, signature, and SavedSession conversion without leaking incognito names', async () => {
+    const { state } = setupMockChrome({
+      autoSnapshot: { enabled: true, intervalMinutes: 30, maxSnapshots: 20 },
+    });
+    state.windows = [
+      { id: 1, focused: true, alwaysOnTop: false, incognito: false, type: 'normal' },
+      { id: 2, focused: false, alwaysOnTop: false, incognito: true, type: 'normal' },
+    ];
+    state.tabs = [
+      makeChromeTab({ id: 10, windowId: 1, index: 0, url: 'https://work.example/' }),
+      makeChromeTab({
+        id: 20,
+        windowId: 2,
+        index: 0,
+        url: 'https://secret.example/',
+        incognito: true,
+      }),
+    ];
+    state.session['tabecho_window_names_v1'] = [
+      { windowId: 1, name: 'Work Desk', incognito: false, updatedAt: 100 },
+      { windowId: 2, name: 'Secret Incognito', incognito: true, updatedAt: 200 },
+    ];
+
+    const unnamedWin: AutoSnapshotWindow = {
+      tabs: [{ id: 'w:0', url: 'https://work.example/', pinned: false }],
+    };
+    const namedWin: AutoSnapshotWindow = {
+      customName: 'Work Desk',
+      tabs: [{ id: 'w:0', url: 'https://work.example/', pinned: false }],
+    };
+    expect(computeAutoSnapshotSignature([unnamedWin])).not.toBe(
+      computeAutoSnapshotSignature([namedWin])
+    );
+
+    const capture = await captureAutoSnapshot({ reason: 'manual' });
+    expect(capture.status).toBe('saved');
+    expect(capture.snapshot?.windows).toHaveLength(1);
+    expect(capture.snapshot?.windows[0]?.customName).toBe('Work Desk');
+    expect(JSON.stringify(state.local[LOCAL_AUTO_SNAPSHOTS_KEY])).not.toContain('Secret Incognito');
+
+    const normalized = normalizeAutoSnapshots([
+      {
+        id: 'norm-named',
+        createdAt: 1000,
+        reason: 'manual',
+        windows: [
+          {
+            customName: '  Deep   Focus  ',
+            tabs: [{ id: 'n0', url: 'https://work.example/', pinned: false }],
+          },
+        ],
+      },
+    ]);
+    expect(normalized[0]?.windows[0]?.customName).toBe('Deep Focus');
+    expect(autoSnapshotWindowToSavedSession(normalized[0]!, 0)?.title).toBe('Deep Focus');
+    expect(autoSnapshotToSavedSessions(normalized[0]!, 'Explicit Label')[0]?.title).toBe(
+      'Explicit Label'
+    );
+  });
 });

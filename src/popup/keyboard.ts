@@ -50,6 +50,7 @@ export interface KeyboardBindingOptions {
   onCancelClearHistory: () => void;
   onCancelClearSnapshots: () => void;
   onCancelRenameSession: () => void;
+  onCancelRenameWindow: () => void;
 }
 
 export function bindKeyboardShortcuts(options: KeyboardBindingOptions): void {
@@ -69,6 +70,7 @@ export function bindKeyboardShortcuts(options: KeyboardBindingOptions): void {
     onCancelClearHistory,
     onCancelClearSnapshots,
     onCancelRenameSession,
+    onCancelRenameWindow,
   } = options;
 
   shell.tabsBar.addEventListener('keydown', (event) => {
@@ -162,6 +164,11 @@ export function bindKeyboardShortcuts(options: KeyboardBindingOptions): void {
       if (ui.view === 'saved' && ui.editingSessionId !== null) {
         event.preventDefault();
         onCancelRenameSession();
+        return;
+      }
+      if (ui.view === 'all' && ui.editingWindowId !== null) {
+        event.preventDefault();
+        onCancelRenameWindow();
         return;
       }
       if (ui.query.length > 0) {

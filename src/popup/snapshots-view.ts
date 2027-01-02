@@ -378,7 +378,8 @@ export function renderSnapshotsView(params: RenderSnapshotsViewParams): Node[] {
 
     if (isExpanded) {
       const bodyChildren: Node[] = [];
-      const showWindowHeaders = snapshot.windowCount > 1;
+      const showWindowHeaders =
+        snapshot.windowCount > 1 || snapshot.windows.some((win) => Boolean(win.customName));
 
       for (const winMatch of matchedWindows) {
         const { windowIndex, tabs } = winMatch;
@@ -431,17 +432,24 @@ export function renderSnapshotsView(params: RenderSnapshotsViewParams): Node[] {
           promoteWinBtn.dataset.snapshotAction = `win-promote-${windowIndex}`;
           promoteWinBtn.dataset.snapshotId = snapshot.id;
 
+          const countDisplay =
+            tabs.length < winMatch.totalTabCount
+              ? `${tabs.length}/${winMatch.totalTabCount}`
+              : tabs.length;
           windowChildren.push(
             el('div', { className: 'snapshot-window__header' }, [
               el('h3', {
                 className: 'snapshot-window__title',
-                text: t('snapshots.windowHeading', {
-                  index: winNumber,
-                  count:
-                    tabs.length < winMatch.totalTabCount
-                      ? `${tabs.length}/${winMatch.totalTabCount}`
-                      : tabs.length,
-                }),
+                title: origWindow.customName || undefined,
+                text: origWindow.customName
+                  ? t('snapshots.windowNamedHeading', {
+                      name: origWindow.customName,
+                      count: countDisplay,
+                    })
+                  : t('snapshots.windowHeading', {
+                      index: winNumber,
+                      count: countDisplay,
+                    }),
               }),
               el('div', { className: 'snapshot-window__actions' }, [
                 newWinBtn,

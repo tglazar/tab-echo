@@ -2,7 +2,7 @@ import { isProtectedTab } from '../shared/dedup';
 import type { TabFuzzyMatch } from '../shared/fuzzy';
 import { t, tCount } from '../shared/i18n';
 import { isTabDiscardable } from '../shared/selection';
-import type { TabEchoSettings, TabGroupSnapshot } from '../shared/types';
+import { MAX_WINDOW_NAME_LEN, type TabEchoSettings, type TabGroupSnapshot } from '../shared/types';
 import { createButton } from '../ui/components/button';
 import { createIcon, el } from '../ui/components/dom';
 
@@ -130,39 +130,144 @@ export interface CollapsibleWindowHeaderOptions {
   label: string;
   count: number;
   collapsed: boolean;
+  collapsible: boolean;
+  isCurrentWindow: boolean;
+  hasCustomName: boolean;
+  isEditing: boolean;
+  editingDraft: string;
+  busy: boolean;
   actions?: HTMLElement | null;
   onToggle: (windowId: number) => void;
+  onStartRenameWindow: (windowId: number) => void;
+  onUpdateRenameDraft: (draft: string) => void;
+  onCommitRenameWindow: (windowId: number, nextName: string) => void;
+  onCancelRenameWindow: () => void;
 }
 
 export function createCollapsibleWindowHeader(
   options: CollapsibleWindowHeaderOptions
 ): HTMLElement {
-  const { windowId, label, count, collapsed, actions, onToggle } = options;
-  const countLabel = tCount(count, 'tabNom');
-  const toggleBtn = el(
-    'button',
-    {
-      className: 'collapsible-header__toggle',
+  const {
+    windowId,
+    label,
+    count,
+    collapsed,
+    collapsible,
+    isCurrentWindow,
+    hasCustomName,
+    isEditing,
+    editingDraft,
+    busy,
+    actions,
+    onToggle,
+    onStartRenameWindow,
+    onUpdateRenameDraft,
+    onCommitRenameWindow,
+    onCancelRenameWindow,
+  } = options;
+
+  if (isEditing) {
+    const input = el('input', {
+      className: 'window-header__title-input',
       attrs: {
-        type: 'button',
-        'aria-expanded': String(!collapsed),
-        'aria-label': collapsed
-          ? t('allGroup.expandWindow', { label, count: countLabel })
-          : t('allGroup.collapseWindow', { label, count: countLabel }),
-        'data-all-window-toggle': windowId,
+        type: 'text',
+        maxlength: MAX_WINDOW_NAME_LEN,
+        placeholder: t('window.renamePlaceholder'),
+        'aria-label': t('window.renameInputAria'),
+        'data-rename-window-id': windowId,
       },
-    },
-    [
-      el('span', { className: 'collapsible-header__chevron', attrs: { 'aria-hidden': 'true' } }, [
-        createIcon('chevron-down', 13),
-      ]),
-      el('span', { className: 'collapsible-header__label', text: `${label} (${count})` }),
-    ]
-  );
-  toggleBtn.addEventListener('click', () => onToggle(windowId));
+    });
+    input.value = editingDraft;
+    let handled = false;
+    input.addEventListener('input', () => {
+      onUpdateRenameDraft(input.value);
+    });
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        if (event.isComposing || event.keyCode === 229) return;
+        handled = true;
+        onCommitRenameWindow(windowId, input.value);
+      } else if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        handled = true;
+        onCancelRenameWindow();
+      }
+    });
+    input.addEventListener('blur', () => {
+      if (handled || !input.isConnected) return;
+      handled = true;
+      onCommitRenameWindow(windowId, input.value);
+    });
+
+    return el('div', { className: 'section-header collapsible-header' }, [
+      el('div', { className: 'collapsible-header__lead' }, [input]),
+    ]);
+  }
+
+  const countLabel = tCount(count, 'tabNom');
+  const headingContent = collapsible
+    ? (() => {
+        const toggleBtn = el(
+          'button',
+          {
+            className: 'collapsible-header__toggle',
+            title: label,
+            attrs: {
+              type: 'button',
+              'aria-expanded': String(!collapsed),
+              'aria-label': collapsed
+                ? t('allGroup.expandWindow', { label, count: countLabel })
+                : t('allGroup.collapseWindow', { label, count: countLabel }),
+              'data-all-window-toggle': windowId,
+            },
+          },
+          [
+            el(
+              'span',
+              { className: 'collapsible-header__chevron', attrs: { 'aria-hidden': 'true' } },
+              [createIcon('chevron-down', 13)]
+            ),
+            el('span', { className: 'collapsible-header__label', text: `${label} (${count})` }),
+          ]
+        );
+        toggleBtn.addEventListener('click', () => onToggle(windowId));
+        return toggleBtn;
+      })()
+    : el('span', { className: 'collapsible-header__static', title: label }, [
+        el('span', { className: 'collapsible-header__label', text: `${label} (${count})` }),
+      ]);
+
+  const renameBtn = createButton({
+    icon: 'pencil',
+    iconSize: 12,
+    variant: 'icon',
+    size: 'xs',
+    className: 'window-header__rename',
+    disabled: busy,
+    title: t('window.renameTitle'),
+    ariaLabel: t('window.renameAria', { label }),
+    onClick: () => onStartRenameWindow(windowId),
+  });
+  renameBtn.dataset.allWindowRename = String(windowId);
+
+  const currentBadge =
+    isCurrentWindow && hasCustomName
+      ? el('span', {
+          className: 'pill pill--neutral window-header__current-pill',
+          text: t('window.currentBadge'),
+        })
+      : null;
 
   return el('div', { className: 'section-header collapsible-header' }, [
-    el('h2', { className: 'section-header__title collapsible-header__heading' }, [toggleBtn]),
+    el('div', { className: 'collapsible-header__lead' }, [
+      el('h2', { className: 'section-header__title collapsible-header__heading' }, [
+        headingContent,
+      ]),
+      currentBadge,
+      renameBtn,
+    ]),
     actions ?? null,
   ]);
 }
