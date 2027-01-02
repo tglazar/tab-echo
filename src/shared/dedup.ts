@@ -394,13 +394,13 @@ export function getKeeperReasonLabel(
   return t('keeper.oldest', undefined, locale);
 }
 
-export function buildWindowLabelMap(
-  tabs: TabSnapshot[],
+export function buildWindowLabelMapFromIds(
+  windowIds: Iterable<number>,
   currentWindowId: number,
   locale?: ResolvedLocale,
   windowNames?: Readonly<Record<number, string>>
 ): Map<number, string> {
-  const uniqueIds = Array.from(new Set(tabs.map((tab) => tab.windowId))).sort((a, b) => a - b);
+  const uniqueIds = Array.from(new Set(windowIds)).sort((a, b) => a - b);
   const map = new Map<number, string>();
   const hasCurrent = uniqueIds.includes(currentWindowId);
 
@@ -416,4 +416,18 @@ export function buildWindowLabelMap(
   }
 
   return map;
+}
+
+export function buildWindowLabelMap(
+  tabs: TabSnapshot[],
+  currentWindowId: number,
+  locale?: ResolvedLocale,
+  windowNames?: Readonly<Record<number, string>>
+): Map<number, string> {
+  return buildWindowLabelMapFromIds(
+    tabs.map((tab) => tab.windowId),
+    currentWindowId,
+    locale,
+    windowNames
+  );
 }

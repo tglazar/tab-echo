@@ -157,19 +157,20 @@ export function bindKeyboardShortcuts(options: KeyboardBindingOptions): void {
       try {
         if (
           shell.filterPopover.matches(':popover-open') ||
-          shell.movePopover.matches(':popover-open')
+          shell.movePopover.matches(':popover-open') ||
+          shell.sortPopover.matches(':popover-open')
         ) {
           return;
         }
       } catch {
         // Ignore if popover API is unsupported
       }
-      if (ui.view === 'saved' && ui.editingSessionId !== null) {
+      if (!isCommandQuery(ui.query) && ui.view === 'saved' && ui.editingSessionId !== null) {
         event.preventDefault();
         onCancelRenameSession();
         return;
       }
-      if (ui.view === 'all' && ui.editingWindowId !== null) {
+      if (!isCommandQuery(ui.query) && ui.view === 'all' && ui.editingWindowId !== null) {
         event.preventDefault();
         onCancelRenameWindow();
         return;
@@ -234,7 +235,8 @@ export function bindKeyboardShortcuts(options: KeyboardBindingOptions): void {
       try {
         if (
           shell.filterPopover.matches(':popover-open') ||
-          shell.movePopover.matches(':popover-open')
+          shell.movePopover.matches(':popover-open') ||
+          shell.sortPopover.matches(':popover-open')
         ) {
           return;
         }

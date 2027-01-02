@@ -26,6 +26,8 @@ import {
   type DuplicateGroup,
   type LanguageMode,
   type PopupStatePayload,
+  type TabSortBy,
+  type TabSortDirection,
   type ThemeMode,
 } from '../shared/types';
 import {
@@ -93,6 +95,7 @@ export interface CommandActions {
   onTogglePinSavedSession: (sessionId: string, pinned: boolean) => void;
   onStartRenameWindow: (windowId: number) => void;
   onClearWindowName: (windowId: number) => void;
+  onSortWindowTabs: (windowId: number, sortBy: TabSortBy, direction: TabSortDirection) => void;
   onDiscardSelected: () => void;
   onDiscardInactiveTabs: (windowId?: number) => void;
   onOpenStalePreset: (days?: StaleThresholdDays) => void;
@@ -210,6 +213,8 @@ export function buildCommands(ctx: CommandContext): CommandItem[] {
   ).length;
   const currentWindowCustomName =
     targetWindowId !== undefined ? data.windowNames?.[targetWindowId] : undefined;
+  const sortableWindowTabCount = windowTabs.filter((tab) => !tab.pinned).length;
+  const canSortWindow = targetWindowId !== undefined && sortableWindowTabCount >= 2;
   const now = Date.now();
   const staleThresholdDays = ctx.staleThresholdDays ?? DEFAULT_STALE_THRESHOLD_DAYS;
   const staleTabsForThreshold = getStaleTabs(data.allTabs, staleThresholdDays, now);
@@ -1245,6 +1250,115 @@ export function buildCommands(ctx: CommandContext): CommandItem[] {
       run: () => {
         if (targetWindowId !== undefined && currentWindowCustomName) {
           ctx.onClearWindowName(targetWindowId);
+        }
+      },
+    },
+    {
+      id: 'sort-window-domain',
+      label: t('cmd.sortDomain.label'),
+      description: canSortWindow
+        ? t('cmd.sortDomain.desc', { count: tCount(sortableWindowTabCount, 'tab') })
+        : t('cmd.sort.empty'),
+      keywords: [
+        'sort',
+        'order',
+        'domain',
+        'site',
+        'url',
+        'window',
+        'sortuj',
+        'kolejność',
+        'domena',
+        'strona',
+        'okno',
+      ],
+      icon: 'globe',
+      disabled: !canSortWindow || busy,
+      disabledReason: busy ? busyReason : t('cmd.sort.empty'),
+      run: () => {
+        if (targetWindowId !== undefined) {
+          ctx.onSortWindowTabs(targetWindowId, 'domain', 'asc');
+        }
+      },
+    },
+    {
+      id: 'sort-window-title',
+      label: t('cmd.sortTitle.label'),
+      description: canSortWindow
+        ? t('cmd.sortTitle.desc', { count: tCount(sortableWindowTabCount, 'tab') })
+        : t('cmd.sort.empty'),
+      keywords: [
+        'sort',
+        'order',
+        'title',
+        'alpha',
+        'alphabetical',
+        'window',
+        'sortuj',
+        'kolejność',
+        'tytuł',
+        'alfabetycznie',
+        'okno',
+      ],
+      icon: 'list',
+      disabled: !canSortWindow || busy,
+      disabledReason: busy ? busyReason : t('cmd.sort.empty'),
+      run: () => {
+        if (targetWindowId !== undefined) {
+          ctx.onSortWindowTabs(targetWindowId, 'title', 'asc');
+        }
+      },
+    },
+    {
+      id: 'sort-window-recent',
+      label: t('cmd.sortRecent.label'),
+      description: canSortWindow ? t('cmd.sortRecent.desc') : t('cmd.sort.empty'),
+      keywords: [
+        'sort',
+        'order',
+        'recent',
+        'mru',
+        'last',
+        'accessed',
+        'used',
+        'sortuj',
+        'kolejność',
+        'ostatnie',
+        'ostatnio',
+        'używane',
+      ],
+      icon: 'clock',
+      disabled: !canSortWindow || busy,
+      disabledReason: busy ? busyReason : t('cmd.sort.empty'),
+      run: () => {
+        if (targetWindowId !== undefined) {
+          ctx.onSortWindowTabs(targetWindowId, 'lastAccessed', 'desc');
+        }
+      },
+    },
+    {
+      id: 'sort-window-oldest',
+      label: t('cmd.sortOldest.label'),
+      description: canSortWindow ? t('cmd.sortOldest.desc') : t('cmd.sort.empty'),
+      keywords: [
+        'sort',
+        'order',
+        'oldest',
+        'lru',
+        'stale',
+        'unused',
+        'sortuj',
+        'kolejność',
+        'najstarsze',
+        'najdawniej',
+        'nieużywane',
+      ],
+      icon: 'history',
+      disabled: !canSortWindow || busy,
+      disabledReason: busy ? busyReason : t('cmd.sort.empty'),
+      run: () => {
+        if (targetWindowId !== undefined) {
+          ctx.onSortWindowTabs(targetWindowId, 'lastAccessed', 'asc');
         }
       },
     },

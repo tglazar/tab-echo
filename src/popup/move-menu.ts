@@ -1,3 +1,4 @@
+import { buildWindowLabelMapFromIds } from '../shared/dedup';
 import { t } from '../shared/i18n';
 import type { PopupStatePayload, TabGroupColor, TabSnapshot } from '../shared/types';
 import { createIcon, el } from '../ui/components/dom';
@@ -41,9 +42,22 @@ export function buildMoveMenuModel(
   const canCreateNewGroup = unpinnedSelected.length > 0;
 
   const tabCountByWindow = new Map<number, number>();
-  for (const tab of data.allTabs) {
-    tabCountByWindow.set(tab.windowId, (tabCountByWindow.get(tab.windowId) ?? 0) + 1);
+  if (data.profileWindows) {
+    for (const win of data.profileWindows) {
+      tabCountByWindow.set(win.id, win.tabCount);
+    }
+  } else {
+    for (const tab of data.allTabs) {
+      tabCountByWindow.set(tab.windowId, (tabCountByWindow.get(tab.windowId) ?? 0) + 1);
+    }
   }
+
+  const effectiveWindowLabels = data.profileWindows
+    ? buildWindowLabelMapFromIds(tabCountByWindow.keys(), data.currentWindowId, undefined, {
+        ...data.windowNames,
+        ...data.profileWindowNames,
+      })
+    : windowLabels;
 
   const distinctWindowIds = Array.from(tabCountByWindow.keys()).sort((a, b) => {
     if (a === data.currentWindowId) return -1;
@@ -56,12 +70,18 @@ export function buildMoveMenuModel(
     if (!selectedTabs.some((tab) => tab.windowId !== windowId)) continue;
     otherWindows.push({
       windowId,
-      label: windowLabels.get(windowId) ?? t('window.generic'),
+      label: effectiveWindowLabels.get(windowId) ?? t('window.generic'),
       tabCount: tabCountByWindow.get(windowId) ?? 0,
     });
   }
 
-  const rawGroups = [...(data.tabGroups ?? [])].sort((a, b) => {
+  const sourceGroups = data.profileWindows
+    ? (data.profileTabGroups ?? data.tabGroups ?? []).filter((group) =>
+        tabCountByWindow.has(group.windowId)
+      )
+    : (data.tabGroups ?? []);
+
+  const rawGroups = [...sourceGroups].sort((a, b) => {
     if (a.windowId !== b.windowId) {
       if (a.windowId === data.currentWindowId) return -1;
       if (b.windowId === data.currentWindowId) return 1;
@@ -81,7 +101,7 @@ export function buildMoveMenuModel(
       title: group.title || t('allGroup.unnamed'),
       color: group.color,
       windowId: group.windowId,
-      windowLabel: windowLabels.get(group.windowId) ?? t('window.generic'),
+      windowLabel: effectiveWindowLabels.get(group.windowId) ?? t('window.generic'),
       showWindowLabel,
     });
   }
@@ -265,7 +285,28 @@ export function renderMovePopover(
     ])
   );
 
+  const activeEl = document.activeElement;
+  let focusedItemSelector: string | null = null;
+  const shouldRestoreFocus = activeEl instanceof HTMLButtonElement && popoverEl.contains(activeEl);
+  if (shouldRestoreFocus) {
+    const action = activeEl.dataset.moveAction;
+    if (action === 'window' && activeEl.dataset.windowId) {
+      focusedItemSelector = `button[role="menuitem"][data-move-action="window"][data-window-id="${CSS.escape(activeEl.dataset.windowId)}"]`;
+    } else if (action === 'group' && activeEl.dataset.groupId) {
+      focusedItemSelector = `button[role="menuitem"][data-move-action="group"][data-group-id="${CSS.escape(activeEl.dataset.groupId)}"]`;
+    } else if (action) {
+      focusedItemSelector = `button[role="menuitem"][data-move-action="${CSS.escape(action)}"]`;
+    }
+  }
+
   popoverEl.replaceChildren(...sections);
+
+  if (shouldRestoreFocus) {
+    const restored = focusedItemSelector
+      ? popoverEl.querySelector<HTMLButtonElement>(`${focusedItemSelector}:not(:disabled)`)
+      : null;
+    (restored ?? getEnabledMenuItems(popoverEl)[0])?.focus({ preventScroll: true });
+  }
 
   if (!popoverEl.dataset.moveNavBound) {
     popoverEl.dataset.moveNavBound = 'true';
@@ -275,10 +316,12 @@ export function renderMovePopover(
       const activeIdx = items.indexOf(document.activeElement as HTMLButtonElement);
       if (event.key === 'ArrowDown') {
         event.preventDefault();
-        items[(activeIdx + 1) % items.length]?.focus({ preventScroll: true });
+        const nextIdx = activeIdx < 0 ? 0 : (activeIdx + 1) % items.length;
+        items[nextIdx]?.focus({ preventScroll: true });
       } else if (event.key === 'ArrowUp') {
         event.preventDefault();
-        items[(activeIdx - 1 + items.length) % items.length]?.focus({ preventScroll: true });
+        const nextIdx = activeIdx <= 0 ? items.length - 1 : activeIdx - 1;
+        items[nextIdx]?.focus({ preventScroll: true });
       } else if (event.key === 'Home') {
         event.preventDefault();
         items[0]?.focus({ preventScroll: true });

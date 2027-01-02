@@ -1,8 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
-import { moveTabsToGroup, moveTabsToNewWindow, moveTabsToWindow } from '../src/background/actions';
+import {
+  buildPopupState,
+  moveTabsToGroup,
+  moveTabsToNewWindow,
+  moveTabsToWindow,
+} from '../src/background/actions';
 import { buildMoveMenuModel } from '../src/popup/move-menu';
 import { setLocale } from '../src/shared/i18n';
-import { DEFAULT_SETTINGS } from '../src/shared/settings';
+import { DEFAULT_SETTINGS, STORAGE_KEY } from '../src/shared/settings';
 import { POPUP_CACHE_KEY, type PopupStatePayload, type TabSnapshot } from '../src/shared/types';
 
 function makeChromeTab(
@@ -186,6 +191,56 @@ describe('background move tabs engines', () => {
       skippedPinnedCount: 0,
       skippedIncognitoMismatchCount: 1,
     });
+
+    // If tabs.group fails after moving cross-window tabs, invalidate cache and omit groupId
+    localRemoveMock.mockClear();
+    vi.mocked(chrome.tabs.group).mockRejectedValueOnce(new Error('group failed'));
+    const failed = await moveTabsToGroup([11], 7);
+    expect(failed).toEqual({
+      movedCount: 0,
+      skippedPinnedCount: 0,
+      skippedIncognitoMismatchCount: 0,
+    });
+    expect(failed).not.toHaveProperty('groupId');
+    expect(localRemoveMock).toHaveBeenCalledWith(POPUP_CACHE_KEY);
+  });
+
+  it('exposes other normal profile windows and their groups in buildMoveMenuModel under default scope window', async () => {
+    setLocale('en');
+    // Add a popup/app window (must be excluded from Move menu)
+    windows.push({ id: 4, focused: false, incognito: false, alwaysOnTop: false, type: 'popup' });
+    tabs.push(makeChromeTab({ id: 15, windowId: 4, index: 0 }));
+
+    const storage = chrome.storage as unknown as Record<string, unknown>;
+    storage.sync = {
+      get: vi.fn(async (key: string) =>
+        key === STORAGE_KEY
+          ? { [STORAGE_KEY]: { ...structuredClone(DEFAULT_SETTINGS), scope: 'window' } }
+          : {}
+      ),
+    };
+    storage.session = {
+      get: vi.fn(async () => ({})),
+    };
+    storage.local = {
+      ...(storage.local as Record<string, unknown>),
+      get: vi.fn(async () => ({})),
+    };
+
+    const state = await buildPopupState(1);
+    expect(state.settings.scope).toBe('window');
+    // allTabs stays scoped to window 1, while profileWindows includes normal same-profile window 2 (not popup 4 or incognito 3)
+    expect(state.allTabs.every((t) => t.windowId === 1)).toBe(true);
+    expect(state.profileWindows?.map((w) => w.id)).toEqual([1, 2]);
+    expect(state.profileTabGroups?.map((g) => g.id)).toEqual([7]);
+
+    const selected = state.allTabs.filter((t) => t.id === 11);
+    const model = buildMoveMenuModel(state, selected, new Map([[1, 'Current window']]));
+    expect(model.otherWindows.map((w) => ({ id: w.windowId, count: w.tabCount }))).toEqual([
+      { id: 2, count: 2 },
+    ]);
+    expect(model.existingGroups.map((g) => g.groupId)).toEqual([7]);
+    expect(model.existingGroups[0]?.showWindowLabel).toBe(true);
   });
 });
 

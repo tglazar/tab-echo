@@ -83,6 +83,7 @@ import {
 } from './sessions';
 import { syncActionSurface } from './side-panel';
 import { toTabSnapshot } from './snapshots';
+import { clearSortUndoForWindow, sortTabs, undoSortTabs } from './tab-sort';
 import {
   clearRestoredTabGuard,
   clearUndoHistory,
@@ -403,6 +404,20 @@ async function handleMessage(message: ExtensionMessage): Promise<ExtensionRespon
       const data = await setWindowName(message.windowId, message.name);
       return { ok: true, data };
     }
+    case 'SORT_TABS': {
+      const data = await sortTabs({
+        windowId: message.windowId,
+        groupId: message.groupId,
+        sortBy: message.sortBy,
+        direction: message.direction,
+      });
+      return { ok: true, data };
+    }
+    case 'UNDO_SORT_TABS': {
+      const includeIncognito = await resolveWindowIncognito(message.windowId);
+      const data = await undoSortTabs(message.undoId, includeIncognito);
+      return { ok: true, data };
+    }
     case 'GROUP_BY_DOMAIN': {
       const data = await groupTabsByDomain(message.windowId);
       await refreshBadge(true);
@@ -547,6 +562,7 @@ chrome.windows.onFocusChanged.addListener((windowId) => {
 
 chrome.windows.onRemoved?.addListener((windowId) => {
   void removeWindowName(windowId);
+  void clearSortUndoForWindow(windowId);
 });
 
 chrome.storage.onChanged.addListener((changes, areaName) => {

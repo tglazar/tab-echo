@@ -585,6 +585,12 @@ export function getFilteredAutoSnapshots(
         }
       }
 
+      const windowNameMatched =
+        hasTokens &&
+        Boolean(
+          win.customName &&
+          fuzzyMatchFields(parsed.textQuery, [{ text: win.customName, weight: 1.2 }])
+        );
       const matchedGroupKeys = new Set<string>();
       if (hasTokens) {
         for (const [groupKey, title] of groupTitleByKey.entries()) {
@@ -636,7 +642,10 @@ export function getFilteredAutoSnapshots(
           continue;
         }
 
-        if (!tab.pinned && tab.groupKey && matchedGroupKeys.has(tab.groupKey)) {
+        if (
+          windowNameMatched ||
+          (!tab.pinned && tab.groupKey && matchedGroupKeys.has(tab.groupKey))
+        ) {
           const base = fuzzyMatchTabFields(emptyPreparedQuery, tab, formatDisplayUrl(tab.url, 60));
           matchedTabs.push({
             tab,

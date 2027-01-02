@@ -124,6 +124,7 @@ function makeContext(overrides?: Partial<CommandContext>): CommandContext {
     onTogglePinSavedSession: vi.fn(),
     onStartRenameWindow: vi.fn(),
     onClearWindowName: vi.fn(),
+    onSortWindowTabs: vi.fn(),
     onDiscardSelected: vi.fn(),
     onDiscardInactiveTabs: vi.fn(),
     onOpenStalePreset: vi.fn(),
@@ -1224,5 +1225,30 @@ describe('command palette selection integration & keyboard guards', () => {
     expect(selCmd?.disabled).toBe(false);
     selCmd?.run();
     expect(onMoveSelectedToNewWindow).toHaveBeenCalledTimes(1);
+  });
+
+  it('exposes all four sort-window-* commands and passes expected sort options', () => {
+    setLocale('en');
+    const onSortWindowTabs = vi.fn();
+    const ctx = makeContext({ onSortWindowTabs });
+    const cmds = buildCommands(ctx);
+
+    const byId = new Map(cmds.map((c) => [c.id, c]));
+    byId.get('sort-window-domain')?.run();
+    byId.get('sort-window-title')?.run();
+    byId.get('sort-window-recent')?.run();
+    byId.get('sort-window-oldest')?.run();
+
+    expect(onSortWindowTabs).toHaveBeenNthCalledWith(1, 1, 'domain', 'asc');
+    expect(onSortWindowTabs).toHaveBeenNthCalledWith(2, 1, 'title', 'asc');
+    expect(onSortWindowTabs).toHaveBeenNthCalledWith(3, 1, 'lastAccessed', 'desc');
+    expect(onSortWindowTabs).toHaveBeenNthCalledWith(4, 1, 'lastAccessed', 'asc');
+
+    // Disabled when fewer than 2 unpinned tabs exist
+    const pinnedCtx = makeContext({ onSortWindowTabs });
+    pinnedCtx.data.allTabs = [makeTab({ id: 1, url: 'https://only.example/', pinned: true })];
+    expect(buildCommands(pinnedCtx).find((c) => c.id === 'sort-window-domain')?.disabled).toBe(
+      true
+    );
   });
 });

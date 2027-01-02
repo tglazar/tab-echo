@@ -312,7 +312,7 @@ html.is-sidepanel body,
 }
 
 @supports (position-area: block-start) {
-  .move-popover {
+  #move-menu-popover {
     position-anchor: --move-trigger;
     inset: auto;
     margin: 0 0 6px;
@@ -325,7 +325,7 @@ html.is-sidepanel body,
 }
 
 @supports not (position-area: block-start) {
-  .move-popover {
+  #move-menu-popover {
     position: fixed;
     inset: auto;
     margin: 0;
@@ -431,6 +431,23 @@ html.is-sidepanel body,
   padding: 4px 8px;
   font-size: 11px;
   color: var(--text-subtle);
+}
+
+.sort-popover {
+  position: fixed;
+  position-anchor: auto;
+  position-area: none;
+  position-try-fallbacks: none;
+  inset: auto;
+  margin: 0;
+  width: min(220px, calc(100vw - 24px));
+}
+
+.tab-group-header__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
 }
 
 .filter-popover__header {

@@ -140,10 +140,12 @@ export interface CollapsibleWindowHeaderOptions {
   onToggle: (windowId: number) => void;
   onStartRenameWindow: (windowId: number) => void;
   onUpdateRenameDraft: (draft: string) => void;
-  onCommitRenameWindow: (windowId: number, nextName: string) => void;
+  onCommitRenameWindow: (windowId: number, nextName: string, viaKeyboard?: boolean) => void;
   onCancelRenameWindow: () => void;
   canReplaceWindow?: boolean;
   onReplaceWindow?: (windowId: number) => void;
+  canSortWindow?: boolean;
+  onOpenWindowSort?: (windowId: number, label: string, triggerEl: HTMLButtonElement) => void;
 }
 
 export function createCollapsibleWindowHeader(
@@ -168,6 +170,8 @@ export function createCollapsibleWindowHeader(
     onCancelRenameWindow,
     canReplaceWindow,
     onReplaceWindow,
+    canSortWindow,
+    onOpenWindowSort,
   } = options;
 
   if (isEditing) {
@@ -191,7 +195,7 @@ export function createCollapsibleWindowHeader(
         event.preventDefault();
         if (event.isComposing || event.keyCode === 229) return;
         handled = true;
-        onCommitRenameWindow(windowId, input.value);
+        onCommitRenameWindow(windowId, input.value, true);
       } else if (event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();
@@ -202,7 +206,7 @@ export function createCollapsibleWindowHeader(
     input.addEventListener('blur', () => {
       if (handled || !input.isConnected) return;
       handled = true;
-      onCommitRenameWindow(windowId, input.value);
+      onCommitRenameWindow(windowId, input.value, false);
     });
 
     return el('div', { className: 'section-header collapsible-header' }, [
@@ -256,6 +260,28 @@ export function createCollapsibleWindowHeader(
   });
   renameBtn.dataset.allWindowRename = String(windowId);
 
+  const sortBtn =
+    canSortWindow && onOpenWindowSort
+      ? (() => {
+          const btn = createButton({
+            icon: 'arrow-up-down',
+            iconSize: 12,
+            variant: 'icon',
+            size: 'xs',
+            className: 'window-header__action',
+            disabled: busy,
+            title: t('sort.windowBtnTitle'),
+            ariaLabel: t('sort.windowBtnAria', { label }),
+            onClick: () => onOpenWindowSort(windowId, label, btn),
+          });
+          btn.setAttribute('aria-haspopup', 'menu');
+          btn.setAttribute('aria-controls', 'sort-menu-popover');
+          btn.setAttribute('aria-expanded', 'false');
+          btn.dataset.allWindowSort = String(windowId);
+          return btn;
+        })()
+      : null;
+
   const replaceBtn =
     canReplaceWindow && onReplaceWindow
       ? (() => {
@@ -290,6 +316,7 @@ export function createCollapsibleWindowHeader(
       ]),
       currentBadge,
       renameBtn,
+      sortBtn,
       replaceBtn,
     ]),
     actions ?? null,
@@ -304,10 +331,27 @@ export interface CollapsibleGroupHeaderOptions {
   busy: boolean;
   onToggle: (groupId: number) => void;
   onSleepGroup: (tabIds: number[]) => void;
+  canSortGroup?: boolean;
+  onOpenGroupSort?: (
+    windowId: number,
+    groupId: number,
+    label: string,
+    triggerEl: HTMLButtonElement
+  ) => void;
 }
 
 export function createCollapsibleGroupHeader(options: CollapsibleGroupHeaderOptions): HTMLElement {
-  const { group, count, collapsed, sleepableIds, busy, onToggle, onSleepGroup } = options;
+  const {
+    group,
+    count,
+    collapsed,
+    sleepableIds,
+    busy,
+    onToggle,
+    onSleepGroup,
+    canSortGroup,
+    onOpenGroupSort,
+  } = options;
   const groupTitle = group.title || t('allGroup.unnamed');
   const colorLabel = t(`saved.group.color.${group.color}`);
   const countLabel = tCount(count, 'tabNom');
@@ -351,6 +395,25 @@ export function createCollapsibleGroupHeader(options: CollapsibleGroupHeaderOpti
   toggleBtn.addEventListener('click', () => onToggle(group.id));
 
   const children: Array<HTMLElement | null> = [toggleBtn];
+  const groupActions: HTMLElement[] = [];
+  if (canSortGroup && onOpenGroupSort) {
+    const sortBtn = createButton({
+      icon: 'arrow-up-down',
+      iconSize: 12,
+      variant: 'icon',
+      size: 'xs',
+      className: 'tab-group-header__sleep',
+      disabled: busy,
+      title: t('sort.groupBtnTitle'),
+      ariaLabel: t('sort.groupBtnAria', { label: groupTitle }),
+      onClick: () => onOpenGroupSort(group.windowId, group.id, groupTitle, sortBtn),
+    });
+    sortBtn.setAttribute('aria-haspopup', 'menu');
+    sortBtn.setAttribute('aria-controls', 'sort-menu-popover');
+    sortBtn.setAttribute('aria-expanded', 'false');
+    sortBtn.dataset.allGroupSort = String(group.id);
+    groupActions.push(sortBtn);
+  }
   if (sleepableIds.length > 0) {
     const sleepBtn = createButton({
       icon: 'moon',
@@ -367,7 +430,10 @@ export function createCollapsibleGroupHeader(options: CollapsibleGroupHeaderOpti
       onClick: () => onSleepGroup(sleepableIds),
     });
     sleepBtn.dataset.allGroupSleep = String(group.id);
-    children.push(sleepBtn);
+    groupActions.push(sleepBtn);
+  }
+  if (groupActions.length > 0) {
+    children.push(el('div', { className: 'tab-group-header__actions' }, groupActions));
   }
 
   return el(

@@ -87,6 +87,11 @@ function makePayload(windowId: number, overrides?: Partial<PopupStatePayload>): 
     windowNames: {
       1: 'Private Window Name',
     },
+    profileWindows: [{ id: 1, tabCount: 1 }],
+    profileTabGroups: [{ id: 10, windowId: 1, title: 'Work', color: 'blue', collapsed: false }],
+    profileWindowNames: {
+      1: 'Private Window Name',
+    },
     ...overrides,
   };
 }
@@ -96,7 +101,7 @@ describe('popup zero-latency cache', () => {
     vi.unstubAllGlobals();
   });
 
-  it('stores and reads valid cached payloads while stripping undoBatches, savedSessions, autoSnapshots, ignoredGroups, and windowNames', () => {
+  it('stores and reads valid cached payloads while stripping undoBatches, savedSessions, autoSnapshots, ignoredGroups, windowNames, and profile move metadata', () => {
     const now = 1_000_000;
     const map = buildNextCacheMap(undefined, 1, makePayload(1), now);
     expect(map['1']?.payload).not.toHaveProperty('undoBatches');
@@ -104,6 +109,9 @@ describe('popup zero-latency cache', () => {
     expect(map['1']?.payload).not.toHaveProperty('autoSnapshots');
     expect(map['1']?.payload).not.toHaveProperty('ignoredGroups');
     expect(map['1']?.payload).not.toHaveProperty('windowNames');
+    expect(map['1']?.payload).not.toHaveProperty('profileWindows');
+    expect(map['1']?.payload).not.toHaveProperty('profileTabGroups');
+    expect(map['1']?.payload).not.toHaveProperty('profileWindowNames');
     const cached = readValidCachedPayload(map, 1, now + 5_000);
 
     expect(cached).not.toBeNull();
@@ -113,6 +121,9 @@ describe('popup zero-latency cache', () => {
     expect(cached?.autoSnapshots).toBeUndefined();
     expect(cached?.ignoredGroups).toBeUndefined();
     expect(cached?.windowNames).toBeUndefined();
+    expect(cached?.profileWindows).toBeUndefined();
+    expect(cached?.profileTabGroups).toBeUndefined();
+    expect(cached?.profileWindowNames).toBeUndefined();
   });
 
   it('normalizes partial or legacy settings schemas with mergeSettings', () => {

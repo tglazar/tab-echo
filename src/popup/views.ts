@@ -106,6 +106,7 @@ export interface PopupShell {
   contentPanel: HTMLElement;
   bulkBar: BulkBarController;
   movePopover: HTMLElement;
+  sortPopover: HTMLElement;
   kbdHintsBar: HTMLElement | null;
   scopeSelect: HTMLSelectElement;
   scopeSelectLabel: HTMLLabelElement;
@@ -118,6 +119,13 @@ export interface PopupShell {
 export interface PopupRenderCallbacks extends CommandActions {
   onMoveSelectedToWindow: (targetWindowId: number, windowLabel: string) => void;
   onMoveSelectedToGroup: (groupId: number, groupTitle: string) => void;
+  onOpenWindowSort: (windowId: number, label: string, triggerEl: HTMLButtonElement) => void;
+  onOpenGroupSort: (
+    windowId: number,
+    groupId: number,
+    label: string,
+    triggerEl: HTMLButtonElement
+  ) => void;
   onHighlightGroup: (group: DuplicateGroup, currentWindowId: number) => void;
   onCloseGroup: (group: DuplicateGroup) => void;
   onIgnoreGroup: (group: DuplicateGroup) => void;
@@ -162,7 +170,7 @@ export interface PopupRenderCallbacks extends CommandActions {
   onToggleWindowCollapse: (windowId: number) => void;
   onToggleGroupCollapse: (groupId: number) => void;
   onUpdateWindowRenameDraft: (draft: string) => void;
-  onCommitRenameWindow: (windowId: number, nextName: string) => void;
+  onCommitRenameWindow: (windowId: number, nextName: string, viaKeyboard?: boolean) => void;
   onCancelRenameWindow: () => void;
 }
 
@@ -474,6 +482,15 @@ export function createPopupShell(
       'aria-label': t('bulk.moveMenuAria'),
     },
   });
+  const sortPopover = el('div', {
+    id: 'sort-menu-popover',
+    className: 'move-popover sort-popover',
+    attrs: {
+      popover: 'auto',
+      role: 'menu',
+      'aria-label': t('sort.menuAria'),
+    },
+  });
   const kbdHintsBar = isSidePanel
     ? el(
         'div',
@@ -494,11 +511,20 @@ export function createPopupShell(
       contentPanel,
       bulkBar.element,
       movePopover,
+      sortPopover,
       kbdHintsBar,
       footer
     );
   } else {
-    root.append(header, controlsStrip, contentPanel, bulkBar.element, movePopover, footer);
+    root.append(
+      header,
+      controlsStrip,
+      contentPanel,
+      bulkBar.element,
+      movePopover,
+      sortPopover,
+      footer
+    );
   }
 
   const syncBottomChromeOffset = () => {
@@ -558,6 +584,7 @@ export function createPopupShell(
     contentPanel,
     bulkBar,
     movePopover,
+    sortPopover,
     kbdHintsBar,
     scopeSelect,
     scopeSelectLabel,
@@ -618,6 +645,7 @@ export function syncPopupShellLocale(shell: PopupShell): void {
   }
   shell.bulkBar.refreshLocale();
   shell.movePopover.setAttribute('aria-label', t('bulk.moveMenuAria'));
+  shell.sortPopover.setAttribute('aria-label', t('sort.menuAria'));
   shell.tabsIndicator.sync({ instant: true });
 }
 
@@ -912,7 +940,9 @@ interface SavedRowFocus {
   allWindowToggle?: string;
   allWindowRename?: string;
   allWindowReplace?: string;
+  allWindowSort?: string;
   allGroupToggle?: string;
+  allGroupSort?: string;
   allGroupSleep?: string;
   dupAction?: string;
   selector: string;
@@ -954,6 +984,20 @@ function captureRowFocus(contentPanel: HTMLElement): SavedRowFocus | null {
     return {
       allWindowReplace,
       selector: `[data-all-window-replace="${CSS.escape(allWindowReplace)}"]`,
+    };
+  }
+  const allWindowSort = active.dataset.allWindowSort;
+  if (allWindowSort) {
+    return {
+      allWindowSort,
+      selector: `[data-all-window-sort="${CSS.escape(allWindowSort)}"]`,
+    };
+  }
+  const allGroupSort = active.dataset.allGroupSort;
+  if (allGroupSort) {
+    return {
+      allGroupSort,
+      selector: `[data-all-group-sort="${CSS.escape(allGroupSort)}"]`,
     };
   }
   const allGroupToggle = active.dataset.allGroupToggle;
@@ -1101,6 +1145,8 @@ function restoreRowFocus(contentPanel: HTMLElement, saved: SavedRowFocus | null)
     saved.allWindowToggle ||
     saved.allWindowRename ||
     saved.allWindowReplace ||
+    saved.allWindowSort ||
+    saved.allGroupSort ||
     saved.allGroupToggle ||
     saved.allAction ||
     saved.dupAction ||
@@ -1348,6 +1394,15 @@ export function renderContent(
   const hasQuery = parsed.filters.length > 0 || parsed.textQuery.tokens.length > 0;
   const dupCountMap = buildDuplicateCountByTabId(effectiveGroups);
 
+  if (ui.busy || ui.view !== 'all') {
+    if (isPopoverOpen(shell.sortPopover)) {
+      try {
+        (shell.sortPopover as HTMLElement & { hidePopover?: () => void }).hidePopover?.();
+      } catch {
+        // Ignore if popover API is unsupported
+      }
+    }
+  }
   if (isPopoverOpen(shell.filterPopover)) {
     renderFilterPopover(
       shell.filterPopover,
@@ -1774,6 +1829,7 @@ export function renderContent(
     const canReplaceWindow =
       !section.matches.some((m) => m.tab.incognito === true) &&
       section.matches.some((m) => !isOptionsPageUrl(m.tab.url) && isSavableTabUrl(m.tab.url));
+    const canSortWindow = section.matches.filter((m) => !m.tab.pinned).length >= 2;
     const winLabel =
       windowLabels.get(section.windowId) ??
       (isCurrentWindow ? t('window.current') : t('window.generic'));
@@ -1798,6 +1854,8 @@ export function renderContent(
         onCancelRenameWindow: callbacks.onCancelRenameWindow,
         canReplaceWindow,
         onReplaceWindow: callbacks.onReplaceWindowWithSession,
+        canSortWindow,
+        onOpenWindowSort: callbacks.onOpenWindowSort,
       })
     );
 
@@ -1806,6 +1864,7 @@ export function renderContent(
     for (const block of section.blocks) {
       if (block.kind === 'group') {
         const isGroupCollapsed = !hasQuery && ui.collapsedTabGroupIds.has(block.group.id);
+        const canSortGroup = block.matches.filter((m) => !m.tab.pinned).length >= 2;
         sectionNodes.push(
           createCollapsibleGroupHeader({
             group: block.group,
@@ -1815,6 +1874,8 @@ export function renderContent(
             busy: ui.busy,
             onToggle: callbacks.onToggleGroupCollapse,
             onSleepGroup: callbacks.onSleepStaleTabs,
+            canSortGroup,
+            onOpenGroupSort: callbacks.onOpenGroupSort,
           })
         );
         if (!isGroupCollapsed) {
