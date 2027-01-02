@@ -62,10 +62,14 @@ import {
   type SaveSessionResult,
   type SavedSession,
   type SetWindowNameResult,
+  type SortTabsResult,
   type TabEchoSettings,
   type TabSnapshot,
+  type TabSortBy,
+  type TabSortDirection,
   type ThemeMode,
   type UndoReplaceWindowSessionResult,
+  type UndoSortTabsResult,
   type UngroupAllResult,
 } from '../shared/types';
 import { copyTextToClipboard } from '../ui/clipboard';
@@ -102,6 +106,7 @@ import {
   renderFilterPopover,
 } from './filter-menu';
 import { buildMoveMenuModel, positionMovePopoverFallback, renderMovePopover } from './move-menu';
+import { positionSortPopover, renderSortPopover, type SortTarget } from './sort-menu';
 import { bindKeyboardShortcuts } from './keyboard';
 import {
   createInitialUiState,
@@ -326,6 +331,11 @@ const callbacks: PopupRenderCallbacks = {
     void handleSetWindowName(windowId, nextName, { restoreFocus: true }),
   onCancelRenameWindow: () => cancelRenameWindow(),
   onClearWindowName: (windowId) => void handleSetWindowName(windowId, '', { restoreFocus: false }),
+  onSortWindowTabs: (windowId, sortBy, direction) =>
+    void handleSortTabs({ windowId, sortBy, direction }),
+  onOpenWindowSort: (windowId, label, triggerEl) => openSortPopover({ windowId, label }, triggerEl),
+  onOpenGroupSort: (windowId, groupId, label, triggerEl) =>
+    openSortPopover({ windowId, groupId, label }, triggerEl),
   onToggleGroupCollapse: (groupId) => {
     if (ui.collapsedTabGroupIds.has(groupId)) ui.collapsedTabGroupIds.delete(groupId);
     else ui.collapsedTabGroupIds.add(groupId);
@@ -608,6 +618,85 @@ function startRenameWindow(windowId: number): void {
     input.focus({ preventScroll: true });
     input.select();
   }
+}
+
+function openSortPopover(target: SortTarget, triggerEl: HTMLButtonElement): void {
+  if (ui.busy) return;
+  renderSortPopover(shell.sortPopover, target, {
+    onSort: (chosen, sortBy, direction) => {
+      void handleSortTabs({
+        windowId: chosen.windowId,
+        groupId: chosen.groupId,
+        sortBy,
+        direction,
+      });
+    },
+  });
+  try {
+    (shell.sortPopover as HTMLElement & { showPopover?: () => void }).showPopover?.();
+  } catch {
+    // Ignore if popover API is unsupported or already open
+  }
+  positionSortPopover(triggerEl, shell.sortPopover);
+  shell.sortPopover
+    .querySelector<HTMLButtonElement>('button[role="menuitem"]:not(:disabled)')
+    ?.focus({ preventScroll: true });
+}
+
+async function handleSortTabs(params: {
+  windowId: number;
+  groupId?: number;
+  sortBy: TabSortBy;
+  direction: TabSortDirection;
+}): Promise<void> {
+  await runAction(
+    () =>
+      sendExtensionMessage<SortTabsResult>({
+        type: 'SORT_TABS',
+        windowId: params.windowId,
+        groupId: params.groupId,
+        sortBy: params.sortBy,
+        direction: params.direction,
+      }),
+    (res) => {
+      if (res.alreadySorted) {
+        toast.show(t('toast.alreadySorted'), 'info', 1800);
+        return;
+      }
+      if (res.movedCount > 0) {
+        toast.show(t('toast.sortedTabs', { count: tCount(res.movedCount, 'tab') }), 'success', {
+          durationMs: 6000,
+          action: res.undoId
+            ? {
+                label: t('common.undo'),
+                icon: 'undo',
+                onClick: () => {
+                  void runAction(
+                    () =>
+                      sendExtensionMessage<UndoSortTabsResult>({
+                        type: 'UNDO_SORT_TABS',
+                        undoId: res.undoId!,
+                        windowId: params.windowId,
+                      }),
+                    (undone) => {
+                      if (undone.restoredCount > 0) {
+                        toast.show(t('toast.undoneSort'), 'success', 2000);
+                      } else {
+                        toast.show(t('error.undoSort'), 'error', 2400);
+                      }
+                    },
+                    t('error.undoSort')
+                  );
+                },
+              }
+            : undefined,
+        });
+      } else {
+        toast.show(t('error.sortTabs'), 'error', 2200);
+      }
+    },
+    t('error.sortTabs')
+  );
 }
 
 function cancelRenameWindow(): void {

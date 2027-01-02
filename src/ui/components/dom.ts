@@ -1,6 +1,7 @@
 import {
   AppWindow,
   Archive,
+  ArrowUpDown,
   Bookmark,
   BookmarkPlus,
   Check,
@@ -139,7 +140,8 @@ export type IconName =
   | 'snowflake'
   | 'alert-triangle'
   | 'archive'
-  | 'folder-input';
+  | 'folder-input'
+  | 'arrow-up-down';
 
 const ICONS: Record<IconName, IconNode> = {
   search: Search,
@@ -191,6 +193,7 @@ const ICONS: Record<IconName, IconNode> = {
   'alert-triangle': TriangleAlert,
   archive: Archive,
   'folder-input': FolderInput,
+  'arrow-up-down': ArrowUpDown,
 };
 
 export function createIcon(name: IconName, size = 14): SVGElement {

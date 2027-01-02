@@ -433,6 +433,20 @@ html.is-sidepanel body,
   color: var(--text-subtle);
 }
 
+.sort-popover {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  width: min(220px, calc(100vw - 24px));
+}
+
+.tab-group-header__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
 .filter-popover__header {
   display: flex;
   align-items: center;

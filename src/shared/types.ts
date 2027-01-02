@@ -3,6 +3,8 @@ export const SPLIT_VIEW_ID_NONE = -1;
 export const SESSION_UNDO_KEY = 'tabecho_undo_batches';
 export const SESSION_IGNORED_GROUPS_KEY = 'tabecho_ignored_groups_v1';
 export const SESSION_WINDOW_NAMES_KEY = 'tabecho_window_names_v1';
+export const SESSION_SORT_UNDO_KEY = 'tabecho_sort_undo_v1';
+export const MAX_SORT_UNDO_ENTRIES = 5;
 export const MAX_WINDOW_NAME_LEN = 48;
 export const MAX_STORED_WINDOW_NAMES = 100;
 export const MAX_IGNORED_GROUPS = 100;
@@ -321,6 +323,19 @@ export interface SetWindowNameResult {
   name: string | null;
 }
 
+export type TabSortBy = 'domain' | 'title' | 'lastAccessed';
+export type TabSortDirection = 'asc' | 'desc';
+
+export interface SortTabsResult {
+  movedCount: number;
+  undoId?: string;
+  alreadySorted?: boolean;
+}
+
+export interface UndoSortTabsResult {
+  restoredCount: number;
+}
+
 export interface ClosedTabRecord {
   id: string;
   url: string;
@@ -494,6 +509,14 @@ export type ExtensionMessage =
   | { type: 'GET_EXPORT_DATA'; scope: 'all' | 'duplicates'; windowId?: number }
   | { type: 'SWITCH_TO_TAB'; tabId: number; windowId: number }
   | { type: 'SET_WINDOW_NAME'; windowId: number; name: string }
+  | {
+      type: 'SORT_TABS';
+      windowId: number;
+      groupId?: number;
+      sortBy: TabSortBy;
+      direction?: TabSortDirection;
+    }
+  | { type: 'UNDO_SORT_TABS'; undoId: string; windowId?: number }
   | { type: 'GROUP_BY_DOMAIN'; windowId?: number }
   | { type: 'UNGROUP_ALL'; windowId?: number }
   | { type: 'UPDATE_SETTINGS'; patch: TabEchoSettingsPatch }

@@ -157,7 +157,8 @@ export function bindKeyboardShortcuts(options: KeyboardBindingOptions): void {
       try {
         if (
           shell.filterPopover.matches(':popover-open') ||
-          shell.movePopover.matches(':popover-open')
+          shell.movePopover.matches(':popover-open') ||
+          shell.sortPopover.matches(':popover-open')
         ) {
           return;
         }
@@ -234,7 +235,8 @@ export function bindKeyboardShortcuts(options: KeyboardBindingOptions): void {
       try {
         if (
           shell.filterPopover.matches(':popover-open') ||
-          shell.movePopover.matches(':popover-open')
+          shell.movePopover.matches(':popover-open') ||
+          shell.sortPopover.matches(':popover-open')
         ) {
           return;
         }
